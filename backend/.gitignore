@@ -1,0 +1,64 @@
+# --- Dependencies ---
+node_modules/
+.pnp
+.pnp.js
+
+# --- Env files (never commit real secrets/credentials) ---
+.env
+.env.*
+!.env.example
+
+# --- Backend build output ---
+server/dist/
+dist/
+*.tsbuildinfo
+
+# --- Frontend (Next.js) build output ---
+client/.next/
+client/out/
+.next/
+out/
+
+# --- Logs ---
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# --- Oracle / TypeORM ---
+# Oracle wallet / TNS config if ever placed in-repo — should never be committed
+*.wallet/
+tnsnames.ora
+sqlnet.ora
+cwallet.sso
+ewallet.p12
+
+# --- Docker ---
+# Local bind-mounted data volumes, if any are created outside named volumes
+docker-data/
+oracle-data/
+seaweed-data/
+
+# --- SeaweedFS local state (if run outside Docker) ---
+*.idx
+*.dat
+
+# --- IDE / editor ---
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# --- OS files ---
+.DS_Store
+Thumbs.db
+
+# --- Test / coverage ---
+coverage/
+.nyc_output/
+
+# --- Misc ---
+*.pem
+*.key
+.eslintcache

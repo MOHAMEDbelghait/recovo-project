@@ -1,0 +1,55 @@
+services:
+  oracle-db:
+    image: gvenzl/oracle-xe:21-slim
+    container_name: web-project-oracle
+    ports:
+      - "1521:1521"
+    environment:
+      ORACLE_PASSWORD: recovo_dev_pwd
+      APP_USER: recovo
+      APP_USER_PASSWORD: recovo_dev_pwd
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+
+  seaweedfs-master:
+    image: chrislusf/seaweedfs
+    container_name: web-project-seaweed-master
+    command: "master"
+    ports:
+      - "9333:9333"
+    volumes:
+      - seaweed-master-data:/data
+
+  seaweedfs-volume:
+    image: chrislusf/seaweedfs
+    container_name: web-project-seaweed-volume
+    command: "volume -mserver=seaweedfs-master:9333 -port=8080"
+    ports:
+      - "8080:8080"
+    volumes:
+      - seaweed-volume-data:/data
+    depends_on:
+      - seaweedfs-master
+
+  seaweedfs-filer:
+    image: chrislusf/seaweedfs
+    container_name: web-project-seaweed-filer
+    command: "filer -master=seaweedfs-master:9333"
+    ports:
+      - "8888:8888"
+    volumes:
+      - seaweed-filer-data:/data
+    depends_on:
+      - seaweedfs-master
+      - seaweedfs-volume
+
+volumes:
+  oracle-data:
+  seaweed-master-data:
+  seaweed-volume-data:
+  seaweed-filer-data:
