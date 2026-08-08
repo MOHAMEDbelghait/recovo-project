@@ -17,6 +17,17 @@ const EnvSchema = z.object({
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z.string().min(1).default("7d"),
 
+   AD_URL: z.string().min(1),
+  AD_BIND_FORMAT: z.enum(["upn", "dn"]).default("upn"),
+  AD_DOMAIN: z.string().default(""), // required when AD_BIND_FORMAT=upn
+  AD_BASE_DN: z.string().default(""), // required when AD_BIND_FORMAT=dn
+
+  AD_MOCK_MODE: z
+  .string()
+  .default("false")
+  .transform((value) => value.toLowerCase() === "true"),
+  AD_MOCK_PASSWORD: z.string().default("1452"),
+
   SEAWEED_FILER_URL: z.url(),
   // Filer calls happen inside a request/response cycle, so they are capped to
   // stop a stalled storage node from holding client connections open.

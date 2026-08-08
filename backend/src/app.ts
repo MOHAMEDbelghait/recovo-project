@@ -16,10 +16,22 @@ import { requestId } from "./middlewares/requestId.middleware.js";
 import { logger } from "./utils/logger.js";
 import { AppError } from "./utils/AppError.js";
 import { FilesRoutes } from "./modules/files/files.routes.js";
+import { authRoutes } from "./modules/auth/auth.routes.js";
+import { usersRoutes } from "./modules/users/users.routes.js";
 
 const openApiPath = path.join(process.cwd(), "src/docs/openapi.yaml");
 const openApiFile = fs.readFileSync(openApiPath, "utf8");
 const openApiSpec = YAML.parse(openApiFile);
+
+// Fail loudly at boot, not silently at runtime (rule 30). An empty/invalid
+// spec here doesn't crash swagger-ui-express — it just falls back to a
+// broken default client-side fetch, producing a confusing "Failed to load
+// API definition" error that looks unrelated to this file.
+if (!openApiSpec || Object.keys(openApiSpec).length === 0) {
+  throw new Error(
+    `openapi.yaml at ${openApiPath} is empty or failed to parse — /api/docs would silently break at runtime otherwise. Populate it before starting the server.`,
+  );
+}
 
 const app = express();
 
@@ -40,7 +52,9 @@ app.use(
 );
 app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
-app.use("/api", FilesRoutes);
+app.use("/api/creances", FilesRoutes);
+app.use("/api/auth", authRoutes);
+app.use("/api/users", usersRoutes);
 
 app.use((req: Request, _res: Response, next: NextFunction) => {
   next(new AppError(`Can't find ${req.originalUrl} on this server!`, 404));

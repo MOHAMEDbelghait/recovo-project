@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -6,23 +7,35 @@ import {
   UpdateDateColumn,
 } from "typeorm";
 
-/**
- * No role column by design — every whitelisted user has the same access level
- * (rule 7). Access is scoped per-resource via assignment, not by role.
- */
+export enum UserRole {
+  ADMIN = "ADMIN",
+  SUPER_USER = "SUPER_USER",
+  USER = "USER",
+}
+
+const roleCheck = Object.values(UserRole)
+  .map((value) => `'${value}'`)
+  .join(", ");
+
 @Entity("users")
+@Check("CHK_USER_ROLE", `"role" IN (${roleCheck})`)
 export class User {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
 
-  @Column({ type: "varchar2", length: 64, unique: true })
+  // Must match the user's AD/Windows username exactly — this table IS the whitelist.
+  @Column({ type: "varchar2", length: 255, unique: true })
   username!: string;
 
-  @Column({ type: "varchar2", length: 255, select: false })
-  passwordHash!: string;
+  @Column({ type: "varchar2", length: 32, default: UserRole.USER })
+  role!: UserRole;
 
-  @Column({ type: Boolean, default: true })
+  // Oracle has no native BOOLEAN type; store as number (1 = true, 0 = false)
+  @Column({ type: "number", default: 1 })
   isActive!: boolean;
+
+  // No passwordHash column — credentials are never stored here.
+  // Every login re-verifies against AD via LDAP bind (see auth.service.ts).
 
   @CreateDateColumn({ type: "timestamp" })
   createdAt!: Date;

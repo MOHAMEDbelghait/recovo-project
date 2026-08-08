@@ -2,14 +2,12 @@ import jwt from "jsonwebtoken";
 import type { SignOptions } from "jsonwebtoken";
 import { AppError } from "./AppError.js";
 import { env } from "../config/env.js";
+import { UserRole } from "../entities/User.js"; // 1. Import UserRole
 
-/**
- * No role/permission claims — this project has a fixed whitelist of users with
- * identical access (rule 7). Access scoping is done per-resource in services.
- */
 export interface TokenPayload {
   userId: string;
   username: string;
+  role: UserRole; // 2. Update role type from string to UserRole
 }
 
 const expiresIn = env.JWT_EXPIRES_IN as SignOptions["expiresIn"];

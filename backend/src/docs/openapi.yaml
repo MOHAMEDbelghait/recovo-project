@@ -1,0 +1,531 @@
+openapi: 3.1.0
+info:
+  title: Web Project API
+  description: >
+    API for authentication and user (whitelist) management.
+    This document covers only the modules actually implemented in the
+    codebase today (auth, users). Other planned modules (créances, clients,
+    interactions, billing-sync, files) are intentionally out of scope for
+    this pass.
+  version: "1.0.0"
+servers:
+  - url: /api
+
+tags:
+  - name: Auth
+    description: Login/logout against Active Directory (or its mock/fake equivalents), scoped to a local user whitelist.
+  - name: Users
+    description: Admin-only management of the local user whitelist.
+
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in with AD/Windows credentials
+      description: >
+        Verifies the supplied credentials against Active Directory (real LDAP bind,
+        a local fake LDAP server, or an app-layer mock — depending on server config),
+        then checks the result against the local user whitelist. On success, sets an
+        httpOnly session cookie (`token`) and also returns the user in the response body.
+        This endpoint does not require authentication.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Login succeeded. Sets a `token` httpOnly session cookie (7 day expiry).
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+                example: token=eyJhbGciOiJIUzI1NiIs...; Path=/; HttpOnly; SameSite=Strict
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        $ref: "#/components/schemas/User"
+        "400":
+          description: Validation failure — missing/empty `username` or `password`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "username: Username is required, password: Password is required"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          description: Credentials rejected by AD (real, fake, or mock).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Invalid username or password"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "403":
+          description: AD credentials were valid, but the user is not on the local whitelist or is inactive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You are not authorized to access this platform"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out
+      description: >
+        Clears the `token` session cookie. Does not verify that a session was
+        actually present — this endpoint does not run `protect` and can be
+        called unauthenticated.
+      security: []
+      responses:
+        "200":
+          description: Logout succeeded (idempotent, regardless of prior session state).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: "Logged out successfully"
+
+  /users:
+    get:
+      tags: [Users]
+      summary: List all whitelisted users
+      description: >
+        Returns every user in the local whitelist, most recently created first.
+        Admin-only.
+
+
+        **Known deviation from project rules:** this endpoint returns the full,
+        unbounded user list with no `page`/`limit` query params and no
+        `pagination` block in the response, which conflicts with rule 11
+        ("Always paginate list endpoints — no unbounded `find()` on
+        user-facing lists"). Documented here as it actually behaves today;
+        flagging per rule 39 rather than documenting a paginated shape that
+        doesn't exist yet.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: List of users.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      tags: [Users]
+      summary: Add a user to the whitelist
+      description: >
+        Creates a new whitelist entry. Does not create AD/Windows credentials —
+        the username must already exist in Active Directory; this only grants
+        it access to this platform. Admin-only.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+      responses:
+        "201":
+          description: User created.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/User"
+        "400":
+          description: Validation failure — missing `username` or invalid `role` enum value.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "username: Username is required"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: A user with this username already exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "A user with this username already exists"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  /users/{id}:
+    patch:
+      tags: [Users]
+      summary: Update a user's role and/or active status
+      description: >
+        Partial update of `role` and/or `isActive`. Admin-only. Guards against
+        no-op updates, self-service sensitive changes, and removing the last
+        active admin.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+      responses:
+        "200":
+          description: User updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/User"
+        "400":
+          description: >
+            Validation failure (invalid `role` enum value), an empty update body
+            (no `role` or `isActive` provided), or an attempt to remove/deactivate
+            the last remaining active admin.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                emptyUpdate:
+                  value:
+                    status: error
+                    message: "No changes provided"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                lastAdmin:
+                  value:
+                    status: error
+                    message: "Cannot remove or deactivate the last remaining admin"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            Either the caller lacks the ADMIN role, or the caller is trying to
+            change their own role away from ADMIN or deactivate their own
+            account (self-service sensitive changes always require a
+            different admin).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                notAdmin:
+                  value:
+                    status: error
+                    message: "You do not have permission to perform this action"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                selfAction:
+                  value:
+                    status: error
+                    message: "You cannot change your own role or deactivate your own account — ask another admin to do this"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "404":
+          description: No user with this id exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "User not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+    delete:
+      tags: [Users]
+      summary: Deactivate a user
+      description: >
+        **Not a hard delete.** Despite the HTTP verb, this sets `isActive: false`
+        on the user record (internally calls the same update path as PATCH with
+        `{ isActive: false }`) — the row is retained. Admin-only. Subject to the
+        same self-action and last-admin guards as PATCH.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: User deactivated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/User"
+        "400":
+          description: Attempt to deactivate the last remaining active admin.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Cannot remove or deactivate the last remaining admin"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            Either the caller lacks the ADMIN role, or the caller is trying to
+            deactivate their own account (requires a different admin).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                notAdmin:
+                  value:
+                    status: error
+                    message: "You do not have permission to perform this action"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                selfAction:
+                  value:
+                    status: error
+                    message: "You cannot change your own role or deactivate your own account — ask another admin to do this"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "404":
+          description: No user with this id exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "User not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        Send as `Authorization: Bearer <token>`. `protect` checks this header first,
+        falling back to the `token` cookie if absent.
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: token
+      description: >
+        The httpOnly session cookie set by POST /auth/login. Used automatically
+        by browser clients; `protect` falls back to this if no Authorization
+        header is present.
+
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "8f14e45f-ceea-4f78-9772-1a1a3e6b0d3f"
+      description: UUID of the target user.
+
+  responses:
+    Unauthorized:
+      description: Missing, invalid, or expired session (no/garbled token or cookie).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            missing:
+              value:
+                status: error
+                message: "Authentication required. Please sign in."
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+            invalid:
+              value:
+                status: error
+                message: "Invalid or expired session. Please sign in again."
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+    Forbidden:
+      description: Authenticated, but the caller does not hold the ADMIN role.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            status: error
+            message: "You do not have permission to perform this action"
+            requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  schemas:
+    UserRole:
+      type: string
+      enum: [ADMIN, SUPER_USER, USER]
+      description: >
+        SUPER_USER and USER currently share the same base access level;
+        only ADMIN is differentiated (gates user management endpoints).
+      example: ADMIN
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "8f14e45f-ceea-4f78-9772-1a1a3e6b0d3f"
+        username:
+          type: string
+          example: "m.belghait"
+        role:
+          $ref: "#/components/schemas/UserRole"
+        isActive:
+          description: >
+            **Known inconsistency (flagged per rule 39, not "fixed" silently):**
+            the `User` entity's `isActive` column has no boolean transformer
+            (rule 22 requires verifying enum/boolean column behavior on Oracle,
+            which has no native BOOLEAN type). In practice this means the value's
+            JSON representation depends on how the row reached the response:
+            a freshly-queried record (GET /users, or the record just created by
+            POST /users) serializes it as the raw Oracle number `1`/`0`, while
+            a record returned by PATCH/DELETE /users/{id} serializes it as a
+            real JS boolean `true`/`false`, because those controllers return the
+            in-memory entity right after `Object.assign` instead of a fresh
+            read. Both forms are shown below; treat any truthy/falsy value as
+            valid until this is fixed with a column transformer.
+          oneOf:
+            - type: boolean
+            - type: integer
+              enum: [0, 1]
+          example: 1
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-07-15T09:32:10.000Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-01T14:05:44.000Z"
+      required: [id, username, role]
+
+    LoginRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          example: "m.belghait"
+        password:
+          type: string
+          minLength: 1
+          format: password
+          example: "Mohamed123!"
+      required: [username, password]
+
+    CreateUserRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 1
+          description: Must match the user's AD/Windows username exactly.
+          example: "j.doe"
+        role:
+          $ref: "#/components/schemas/UserRole"
+          description: Defaults to USER if omitted.
+      required: [username]
+
+    UpdateUserRequest:
+      type: object
+      description: >
+        At least one field must be provided — an empty body is rejected with 400.
+      properties:
+        role:
+          $ref: "#/components/schemas/UserRole"
+        isActive:
+          type: boolean
+          example: false
+      minProperties: 1
+
+    ErrorResponse:
+      type: object
+      description: >
+        Shape produced by the global error handler. Note this is NOT the
+        `{ success: false, ... }` shape one might expect by symmetry with the
+        success responses (rule 10 only defines the success/pagination shapes) —
+        errors instead use `{ status, message, requestId }`. Documented as-is.
+      properties:
+        status:
+          type: string
+          example: error
+        message:
+          type: string
+          example: "Invalid username or password"
+        requestId:
+          type: string
+          format: uuid
+          description: Correlation ID for this request; echoed in the `X-Request-Id` response header.
+          example: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+      required: [status, message, requestId]
