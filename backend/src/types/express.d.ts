@@ -1,4 +1,4 @@
-import { UserRole } from "../entities/User.js"; 
+import type { UserRole } from "../entities/User.js"; 
 
 declare global {
   namespace Express {

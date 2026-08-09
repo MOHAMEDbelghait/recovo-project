@@ -13,7 +13,6 @@ import { Decimal } from "decimal.js";
 import { Client } from "./Client.js";
 import { User } from "./User.js";
 import { decimalTransformer } from "../utils/decimalTransformer.js";
-import { dateOnlyTransformer } from "../utils/dateOnlyTransformer.js";
 
 export const CREANCE_STATUS = [
   "PENDING",
@@ -58,11 +57,13 @@ export class Creance {
   @JoinColumn({ name: "assignedUserId" })
   assignedUser!: User | null;
 
-  // Natural key from the external billing system; also the idempotency guard
-  // against duplicate imports of the same invoice (rule 17).
+  // The real-world reference number from the billing export — there is no
+  // separate invoice number in this data source. Also the natural key the
+  // import upserts on, making re-imports idempotent (rule 17).
   @Column({ type: "varchar2", length: 128, unique: true })
-  invoiceReference!: string;
+  custcode!: string;
 
+  // Tot_Facture_In
   @Column({
     type: "decimal",
     precision: 12,
@@ -71,12 +72,37 @@ export class Creance {
   })
   amount!: Decimal;
 
+  // Nbre_Facture_Impayer
+  @Column({ type: "number" })
+  unpaidInvoiceCount!: number;
+
+  // montant_eng — kept separate, never summed into "amount owed" anywhere.
+  @Column({
+    type: "decimal",
+    precision: 12,
+    scale: 2,
+    transformer: decimalTransformer,
+  })
+  engagedAmount!: Decimal;
+
+  // Card_Num — reference only, never used for matching/dedup.
+  @Column({ type: "varchar2", length: 64, nullable: true })
+  cardNum!: string | null;
+
+  // REASON_BLACKLIST — the import normalizes the literal "NULL" and empty
+  // string to a real null before it ever lands here.
+  @Column({ type: "varchar2", length: 500, nullable: true })
+  blacklistReason!: string | null;
+
+  // Collector-owned state: the import sets PENDING on first creation and must
+  // NEVER overwrite it on an existing row.
   @Index()
   @Column({ type: "varchar2", length: 16 })
   status!: CreanceStatus;
 
-  @Column({ type: "date", transformer: dateOnlyTransformer })
-  dueDate!: Date;
+  // Updated every time a billing import touches this row.
+  @Column({ type: "timestamp" })
+  lastSyncedAt!: Date;
 
   @CreateDateColumn({ type: "timestamp" })
   createdAt!: Date;

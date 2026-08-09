@@ -18,6 +18,8 @@ import { AppError } from "./utils/AppError.js";
 import { FilesRoutes } from "./modules/files/files.routes.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { usersRoutes } from "./modules/users/users.routes.js";
+import { BillingImportRoutes } from "./modules/billing-import/billing-import.routes.js";
+import { ClientsRoutes } from "./modules/clients/clients.routes.js";
 
 const openApiPath = path.join(process.cwd(), "src/docs/openapi.yaml");
 const openApiFile = fs.readFileSync(openApiPath, "utf8");
@@ -55,6 +57,8 @@ app.use("/api/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
 app.use("/api/creances", FilesRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/users", usersRoutes);
+app.use("/api/billing-imports", BillingImportRoutes);
+app.use("/api/clients", ClientsRoutes);
 
 app.use((req: Request, _res: Response, next: NextFunction) => {
   next(new AppError(`Can't find ${req.originalUrl} on this server!`, 404));

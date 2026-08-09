@@ -2,7 +2,7 @@ import jwt from "jsonwebtoken";
 import type { SignOptions } from "jsonwebtoken";
 import { AppError } from "./AppError.js";
 import { env } from "../config/env.js";
-import { UserRole } from "../entities/User.js"; // 1. Import UserRole
+import type { UserRole } from "../entities/User.js"; // 1. Import UserRole
 
 export interface TokenPayload {
   userId: string;

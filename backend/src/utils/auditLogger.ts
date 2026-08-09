@@ -1,5 +1,5 @@
 import { AppDataSource } from "../config/data-source.js";
-import { AuditLog } from "../entities/Auditlog.js";
+import { AuditLog } from "../entities/AuditLog.js";
 import { logger } from "./logger.js";
 import type { AuditAction } from "../constants/auditActions.js";
 

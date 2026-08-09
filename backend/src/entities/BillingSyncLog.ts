@@ -20,6 +20,10 @@ export class BillingSyncLog {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
 
+  // Single snapshot timestamp for the whole import run. Deliberately NOT
+  // stored per-créance: the source file's Cust_Deact_Date is identical across
+  // every row (it's an export snapshot date, not per-account data), so storing
+  // it per-row would be misleading.
   @Index()
   @Column({ type: "timestamp" })
   runAt!: Date;
@@ -29,6 +33,9 @@ export class BillingSyncLog {
 
   @Column({ type: "number", default: 0 })
   recordsProcessed!: number;
+
+  @Column({ type: "number", default: 0 })
+  recordsSkipped!: number;
 
   @Column({ type: "varchar2", length: 2000, nullable: true })
   errorMessage!: string | null;

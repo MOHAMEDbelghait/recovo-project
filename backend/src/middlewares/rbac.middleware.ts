@@ -1,7 +1,7 @@
 import type { Response, NextFunction } from "express";
 import type { AuthRequest } from "./auth.middleware.js";
 import { AppError } from "../utils/AppError.js";
-import { UserRole } from "../entities/User.js";
+import type { UserRole } from "../entities/User.js";
 
 export const requireRole = (...allowedRoles: UserRole[]) => {
   return (req: AuthRequest, _res: Response, next: NextFunction) => {

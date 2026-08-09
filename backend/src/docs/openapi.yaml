@@ -2,12 +2,13 @@ openapi: 3.1.0
 info:
   title: Web Project API
   description: >
-    API for authentication and user (whitelist) management.
+    API for authentication, user (whitelist) management, billing-export
+    import, and assignment-scoped client reads.
     This document covers only the modules actually implemented in the
-    codebase today (auth, users). Other planned modules (créances, clients,
-    interactions, billing-sync, files) are intentionally out of scope for
-    this pass.
-  version: "1.0.0"
+    codebase today (auth, users, billing-import, clients). Other planned
+    modules (créance status updates, interactions, files metadata) are
+    intentionally out of scope for this pass.
+  version: "1.1.0"
 servers:
   - url: /api
 
@@ -16,6 +17,17 @@ tags:
     description: Login/logout against Active Directory (or its mock/fake equivalents), scoped to a local user whitelist.
   - name: Users
     description: Admin-only management of the local user whitelist.
+  - name: Billing Import
+    description: >
+      Admin-only upload of the manually exported billing .xlsx file. Replaces
+      the previously planned automated daily API pull — the real data source
+      is a manual export, so this is a manual, on-demand load.
+  - name: Clients
+    description: >
+      Assignment-scoped reads over imported clients and their créances.
+      Not role-gated: any authenticated user may call these, but a client is
+      only visible when at least one of its créances is assigned to the
+      caller.
 
 security:
   - bearerAuth: []
@@ -362,6 +374,211 @@ paths:
                 message: "User not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
+  /billing-imports:
+    post:
+      tags: [Billing Import]
+      summary: Import a manually uploaded billing .xlsx export
+      description: >
+        Parses the uploaded billing export (single sheet, original header row)
+        and upserts clients and créances from it. Admin-only.
+
+
+        Behavior notes reflecting the actual import logic:
+
+        - Rows with `Nbre_Facture_Impayer = 0` are skipped (nothing to
+          collect) and counted in `recordsSkipped` — they are not errors.
+
+        - Créances are matched by `custcode`. Existing ones get their
+          billing-owned fields refreshed; their `status` and client link are
+          collector-owned state and are **never** overwritten by an import.
+
+        - ORGANIZATION rows sharing a `Num_Registre` are grouped under one
+          client; INDIVIDUAL rows always create standalone clients on first
+          import.
+
+        - One bad row does not abort the import: failed rows are counted in
+          `recordsSkipped`, logged server-side with their row number, and the
+          run is recorded as PARTIAL in the sync log.
+
+
+        **Idempotency (rule 17):** natural uniqueness on `custcode` — re-uploading
+        the same export updates créances in place instead of duplicating them, so
+        a retried or double-clicked upload is harmless.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: >
+                    The billing export as .xlsx, uploaded as-is (not re-saved
+                    in another format). Exactly one file, in the `file` field.
+              required: [file]
+      responses:
+        "200":
+          description: >
+            Import finished (fully or partially — a run with some failed rows
+            still returns 200 with the counters showing what happened; only a
+            file that can't be parsed at all is rejected with 400).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/BillingImportResult"
+        "400":
+          description: >
+            No file sent, wrong field name, file too large, not an .xlsx,
+            unreadable workbook, or a workbook missing required columns
+            (custcode, cs_type, Tot_Facture_In, Nbre_Facture_Impayer).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                notXlsx:
+                  value:
+                    status: error
+                    message: "Only .xlsx billing exports are accepted."
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                missingColumns:
+                  value:
+                    status: error
+                    message: "The uploaded file is missing required column(s): custcode, Tot_Facture_In. Make sure this is the billing export with its original header row."
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                noFile:
+                  value:
+                    status: error
+                    message: "An .xlsx billing export is required in the \"file\" field."
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /clients:
+    get:
+      tags: [Clients]
+      summary: List clients visible to the caller, with computed totals
+      description: >
+        Paginated list of clients. **Assignment-scoped, not role-gated:** a
+        client appears only if at least one of its créances is assigned to
+        the requesting user. `computedTotal` is SUM and `accountCount` is
+        COUNT over **all** of the client's créances (computed at query time,
+        never cached) — the assignment scoping only controls which clients
+        appear, not which créances are aggregated.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Out-of-range values are clamped, not rejected.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Out-of-range values are clamped, not rejected.
+      responses:
+        "200":
+          description: Page of clients with computed totals.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ClientSummary"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /clients/{id}:
+    get:
+      tags: [Clients]
+      summary: Get one client with its individual créances
+      description: >
+        The client's fields, its computed total, and the full list of its
+        individual créances (each with its own amount, status, custcode and
+        assignee).
+
+
+        **404, deliberately never 403, when out of scope:** if the client
+        exists but none of its créances are assigned to the caller, the
+        response is the same 404 as for a nonexistent id. This is the
+        assignment-scoping design, not a bug — a user must not be able to
+        probe for the existence of clients outside their assignment, so the
+        two cases are indistinguishable to the caller by design.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ClientId"
+      responses:
+        "200":
+          description: Client detail with créances.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/ClientDetail"
+        "400":
+          description: The id path param is not a valid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "id: Client id must be a valid UUID"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: >
+            No client with this id exists, **or** it exists but none of its
+            créances are assigned to the caller — intentionally the same
+            status and message for both (see endpoint description).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Client not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -390,6 +607,15 @@ components:
         format: uuid
         example: "8f14e45f-ceea-4f78-9772-1a1a3e6b0d3f"
       description: UUID of the target user.
+    ClientId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
+      description: UUID of the target client.
 
   responses:
     Unauthorized:
@@ -508,6 +734,223 @@ components:
           type: boolean
           example: false
       minProperties: 1
+
+    DecimalString:
+      type: string
+      description: >
+        Monetary amount serialized as a fixed-point decimal **string** (2
+        decimal places), never a JSON number — decimal columns pass through a
+        decimal.js transformer and are stringified with toFixed(2) to avoid
+        float precision loss. Verified against real responses.
+      example: "145230.50"
+
+    Pagination:
+      type: object
+      description: Standard pagination block (rule 10 shape).
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+        total:
+          type: integer
+          example: 42
+        totalPages:
+          type: integer
+          example: 3
+        hasNext:
+          type: boolean
+          example: true
+        hasPrevious:
+          type: boolean
+          example: false
+      required: [page, limit, total, totalPages, hasNext, hasPrevious]
+
+    Client:
+      type: object
+      description: >
+        One real-world person or organization, grouping one or more créances.
+        Which name fields are populated depends on `type` and on whether the
+        source's Cs_Group reliably resolved org name vs contact name:
+        INDIVIDUAL rows fill `lastName`/`firstName`; resolved ORGANIZATION
+        rows fill `organizationName`/`contactName`; unresolved ORGANIZATION
+        rows (unrecognized Cs_Group) fill the raw `nameField1`/`nameField2`
+        instead, without guessing. All unused name fields are `null`.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
+        type:
+          type: string
+          enum: [INDIVIDUAL, ORGANIZATION]
+          example: ORGANIZATION
+        lastName:
+          type: [string, "null"]
+          example: null
+        firstName:
+          type: [string, "null"]
+          example: null
+        organizationName:
+          type: [string, "null"]
+          example: "SARL TECHNO DISTRIBUTION"
+        contactName:
+          type: [string, "null"]
+          example: "BENALI KARIM"
+        nameField1:
+          type: [string, "null"]
+          description: Raw Nom_Compte, kept only when Cs_Group didn't resolve which column is the org name.
+          example: null
+        nameField2:
+          type: [string, "null"]
+          description: Raw Prenom_Compte, kept only when Cs_Group didn't resolve which column is the org name.
+          example: null
+        registryNumber:
+          type: [string, "null"]
+          description: Num_Registre — the only grouping key across billing rows (organizations only).
+          example: "16/00-0012345B19"
+        wilaya:
+          type: [string, "null"]
+          example: "Alger"
+        address:
+          type: [string, "null"]
+          example: "12 Rue Didouche Mourad, Alger Centre"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:19:36.471Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:19:36.471Z"
+      required: [id, type]
+
+    ClientSummary:
+      allOf:
+        - $ref: "#/components/schemas/Client"
+        - type: object
+          properties:
+            computedTotal:
+              allOf:
+                - $ref: "#/components/schemas/DecimalString"
+              description: >
+                SUM of ALL this client's créance amounts, computed at query
+                time (never stored/cached on the client).
+              example: "176121.25"
+            accountCount:
+              type: integer
+              description: COUNT of ALL this client's créances.
+              example: 2
+          required: [computedTotal, accountCount]
+
+    Creance:
+      type: object
+      description: >
+        One billing account (créance) as returned inside a client detail.
+        `status` is collector-owned state — billing imports never overwrite
+        it after first creation.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "80e93bab-c110-4e3b-ac18-ad2b499f38bf"
+        custcode:
+          type: string
+          description: >
+            The real-world reference number from the billing export — there is
+            no separate invoice number in this data source. Unique; imports
+            upsert on it.
+          example: "1.10025478"
+        amount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          description: Total owed (Tot_Facture_In).
+          example: "145230.50"
+        unpaidInvoiceCount:
+          type: integer
+          description: Nbre_Facture_Impayer. Rows with 0 are never imported.
+          example: 4
+        engagedAmount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          description: montant_eng — kept separate, never summed into the amount owed.
+          example: "5000.00"
+        cardNum:
+          type: [string, "null"]
+          description: Card_Num — reference only, never used for matching.
+          example: "213661000001"
+        blacklistReason:
+          type: [string, "null"]
+          description: >
+            REASON_BLACKLIST; the source's literal "NULL" and empty strings
+            are normalized to a real null on import.
+          example: null
+        status:
+          type: string
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          example: PENDING
+        assignedUserId:
+          type: [string, "null"]
+          format: uuid
+          description: The user this créance is assigned to; drives all read scoping.
+          example: "1107b912-331c-4319-8c28-e987ef0234b9"
+        lastSyncedAt:
+          type: string
+          format: date-time
+          description: Last time a billing import touched this row.
+          example: "2026-08-09T15:20:02.563Z"
+      required:
+        [id, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
+
+    ClientDetail:
+      allOf:
+        - $ref: "#/components/schemas/Client"
+        - type: object
+          properties:
+            computedTotal:
+              allOf:
+                - $ref: "#/components/schemas/DecimalString"
+              description: >
+                SUM of this client's créance amounts below — always equals
+                the sum of the `creances[].amount` values.
+              example: "176121.25"
+            creances:
+              type: array
+              description: Every créance of this client, individually.
+              items:
+                $ref: "#/components/schemas/Creance"
+          required: [computedTotal, creances]
+
+    BillingImportResult:
+      type: object
+      description: Counters describing what one import run actually did.
+      properties:
+        recordsProcessed:
+          type: integer
+          description: Rows successfully upserted (created or updated a créance).
+          example: 5
+        recordsSkipped:
+          type: integer
+          description: >
+            Rows not imported — zero-unpaid rows (expected) plus rows that
+            failed with an error (logged server-side with their row number).
+          example: 1
+        clientsCreated:
+          type: integer
+          example: 4
+        creancesCreated:
+          type: integer
+          example: 5
+        creancesUpdated:
+          type: integer
+          description: >
+            Existing créances (matched by custcode) whose billing fields were
+            refreshed — their status and client link are never touched.
+          example: 0
+      required:
+        [recordsProcessed, recordsSkipped, clientsCreated, creancesCreated, creancesUpdated]
 
     ErrorResponse:
       type: object

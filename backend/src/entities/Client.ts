@@ -1,24 +1,67 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from "typeorm";
 
+export const CLIENT_TYPE = ["INDIVIDUAL", "ORGANIZATION"] as const;
+
+export type ClientType = (typeof CLIENT_TYPE)[number];
+
+const typeCheck = CLIENT_TYPE.map((value) => `'${value}'`).join(", ");
+
+/**
+ * One real-world person or organization, grouping one or more créances.
+ *
+ * No stored financial totals live here on purpose — the grouped total is
+ * always computed from the client's Creance rows (SUM(amount)), so it can
+ * never go stale between billing imports.
+ */
 @Entity("clients")
+@Check("CHK_CLIENT_TYPE", `"type" IN (${typeCheck})`)
 export class Client {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
 
-  @Column({ type: "varchar2", length: 255 })
-  fullName!: string;
+  @Column({ type: "varchar2", length: 16 })
+  type!: ClientType;
 
-  @Column({ type: "varchar2", length: 32 })
-  phone!: string;
+  // Populated for INDIVIDUAL only (Nom_Compte / Prenom_Compte).
+  @Column({ type: "varchar2", length: 255, nullable: true })
+  lastName!: string | null;
 
   @Column({ type: "varchar2", length: 255, nullable: true })
-  email!: string | null;
+  firstName!: string | null;
+
+  // Populated for ORGANIZATION only, when Cs_Group resolves which raw column
+  // holds the organization name vs the contact name.
+  @Column({ type: "varchar2", length: 255, nullable: true })
+  organizationName!: string | null;
+
+  @Column({ type: "varchar2", length: 255, nullable: true })
+  contactName!: string | null;
+
+  // Fallback for ORGANIZATION rows whose Cs_Group doesn't reliably resolve
+  // org name vs contact name — both raw values are stored instead of guessing
+  // (nameField1 = Nom_Compte, nameField2 = Prenom_Compte).
+  @Column({ type: "varchar2", length: 255, nullable: true })
+  nameField1!: string | null;
+
+  @Column({ type: "varchar2", length: 255, nullable: true })
+  nameField2!: string | null;
+
+  // Num_Registre — the only grouping key across billing rows (org-only).
+  // Oracle unique indexes ignore NULLs, so nullable + unique is safe here.
+  @Index({ unique: true })
+  @Column({ type: "varchar2", length: 64, nullable: true })
+  registryNumber!: string | null;
+
+  @Column({ type: "varchar2", length: 128, nullable: true })
+  wilaya!: string | null;
 
   @Column({ type: "varchar2", length: 500, nullable: true })
   address!: string | null;
