@@ -4,6 +4,7 @@ import { AppDataSource } from "../../config/data-source.js";
 import { Client } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
 import { AppError } from "../../utils/AppError.js";
+import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import type {
   ClientDetail,
   ClientSummary,
@@ -39,8 +40,8 @@ const CLIENT_COLUMNS = [
 
 /**
  * Client has no assignedUserId of its own — visibility is derived from its
- * créances: a client is in scope iff at least one of its créances is assigned
- * to the requesting user (rule 7 applied through the join).
+ * créances: a client is in scope for USER iff at least one of its créances is assigned
+ * to the requesting user. ADMIN and SUPER_USER bypass this scoping check.
  */
 const scopeToAssignedUser = <T extends object>(
   qb: SelectQueryBuilder<T>,
@@ -62,16 +63,18 @@ const scopeToAssignedUser = <T extends object>(
 /**
  * The grouped total is always computed from the créance rows at query level
  * (rule 11) — never cached on Client, so it can't go stale between imports.
- * The aggregate spans ALL of the client's créances; the assignment scoping
- * only controls which clients appear at all.
+ * ADMIN / SUPER_USER return all clients; USER is scoped to assigned clients.
  */
 const list = async (
-  userId: string,
+  user: UserContext,
   query: ListClientsQuery,
 ): Promise<PaginatedClients> => {
   const { page, limit } = query;
 
-  const baseQb = scopeToAssignedUser(clientRepo().createQueryBuilder("client"), userId);
+  let baseQb = clientRepo().createQueryBuilder("client");
+  if (!shouldBypassAssignmentScope(user.role)) {
+    baseQb = scopeToAssignedUser(baseQb, user.userId);
+  }
 
   const rowsQb = baseQb
     .clone()
@@ -108,20 +111,26 @@ const list = async (
 };
 
 /**
- * Detail view: the client plus every one of its créances individually (the
- * "see accounts separately" requirement). Deliberately 404 rather than 403
- * when out of scope — existence of clients outside the caller's assignment
- * must not be probeable.
+ * Detail view: the client plus its créances.
+ * ADMIN / SUPER_USER see every créance and can view clients with 0 assigned créances.
+ * USER is scoped strictly to créances assigned to their userId and gets 404 if out of scope.
  */
-const getById = async (userId: string, clientId: string): Promise<ClientDetail> => {
+const getById = async (user: UserContext, clientId: string): Promise<ClientDetail> => {
+  const bypassScope = shouldBypassAssignmentScope(user.role);
+  const creanceWhere = bypassScope
+    ? { clientId }
+    : { clientId, assignedUserId: user.userId };
+
   const [assignedCreance, client, creances] = await Promise.all([
-    creanceRepo().findOne({
-      where: { clientId, assignedUserId: userId },
-      select: { id: true },
-    }),
+    bypassScope
+      ? Promise.resolve(null)
+      : creanceRepo().findOne({
+          where: { clientId, assignedUserId: user.userId },
+          select: { id: true },
+        }),
     clientRepo().findOne({ where: { id: clientId } }),
     creanceRepo().find({
-      where: { clientId },
+      where: creanceWhere,
       select: {
         id: true,
         custcode: true,
@@ -138,12 +147,10 @@ const getById = async (userId: string, clientId: string): Promise<ClientDetail> 
     }),
   ]);
 
-  if (!client || !assignedCreance) {
+  if (!client || (!bypassScope && !assignedCreance)) {
     throw new AppError("Client not found", 404);
   }
 
-  // Every créance is already loaded for the detail payload, so the total is
-  // derived from them directly — one query fewer, same source of truth.
   const computedTotal = creances
     .reduce((sum, creance) => sum.plus(creance.amount), new Decimal(0))
     .toFixed(2);

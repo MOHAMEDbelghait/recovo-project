@@ -3,12 +3,14 @@ info:
   title: Web Project API
   description: >
     API for authentication, user (whitelist) management, billing-export
-    import, and assignment-scoped client reads.
+    import, assignment-scoped client and créance reads, créance
+    (re)assignment, and créance document upload/download backed by
+    SeaweedFS.
     This document covers only the modules actually implemented in the
-    codebase today (auth, users, billing-import, clients). Other planned
-    modules (créance status updates, interactions, files metadata) are
-    intentionally out of scope for this pass.
-  version: "1.1.0"
+    codebase today (auth, users, billing-import, clients, créances,
+    documents). Other planned modules (créance status updates,
+    interactions) are intentionally out of scope for this pass.
+  version: "1.2.0"
 servers:
   - url: /api
 
@@ -28,6 +30,20 @@ tags:
       Not role-gated: any authenticated user may call these, but a client is
       only visible when at least one of its créances is assigned to the
       caller.
+  - name: Créances
+    description: >
+      Assignment-scoped créance listing and admin-level (re)assignment.
+      Listing is not role-gated — ADMIN/SUPER_USER see every créance and may
+      filter by assignee, while USER only ever sees créances assigned to
+      them. Assignment is gated to ADMIN and SUPER_USER.
+  - name: Documents
+    description: >
+      Documents attached to a créance (one créance, many documents). File
+      bytes live in SeaweedFS (reached through its Filer API); only the
+      metadata record is stored in the database. Access follows the exact
+      same assignment scoping as créances — a USER not assigned to the
+      créance gets the same 404 as for a nonexistent créance, and
+      ADMIN/SUPER_USER bypass the check.
 
 security:
   - bearerAuth: []
@@ -579,6 +595,353 @@ paths:
                 message: "Client not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
+  /creances:
+    get:
+      tags: [Créances]
+      summary: List créances visible to the caller
+      description: >
+        Paginated list of créances, most recently created first.
+        **Assignment-scoped, not role-gated:** ADMIN and SUPER_USER see all
+        créances and may narrow the list with `assignedUserId` or
+        `unassigned`; a USER is strictly scoped to créances assigned to them
+        — any `assignedUserId`/`unassigned` filter they send is silently
+        ignored, never honored. `status` filtering applies to every role.
+
+
+        **Known deviation from project rules (flagged per rule 39):** query
+        params are parsed with a raw `schema.parse()` inside the controller
+        instead of the `validate` middleware (rule 21), so an invalid value
+        (e.g. a bad `status` enum or non-UUID `assignedUserId`) surfaces as
+        an unhandled ZodError — HTTP 500 with the generic message in
+        production — rather than a clean 400. Documented as it actually
+        behaves today.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Out-of-range values are clamped, not rejected.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Out-of-range values are clamped, not rejected.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          description: Filter by créance status (all roles).
+        - name: assignedUserId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: >
+            Only créances assigned to this user. Honored for ADMIN/SUPER_USER
+            only; silently ignored for USER callers.
+        - name: unassigned
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["true", "false"]
+          description: >
+            `true` returns only créances with no assignee. Honored for
+            ADMIN/SUPER_USER only; silently ignored for USER callers. Takes
+            precedence over `assignedUserId` when both are sent.
+      responses:
+        "200":
+          description: Page of créances.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CreanceFull"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /creances/{id}/assign:
+    patch:
+      tags: [Créances]
+      summary: Assign or reassign a créance to a user
+      description: >
+        Sets `assignedUserId` on the créance, which drives all read scoping
+        for USER callers (créance list, client visibility, document access).
+        Gated to ADMIN and SUPER_USER. The target user must exist and be
+        active. Audited as CREANCE_REASSIGNED with the previous and new
+        assignee.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assignedUserId:
+                  type: string
+                  format: uuid
+                  description: The user to assign this créance to.
+                  example: "94846a54-4898-426b-9471-6e561423b6b6"
+              required: [assignedUserId]
+      responses:
+        "200":
+          description: Créance reassigned.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/CreanceFull"
+        "400":
+          description: >
+            Validation failure (non-UUID `id` path param or `assignedUserId`
+            body field), or the target user exists but is inactive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                invalidBody:
+                  value:
+                    status: error
+                    message: "assignedUserId: Invalid uuid"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                inactiveUser:
+                  value:
+                    status: error
+                    message: "User is inactive and cannot be assigned créances"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Authenticated, but the caller is neither ADMIN nor SUPER_USER.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You do not have permission to perform this action"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "404":
+          description: No créance with this id, or the target user does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                creance:
+                  value:
+                    status: error
+                    message: "Créance not found"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                targetUser:
+                  value:
+                    status: error
+                    message: "Target user not found"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  /creances/{creanceId}/documents:
+    post:
+      tags: [Documents]
+      summary: Upload a document to a créance
+      description: >
+        Accepts exactly one file in the multipart `file` field, streams it
+        into SeaweedFS under
+        `/creances/{creanceId}/documents/{fileId}/{fileName}`, and stores a
+        metadata record (returned in the response). A créance can hold any
+        number of documents. Audited as FILE_UPLOADED.
+
+
+        **Scoping — 404, deliberately never 403, when out of scope:** a USER
+        who is not assigned to this créance receives the same 404 as for a
+        nonexistent créance id, so they cannot probe for créances outside
+        their assignment. ADMIN and SUPER_USER bypass the check.
+
+
+        **Idempotency (rule 17):** documents are not financial resources, so
+        no Idempotency-Key is required — each upload is stored under a
+        freshly generated file id, meaning a retried request can never
+        overwrite or corrupt an existing document.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceIdParam"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: >
+                    Exactly one file, in the `file` field. Size is capped by
+                    server config (10 MB by default).
+              required: [file]
+      responses:
+        "201":
+          description: Document stored; its metadata record is returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Document"
+        "400":
+          description: >
+            No file sent, wrong field name, more than one file, file too
+            large, invalid `creanceId` path param, or a file name that is
+            empty/invalid after sanitization.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                noFile:
+                  value:
+                    status: error
+                    message: "A file is required in the \"file\" field."
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                tooLarge:
+                  value:
+                    status: error
+                    message: "File is too large. The maximum upload size is 10 MB."
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: >
+            No créance with this id exists, **or** it exists but is not
+            assigned to the calling USER — intentionally the same status and
+            message for both (see endpoint description).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Créance not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "502":
+          $ref: "#/components/responses/StorageUnavailable"
+
+  /creances/{creanceId}/documents/{fileId}:
+    get:
+      tags: [Documents]
+      summary: Download a créance document
+      description: >
+        Streams the file back from SeaweedFS with the stored Content-Type and
+        a `Content-Disposition: attachment` header carrying the **original**
+        upload filename (RFC 5987 encoded — never the internal storage path).
+        Subject to the same assignment scoping as the upload endpoint (404,
+        never 403, for a USER not assigned to the créance). Audited as
+        FILE_DOWNLOADED.
+
+
+        Also reachable as
+        `GET /creances/{creanceId}/documents/{fileId}/{fileName}` — the extra
+        `fileName` path segment is cosmetic (it gives browser downloads a
+        readable URL) and is validated but otherwise ignored; the served
+        filename always comes from the stored metadata.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceIdParam"
+        - $ref: "#/components/parameters/FileId"
+      responses:
+        "200":
+          description: The file bytes.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                example: attachment; filename="contract.pdf"; filename*=UTF-8''contract.pdf
+              description: Always the original upload filename, never the storage path.
+            Content-Length:
+              schema:
+                type: integer
+              description: Present when SeaweedFS reports the size.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "`creanceId` or `fileId` is not a valid UUID."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "fileId: Invalid uuid"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: >
+            The créance does not exist or is out of the caller's scope
+            (same response for both, by design), no document with this
+            `fileId` belongs to this créance, or the metadata record exists
+            but the file is gone from storage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                creance:
+                  value:
+                    status: error
+                    message: "Créance not found"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                file:
+                  value:
+                    status: error
+                    message: "The requested file no longer exists in storage."
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "502":
+          $ref: "#/components/responses/StorageUnavailable"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -617,6 +980,36 @@ components:
         example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
       description: UUID of the target client.
 
+    CreanceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
+      description: UUID of the target créance.
+
+    CreanceIdParam:
+      name: creanceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
+      description: UUID of the parent créance (merged in from the parent route).
+
+    FileId:
+      name: fileId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "356fa897-a6b6-4b0e-af21-5c732b14b436"
+      description: UUID of the document (the `id` returned by the upload endpoint).
+
   responses:
     Unauthorized:
       description: Missing, invalid, or expired session (no/garbled token or cookie).
@@ -644,6 +1037,19 @@ components:
           example:
             status: error
             message: "You do not have permission to perform this action"
+            requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+    StorageUnavailable:
+      description: >
+        SeaweedFS (the file store) could not be reached or returned an
+        unexpected error. The raw storage error is logged server-side and
+        never leaks into this response.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            status: error
+            message: "File storage is unavailable. Please try again in a moment."
             requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
   schemas:
@@ -903,6 +1309,77 @@ components:
           example: "2026-08-09T15:20:02.563Z"
       required:
         [id, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
+
+    CreanceFull:
+      allOf:
+        - $ref: "#/components/schemas/Creance"
+        - type: object
+          description: >
+            The full créance row as returned by GET /creances and
+            PATCH /creances/{id}/assign — same as `Creance` plus the fields
+            the client-detail projection omits.
+          properties:
+            clientId:
+              type: string
+              format: uuid
+              description: The client this créance belongs to.
+              example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
+            createdAt:
+              type: string
+              format: date-time
+              example: "2026-08-09T15:20:02.563Z"
+            updatedAt:
+              type: string
+              format: date-time
+              example: "2026-08-10T08:39:14.000Z"
+          required: [clientId, createdAt, updatedAt]
+
+    Document:
+      type: object
+      description: >
+        Metadata record for one file attached to a créance (one créance, many
+        documents). The bytes themselves live in SeaweedFS at `filerPath`;
+        this record is what the API stores and returns.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Also the `fileId` used in the download URL.
+          example: "356fa897-a6b6-4b0e-af21-5c732b14b436"
+        creanceId:
+          type: string
+          format: uuid
+          example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
+        filerPath:
+          type: string
+          description: >
+            Internal SeaweedFS Filer path
+            (`/creances/{creanceId}/documents/{fileId}/{fileName}`). Never
+            used in Content-Disposition; downloads always serve
+            `originalFilename`.
+          example: "/creances/510b09ec-52c1-476f-a9ad-9a180b29f6b7/documents/356fa897-a6b6-4b0e-af21-5c732b14b436/contract.pdf"
+        originalFilename:
+          type: string
+          description: Sanitized original upload filename (max 255 chars).
+          example: "contract.pdf"
+        contentType:
+          type: string
+          example: "application/pdf"
+        size:
+          type: integer
+          description: File size in bytes.
+          example: 45
+        uploadedByUserId:
+          type: [string, "null"]
+          format: uuid
+          description: Null if the uploading user was later hard-deleted.
+          example: "94846a54-4898-426b-9471-6e561423b6b6"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-10T08:37:45.849Z"
+      required:
+        [id, creanceId, filerPath, originalFilename, contentType, size, createdAt]
 
     ClientDetail:
       allOf:

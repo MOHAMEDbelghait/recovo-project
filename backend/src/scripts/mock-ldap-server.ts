@@ -10,11 +10,14 @@ const mockUsers: Record<string, string> = {
   johndoe: "Password123!",
 };
 
-server.bind(SUFFIX, (req : any, res: any, next: any) => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+server.bind(SUFFIX, (req: any, res: any, next: any) => {
   const dn = req.dn.toString();
 
   console.log(`[Fake LDAP] Bind attempt: ${dn}`);
-  console.log(`[Fake LDAP] Credentials received: ${req.credentials ? "YES" : "NO"}`);
+  console.log(
+    `[Fake LDAP] Credentials received: ${req.credentials ? "YES" : "NO"}`,
+  );
 
   // Expected:
   // uid=mohamed,dc=corp,dc=local
@@ -55,7 +58,5 @@ const PORT = 1389;
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`[Fake LDAP] Listening on ldap://127.0.0.1:${PORT}`);
-  console.log(
-    `[Fake LDAP] Example DN: uid=mohamed,${SUFFIX}`
-  );
+  console.log(`[Fake LDAP] Example DN: uid=mohamed,${SUFFIX}`);
 });

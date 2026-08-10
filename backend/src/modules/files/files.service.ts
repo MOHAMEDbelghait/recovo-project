@@ -5,7 +5,7 @@ import axios from "axios";
 import FormData from "form-data";
 import { AppDataSource } from "../../config/data-source.js";
 import { seaweed } from "../../config/seaweed.js";
-import { Creance } from "../../entities/Creance.js";
+import { Document } from "../../entities/Document.js";
 import { AppError } from "../../utils/AppError.js";
 import { logger } from "../../utils/logger.js";
 import type { DownloadedFile, StoredFile } from "./files.types.js";
@@ -14,6 +14,8 @@ const CREANCE_DOCUMENTS_PREFIX = "creances";
 const CREANCE_DOCUMENTS_SEGMENT = "documents";
 const DEFAULT_CONTENT_TYPE = "application/octet-stream";
 const MAX_FILE_NAME_LENGTH = 255;
+
+const documentRepo = () => AppDataSource.getRepository(Document);
 
 /**
  * Raw axios/SeaweedFS failures carry internal URLs, headers and stack traces, so
@@ -54,12 +56,6 @@ const sanitizeFileName = (rawName: string): string => {
   return base.slice(0, MAX_FILE_NAME_LENGTH);
 };
 
-/**
- * Documents live under a per-upload id directory so the last path segment can
- * stay the untouched original name — that is what lets the download endpoint
- * restore the filename without a metadata table, while two uploads of the same
- * name never collide.
- */
 const buildCreanceDocumentPath = (
   creanceId: string,
   fileId: string,
@@ -74,27 +70,6 @@ const newCreanceDocumentPath = (creanceId: string, originalName: string): Stored
   return { filerPath: buildCreanceDocumentPath(creanceId, fileId, fileName), fileId, fileName };
 };
 
-/**
- * A document inherits its parent créance's access boundary: only the user the
- * créance is assigned to may upload or read its files (rule 7). It lives in the
- * service so no endpoint can serve a file without passing through the gate.
- */
-const assertCreanceDocumentAccess = async (
-  creanceId: string,
-  userId: string,
-): Promise<void> => {
-  const creance = await AppDataSource.getRepository(Creance).findOne({
-    where: { id: creanceId, assignedUserId: userId },
-    select: { id: true },
-  });
-
-  // Deliberately 404 rather than 403: a user must not be able to probe for the
-  // existence of créances assigned to someone else.
-  if (!creance) {
-    throw new AppError("Créance not found.", 404);
-  }
-};
-
 const uploadFile = async (
   filerPath: string,
   buffer: Buffer,
@@ -102,8 +77,6 @@ const uploadFile = async (
 ): Promise<void> => {
   const form = new FormData();
 
-  // The filer derives the stored name and mime type from the multipart part, so
-  // both must mirror the path we are writing to.
   form.append("file", buffer, {
     filename: decodeURIComponent(path.posix.basename(filerPath)),
     contentType: contentType || DEFAULT_CONTENT_TYPE,
@@ -131,10 +104,41 @@ const downloadFile = async (filerPath: string): Promise<DownloadedFile> => {
   }
 };
 
+const saveDocumentRecord = async (input: {
+  id: string;
+  creanceId: string;
+  filerPath: string;
+  originalFilename: string;
+  contentType: string;
+  size: number;
+  uploadedByUserId: string;
+}): Promise<Document> => {
+  const doc = documentRepo().create({
+    id: input.id,
+    creanceId: input.creanceId,
+    filerPath: input.filerPath,
+    originalFilename: input.originalFilename,
+    contentType: input.contentType,
+    size: input.size,
+    uploadedByUserId: input.uploadedByUserId,
+  });
+  return await documentRepo().save(doc);
+};
+
+const getDocumentRecord = async (
+  fileId: string,
+  creanceId: string,
+): Promise<Document | null> => {
+  return await documentRepo().findOne({
+    where: { id: fileId, creanceId },
+  });
+};
+
 export const FilesService = {
-  assertCreanceDocumentAccess,
   buildCreanceDocumentPath,
   newCreanceDocumentPath,
   uploadFile,
   downloadFile,
+  saveDocumentRecord,
+  getDocumentRecord,
 };

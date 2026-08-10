@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { protect } from "../../middlewares/auth.middleware.js";
 import { validateParams } from "../../middlewares/validate.middleware.js";
 import {
   acceptSingleFile,
@@ -11,11 +10,9 @@ import {
   CreanceDocumentUploadParamsSchema,
 } from "./files.types.js";
 
-const router = Router();
-
-// No role gate exists in this project (rule 7/9); the per-créance assignment
-// check runs inside FilesService for both endpoints below.
-router.use(protect);
+// Must be initialized with mergeParams: true so parent route params (like :creanceId)
+// are accessible inside this sub-router (req.params.creanceId).
+const router = Router({ mergeParams: true });
 
 /**
  * Idempotency (rule 17): documents are not financial resources, so no
@@ -24,16 +21,23 @@ router.use(protect);
  * document.
  */
 router.post(
-  "/creances/:creanceId/documents",
+  "/",
   validateParams(CreanceDocumentUploadParamsSchema),
   acceptSingleFile,
   uploadCreanceDocument,
 );
 
 router.get(
-  "/creances/:creanceId/documents/:fileId/:fileName",
+  "/:fileId",
+  validateParams(CreanceDocumentDownloadParamsSchema),
+  downloadCreanceDocument,
+);
+
+router.get(
+  "/:fileId/:fileName",
   validateParams(CreanceDocumentDownloadParamsSchema),
   downloadCreanceDocument,
 );
 
 export const FilesRoutes = router;
+export const filesRoutes = router;

@@ -16,13 +16,13 @@ const FileNameSchema = z
   .refine((value) => !value.includes(".."), "File name must not contain '..'.");
 
 export const CreanceDocumentUploadParamsSchema = z.object({
-  creanceId: z.uuid(),
+  creanceId: z.string().uuid(),
 });
 
 export const CreanceDocumentDownloadParamsSchema = z.object({
-  creanceId: z.uuid(),
-  fileId: z.uuid(),
-  fileName: FileNameSchema,
+  creanceId: z.string().uuid(),
+  fileId: z.string().uuid(),
+  fileName: FileNameSchema.optional(),
 });
 
 export type CreanceDocumentUploadParams = z.infer<typeof CreanceDocumentUploadParamsSchema>;

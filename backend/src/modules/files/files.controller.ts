@@ -1,8 +1,11 @@
 import type { NextFunction, Response } from "express";
 import multer from "multer";
 import { env } from "../../config/env.js";
+import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import type { AuthRequest } from "../../middlewares/auth.middleware.js";
+import { CreancesService } from "../creances/creances.service.js";
 import { AppError } from "../../utils/AppError.js";
+import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
 import { FilesService } from "./files.service.js";
 import type {
@@ -60,7 +63,11 @@ export const uploadCreanceDocument = async (req: AuthRequest, res: Response) => 
     throw new AppError(`A file is required in the "${UPLOAD_FIELD_NAME}" field.`, 400);
   }
 
-  await FilesService.assertCreanceDocumentAccess(creanceId, req.user!.userId);
+  // Reuse shared scoping check: USER must be assigned to this créance; ADMIN/SUPER_USER bypass.
+  const hasAccess = await CreancesService.canAccessCreance(req.user!, creanceId);
+  if (!hasAccess) {
+    throw new AppError("Créance not found", 404);
+  }
 
   const { filerPath, fileId, fileName } = FilesService.newCreanceDocumentPath(
     creanceId,
@@ -68,30 +75,66 @@ export const uploadCreanceDocument = async (req: AuthRequest, res: Response) => 
   );
   await FilesService.uploadFile(filerPath, file.buffer, file.mimetype);
 
+  const doc = await FilesService.saveDocumentRecord({
+    id: fileId,
+    creanceId,
+    filerPath,
+    originalFilename: fileName,
+    contentType: file.mimetype,
+    size: file.size,
+    uploadedByUserId: req.user!.userId,
+  });
+
+  audit({
+    userId: req.user!.userId,
+    username: req.user!.username,
+    action: AUDIT_ACTIONS.FILE_UPLOADED,
+    entity: "CREANCE_DOCUMENT",
+    entityId: doc.id,
+    payload: {
+      creanceId,
+      fileId: doc.id,
+      fileName: doc.originalFilename,
+    },
+  }).catch(() => {});
+
   res.status(201).json({
     success: true,
-    data: {
-      path: filerPath,
-      fileId,
-      fileName,
-      contentType: file.mimetype,
-      size: file.size,
-    },
+    data: doc,
   });
 };
 
 export const downloadCreanceDocument = async (req: AuthRequest, res: Response) => {
-  const { creanceId, fileId, fileName } =
-    req.params as unknown as CreanceDocumentDownloadParams;
+  const { creanceId, fileId } = req.params as unknown as CreanceDocumentDownloadParams;
 
-  await FilesService.assertCreanceDocumentAccess(creanceId, req.user!.userId);
+  // Reuse shared scoping check: USER must be assigned to this créance; ADMIN/SUPER_USER bypass.
+  const hasAccess = await CreancesService.canAccessCreance(req.user!, creanceId);
+  if (!hasAccess) {
+    throw new AppError("Créance not found", 404);
+  }
 
-  const { stream, contentType, contentLength } = await FilesService.downloadFile(
-    FilesService.buildCreanceDocumentPath(creanceId, fileId, fileName),
-  );
+  const doc = await FilesService.getDocumentRecord(fileId, creanceId);
+  if (!doc) {
+    throw new AppError("The requested file no longer exists in storage.", 404);
+  }
 
-  res.setHeader("Content-Type", contentType);
-  res.setHeader("Content-Disposition", contentDisposition(fileName));
+  const { stream, contentType, contentLength } = await FilesService.downloadFile(doc.filerPath);
+
+  audit({
+    userId: req.user!.userId,
+    username: req.user!.username,
+    action: AUDIT_ACTIONS.FILE_DOWNLOADED,
+    entity: "CREANCE_DOCUMENT",
+    entityId: doc.id,
+    payload: {
+      creanceId,
+      fileId: doc.id,
+      fileName: doc.originalFilename,
+    },
+  }).catch(() => {});
+
+  res.setHeader("Content-Type", contentType || doc.contentType);
+  res.setHeader("Content-Disposition", contentDisposition(doc.originalFilename));
   if (contentLength !== undefined) res.setHeader("Content-Length", contentLength);
 
   // Response headers are already flushed once piping starts, so a mid-stream

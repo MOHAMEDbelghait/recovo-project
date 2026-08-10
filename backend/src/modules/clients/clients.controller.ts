@@ -8,7 +8,7 @@ export const list = async (req: AuthRequest, res: Response) => {
   // out-of-range values — only structurally, which the schema also absorbs.
   const query = ListClientsQuerySchema.parse(req.query);
   const { items, page, limit, total } = await ClientsService.list(
-    req.user!.userId,
+    req.user!,
     query,
   );
 
@@ -29,7 +29,7 @@ export const list = async (req: AuthRequest, res: Response) => {
 
 export const getById = async (req: AuthRequest, res: Response) => {
   const client = await ClientsService.getById(
-    req.user!.userId,
+    req.user!,
     req.params.id as string,
   );
   res.status(200).json({ success: true, data: client });

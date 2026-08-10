@@ -134,7 +134,7 @@ Never use `req.user.id` — it is strictly mapped to `req.user.userId`.
 
 `req.user` includes `userId`, `username`, and `role`. Use `requireRole(...)` from `rbac.middleware.ts` to gate ADMIN-only endpoints (e.g. user management). `SUPER_USER` and `USER` are reserved for future permission differences and currently share the same base access level — do not invent differentiated behavior for them unless a later decision defines it.
 
-There **is** still an access boundary, just not a role-based one: resources can be *assigned* to a specific user (e.g. `assignedUserId` on a case/record), and that user's endpoints must filter by it. This scoping check belongs in the **service layer**, not the controller — every read/write on an assignable resource filters by `assignedUserId = req.user!.userId` so a new endpoint can't accidentally skip it. Reassignment (changing who a resource is assigned to) is not gated by role — any whitelisted user can do it unless a project explicitly restricts that later.
+There **is** still an access boundary, just not a role-based one: resources can be *assigned* to a specific user (e.g. `assignedUserId` on a case/record), and that user's endpoints must filter by it. This scoping check belongs in the **service layer**, not the controller — every read/write on an assignable resource filters by `assignedUserId = req.user!.userId` so a new endpoint can't accidentally skip it. Reassignment (changing who a resource is assigned to) is gated to ADMIN/SUPER_USER via requireRole, consistent with how any future assignable resource in this project handles it.
 
 ---
 
