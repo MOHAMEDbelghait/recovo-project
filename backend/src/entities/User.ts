@@ -30,8 +30,18 @@ export class User {
   @Column({ type: "varchar2", length: 32, default: UserRole.USER })
   role!: UserRole;
 
-  // Oracle has no native BOOLEAN type; store as number (1 = true, 0 = false)
-  @Column({ type: "number", default: 1 })
+  // Oracle has no native BOOLEAN type; stored as NUMBER (1 = true, 0 = false).
+  // The transformer normalizes every read to a real JS boolean regardless of
+  // which query path produced the row (find, save-return, etc.), so the
+  // response shape is consistent across GET/POST/PATCH/DELETE.
+  @Column({
+    type: "number",
+    default: 1,
+    transformer: {
+      to: (value: boolean) => (value ? 1 : 0),
+      from: (value: number) => Boolean(value),
+    },
+  })
   isActive!: boolean;
 
   // No passwordHash column — credentials are never stored here.

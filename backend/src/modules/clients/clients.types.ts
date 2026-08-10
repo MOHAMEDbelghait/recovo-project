@@ -1,21 +1,14 @@
 import { z } from "zod";
 import type { ClientType } from "../../entities/Client.js";
 import type { CreanceStatus } from "../../entities/Creance.js";
+import { pageSizeSchema } from "../../utils/pagination.js";
 
-export const DEFAULT_PAGE_SIZE = 20;
-export const MAX_PAGE_SIZE = 100;
+export const CLIENT_SORT_FIELDS = ["name", "computedTotal", "wilaya", "createdAt"] as const;
+export type ClientSortField = (typeof CLIENT_SORT_FIELDS)[number];
 
-// Clamped rather than rejected (rule 10) — out-of-bounds paging values are a
-// UX nuisance, not a client error worth failing on.
-export const ListClientsQuerySchema = z.object({
-  page: z.coerce.number().int().catch(1).pipe(z.number().min(1)).catch(1).default(1),
-  limit: z.coerce
-    .number()
-    .int()
-    .catch(DEFAULT_PAGE_SIZE)
-    .pipe(z.number().min(1).max(MAX_PAGE_SIZE))
-    .catch(DEFAULT_PAGE_SIZE)
-    .default(DEFAULT_PAGE_SIZE),
+export const ListClientsQuerySchema = pageSizeSchema.extend({
+  sortBy: z.enum(CLIENT_SORT_FIELDS).optional(),
+  order: z.enum(["asc", "desc"]).optional(),
 });
 
 export type ListClientsQuery = z.infer<typeof ListClientsQuerySchema>;

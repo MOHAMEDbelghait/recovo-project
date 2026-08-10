@@ -1,12 +1,17 @@
 import type { Response } from "express";
 import type { AuthRequest } from "../../middlewares/auth.middleware.js";
+import { sendPaginated } from "../../utils/pagination.js";
 import * as UsersService from "./users.service.js";
+import type { ListUsersQuery } from "./users.types.js";
 import { audit } from "../../utils/auditLogger.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 
-export const list = async (_req: AuthRequest, res: Response) => {
-  const users = await UsersService.list();
-  res.status(200).json({ success: true, data: users });
+export const list = async (req: AuthRequest, res: Response) => {
+  // Query params are already validated + coerced by the validateQuery
+  // middleware in the route file — the controller receives typed values.
+  const query = req.query as unknown as ListUsersQuery;
+  const { items, page, limit, total } = await UsersService.list(query);
+  sendPaginated(res, items, page, limit, total);
 };
 
 export const create = async (req: AuthRequest, res: Response) => {

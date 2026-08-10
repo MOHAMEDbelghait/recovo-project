@@ -33,3 +33,27 @@ export const validateParams = (schema: ZodSchema) => {
     next();
   };
 };
+
+/**
+ * Query params (rule 21) — same shape and 400 formatting as `validate`, but
+ * against `req.query`. The parsed/coerced values are written back to `req.query`
+ * via `Object.defineProperty` (Express 5 exposes `req.query` as a read-only
+ * getter on the prototype, so direct assignment throws — defining an own
+ * property on the instance shadows it cleanly) so the controller receives
+ * already-validated params (e.g. clamped page/limit, typed enums) instead
+ * of re-parsing raw strings itself.
+ */
+export const validateQuery = (schema: ZodSchema) => {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const result = schema.safeParse(req.query);
+    if (!result.success) {
+      return next(new AppError(formatIssues(result.error), 400));
+    }
+    Object.defineProperty(req, "query", {
+      value: result.data,
+      writable: true,
+      configurable: true,
+    });
+    next();
+  };
+};

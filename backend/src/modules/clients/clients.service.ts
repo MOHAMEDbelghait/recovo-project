@@ -7,6 +7,7 @@ import { AppError } from "../../utils/AppError.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import type {
   ClientDetail,
+  ClientSortField,
   ClientSummary,
   ListClientsQuery,
   PaginatedClients,
@@ -39,6 +40,27 @@ const CLIENT_COLUMNS = [
 ] as const;
 
 /**
+ * Maps a sortBy value to the actual ORDER BY expression for the clients list
+ * query. `computedTotal` references the aggregate alias (SUM(cr.amount)) —
+ * not a plain column — so it must be ordered by the alias, not
+ * `client.computedTotal`. `name` has no single column (the display name is
+ * resolved from multiple fields per type), so it sorts by a COALESCE that
+ * picks the primary name field for each client type.
+ */
+const sortExpression = (sortBy: ClientSortField): string => {
+  switch (sortBy) {
+    case "computedTotal":
+      return '"computedTotal"';
+    case "name":
+      return "COALESCE(client.organizationName, client.lastName, client.nameField1)";
+    case "wilaya":
+      return "client.wilaya";
+    case "createdAt":
+      return "client.createdAt";
+  }
+};
+
+/**
  * Client has no assignedUserId of its own — visibility is derived from its
  * créances: a client is in scope for USER iff at least one of its créances is assigned
  * to the requesting user. ADMIN and SUPER_USER bypass this scoping check.
@@ -69,19 +91,27 @@ const list = async (
   user: UserContext,
   query: ListClientsQuery,
 ): Promise<PaginatedClients> => {
-  const { page, limit } = query;
+  const { page, limit, sortBy, order } = query;
 
   let baseQb = clientRepo().createQueryBuilder("client");
   if (!shouldBypassAssignmentScope(user.role)) {
     baseQb = scopeToAssignedUser(baseQb, user.userId);
   }
 
+  // Default sort (createdAt desc, id asc tiebreaker) is preserved when sortBy
+  // is omitted — purely additive, no behavior change for existing callers.
+  const sortField: ClientSortField = sortBy ?? "createdAt";
+  const sortOrder = order ?? "desc";
+  const sortDir = sortOrder.toUpperCase() as "ASC" | "DESC";
+
   const rowsQb = baseQb
     .clone()
     .innerJoin(Creance, "cr", "cr.clientId = client.id")
     .select("SUM(cr.amount)", "computedTotal")
     .addSelect("COUNT(cr.id)", "accountCount")
-    .orderBy("client.createdAt", "DESC")
+    .orderBy(sortExpression(sortField), sortDir)
+    // Stable tiebreaker so paginated results don't shift across pages when
+    // multiple rows share the same sort value.
     .addOrderBy("client.id", "ASC")
     .offset((page - 1) * limit)
     .limit(limit);

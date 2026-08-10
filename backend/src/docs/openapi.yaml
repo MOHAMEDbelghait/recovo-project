@@ -146,25 +146,50 @@ paths:
   /users:
     get:
       tags: [Users]
-      summary: List all whitelisted users
+      summary: List whitelisted users (paginated)
       description: >
-        Returns every user in the local whitelist, most recently created first.
-        Admin-only.
-
-
-        **Known deviation from project rules:** this endpoint returns the full,
-        unbounded user list with no `page`/`limit` query params and no
-        `pagination` block in the response, which conflicts with rule 11
-        ("Always paginate list endpoints — no unbounded `find()` on
-        user-facing lists"). Documented here as it actually behaves today;
-        flagging per rule 39 rather than documenting a paginated shape that
-        doesn't exist yet.
+        Paginated list of users in the local whitelist. Admin-only. Supports
+        optional sorting by `username` or `createdAt`; defaults to
+        `createdAt desc` when `sortBy` is omitted (unchanged from prior
+        behavior).
       security:
         - bearerAuth: []
         - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Out-of-range values are clamped, not rejected.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Out-of-range values are clamped, not rejected.
+        - name: sortBy
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [username, createdAt]
+          description: Defaults to `createdAt` when omitted.
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: Defaults to `desc` when omitted.
       responses:
         "200":
-          description: List of users.
+          description: Page of users.
           content:
             application/json:
               schema:
@@ -177,6 +202,18 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/User"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+        "400":
+          description: Invalid `sortBy` or `order` enum value.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "sortBy: Invalid enum value. Expected 'username' | 'createdAt', received 'bogus'"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -515,6 +552,24 @@ paths:
             maximum: 100
             default: 20
           description: Out-of-range values are clamped, not rejected.
+        - name: sortBy
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [name, computedTotal, wilaya, createdAt]
+          description: >
+            Defaults to `createdAt` when omitted. `computedTotal` sorts by the
+            aggregate SUM of créance amounts (highest debt first when combined
+            with `order=desc`); `name` sorts by a COALESCE of the primary name
+            field per client type (organizationName → lastName → nameField1).
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: Defaults to `desc` when omitted.
       responses:
         "200":
           description: Page of clients with computed totals.
@@ -532,6 +587,16 @@ paths:
                       $ref: "#/components/schemas/ClientSummary"
                   pagination:
                     $ref: "#/components/schemas/Pagination"
+        "400":
+          description: Invalid `sortBy` or `order` enum value.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "sortBy: Invalid enum value. Expected 'name' | 'computedTotal' | 'wilaya' | 'createdAt', received 'bogus'"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -600,21 +665,14 @@ paths:
       tags: [Créances]
       summary: List créances visible to the caller
       description: >
-        Paginated list of créances, most recently created first.
-        **Assignment-scoped, not role-gated:** ADMIN and SUPER_USER see all
-        créances and may narrow the list with `assignedUserId` or
-        `unassigned`; a USER is strictly scoped to créances assigned to them
-        — any `assignedUserId`/`unassigned` filter they send is silently
-        ignored, never honored. `status` filtering applies to every role.
-
-
-        **Known deviation from project rules (flagged per rule 39):** query
-        params are parsed with a raw `schema.parse()` inside the controller
-        instead of the `validate` middleware (rule 21), so an invalid value
-        (e.g. a bad `status` enum or non-UUID `assignedUserId`) surfaces as
-        an unhandled ZodError — HTTP 500 with the generic message in
-        production — rather than a clean 400. Documented as it actually
-        behaves today.
+        Paginated list of créances. **Assignment-scoped, not role-gated:**
+        ADMIN and SUPER_USER see all créances and may narrow the list with
+        `assignedUserId` or `unassigned`; a USER is strictly scoped to créances
+        assigned to them — any `assignedUserId`/`unassigned` filter they send
+        is silently ignored, never honored. `status` filtering applies to
+        every role. Supports optional sorting by `amount`, `lastSyncedAt`,
+        `custcode`, or `createdAt`; defaults to `createdAt desc` when `sortBy`
+        is omitted.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -662,6 +720,20 @@ paths:
             `true` returns only créances with no assignee. Honored for
             ADMIN/SUPER_USER only; silently ignored for USER callers. Takes
             precedence over `assignedUserId` when both are sent.
+        - name: sortBy
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [amount, lastSyncedAt, custcode, createdAt]
+          description: Defaults to `createdAt` when omitted.
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: Defaults to `desc` when omitted.
       responses:
         "200":
           description: Page of créances.
@@ -679,6 +751,25 @@ paths:
                       $ref: "#/components/schemas/CreanceFull"
                   pagination:
                     $ref: "#/components/schemas/Pagination"
+        "400":
+          description: >
+            Invalid query param value — a bad `status` enum, non-UUID
+            `assignedUserId`, or unrecognized `sortBy`/`order` enum.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                badStatus:
+                  value:
+                    status: error
+                    message: "status: Invalid enum value. Expected 'PENDING' | 'IN_PROGRESS' | 'PROMISED' | 'PAID' | 'DISPUTED' | 'LEGAL' | 'UNRECOVERED', received 'BOGUS'"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                badSortBy:
+                  value:
+                    status: error
+                    message: "sortBy: Invalid enum value. Expected 'amount' | 'lastSyncedAt' | 'custcode' | 'createdAt', received 'bogus'"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -1074,24 +1165,12 @@ components:
         role:
           $ref: "#/components/schemas/UserRole"
         isActive:
+          type: boolean
           description: >
-            **Known inconsistency (flagged per rule 39, not "fixed" silently):**
-            the `User` entity's `isActive` column has no boolean transformer
-            (rule 22 requires verifying enum/boolean column behavior on Oracle,
-            which has no native BOOLEAN type). In practice this means the value's
-            JSON representation depends on how the row reached the response:
-            a freshly-queried record (GET /users, or the record just created by
-            POST /users) serializes it as the raw Oracle number `1`/`0`, while
-            a record returned by PATCH/DELETE /users/{id} serializes it as a
-            real JS boolean `true`/`false`, because those controllers return the
-            in-memory entity right after `Object.assign` instead of a fresh
-            read. Both forms are shown below; treat any truthy/falsy value as
-            valid until this is fixed with a column transformer.
-          oneOf:
-            - type: boolean
-            - type: integer
-              enum: [0, 1]
-          example: 1
+            Stored as NUMBER (1/0) in Oracle; a column transformer normalizes
+            every read to a real JS boolean, so the value is consistently
+            `true`/`false` across all endpoints (GET, POST, PATCH, DELETE).
+          example: true
         createdAt:
           type: string
           format: date-time
@@ -1317,13 +1396,17 @@ components:
           description: >
             The full créance row as returned by GET /creances and
             PATCH /creances/{id}/assign — same as `Creance` plus the fields
-            the client-detail projection omits.
+            the client-detail projection omits. GET /creances rows
+            additionally embed a minimal `client` reference (see
+            `CreanceClientRef`); PATCH /creances/{id}/assign does not.
           properties:
             clientId:
               type: string
               format: uuid
               description: The client this créance belongs to.
               example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
+            client:
+              $ref: "#/components/schemas/CreanceClientRef"
             createdAt:
               type: string
               format: date-time
@@ -1333,6 +1416,28 @@ components:
               format: date-time
               example: "2026-08-10T08:39:14.000Z"
           required: [clientId, createdAt, updatedAt]
+
+    CreanceClientRef:
+      type: object
+      description: >
+        Deliberately minimal embedded client reference — just enough for a
+        frontend group header when grouping créances by client (Stripe
+        expand-style), so the frontend never needs a follow-up
+        GET /clients/{id} per row. Not a substitute for the full client
+        detail: no wilaya, address, registryNumber, or computed totals.
+        `displayName` resolution: INDIVIDUAL → "lastName firstName";
+        ORGANIZATION with a resolved Cs_Group → organizationName (never
+        contactName); unresolved ORGANIZATION (HYBRID/TEST fallback) →
+        both raw name fields joined.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
+        displayName:
+          type: string
+          example: "SARL TECHNO DISTRIBUTION"
+      required: [id, displayName]
 
     Document:
       type: object

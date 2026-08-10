@@ -1,13 +1,29 @@
-import { Not } from "typeorm";
+import { Not, type FindOptionsOrder } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
 import { User, UserRole } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
-import type { CreateUserDto, UpdateUserDto } from "./users.types.js";
+import type { CreateUserDto, ListUsersQuery, UpdateUserDto, UserSortField } from "./users.types.js";
 
 const userRepo = () => AppDataSource.getRepository(User);
 
-export const list = async () => {
-  return userRepo().find({ order: { createdAt: "DESC" } });
+export const list = async (query: ListUsersQuery) => {
+  const { page, limit, sortBy, order } = query;
+
+  const sortField: UserSortField = sortBy ?? "createdAt";
+  const sortOrder = order ?? "desc";
+  const orderClause: FindOptionsOrder<User> = {
+    [sortField]: sortOrder.toUpperCase() as "ASC" | "DESC",
+    // Stable tiebreaker so paginated results don't shift across pages.
+    id: "ASC",
+  };
+
+  const [items, total] = await userRepo().findAndCount({
+    order: orderClause,
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+
+  return { items, page, limit, total };
 };
 
 export const create = async (dto: CreateUserDto) => {
