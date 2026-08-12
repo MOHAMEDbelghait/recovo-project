@@ -1,0 +1,129 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Controller, useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { Loader2, UserPlus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { createUser } from "@/lib/api/users";
+import { ROLE_LABELS } from "@/lib/auth/permissions";
+import { UserRole } from "@/types/user";
+import { ApiError } from "@/types/api";
+
+const CreateUserSchema = z.object({
+  username: z.string().min(1, "Username is required"),
+  role: z.nativeEnum(UserRole),
+});
+type CreateUserValues = z.infer<typeof CreateUserSchema>;
+
+export const CreateUserDialog = () => {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
+  const {
+    register,
+    handleSubmit,
+    control,
+    reset,
+    formState: { errors },
+  } = useForm<CreateUserValues>({
+    resolver: zodResolver(CreateUserSchema),
+    defaultValues: { role: UserRole.USER },
+  });
+
+  const mutation = useMutation({
+    mutationFn: createUser,
+    onSuccess: (user) => {
+      toast.success(`${user.username} added as ${ROLE_LABELS[user.role]}.`);
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+      setOpen(false);
+      reset();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : "Failed to create user."),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setError(null); }}>
+      <DialogTrigger asChild>
+        <Button className="gap-2 bg-red-600 hover:bg-red-700">
+          <UserPlus className="size-4" />
+          Add user
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <form onSubmit={handleSubmit((values) => { setError(null); mutation.mutate(values); })}>
+          <DialogHeader>
+            <DialogTitle>Add a user</DialogTitle>
+            <DialogDescription>
+              The username must already exist in Active Directory — this only whitelists it for
+              portal access, it does not create AD credentials.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-4">
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+
+            <div className="space-y-2">
+              <Label htmlFor="username">Username</Label>
+              <Input id="username" placeholder="j.doe" {...register("username")} />
+              {errors.username && <p className="text-sm text-destructive">{errors.username.message}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <Label>Role</Label>
+              <Controller
+                name="role"
+                control={control}
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.values(UserRole).map((role) => (
+                        <SelectItem key={role} value={role}>
+                          {ROLE_LABELS[role]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={mutation.isPending}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={mutation.isPending} className="gap-2">
+              {mutation.isPending && <Loader2 className="size-4 animate-spin" />}
+              Add user
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+};

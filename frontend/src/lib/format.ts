@@ -1,0 +1,14 @@
+/** Formats a decimal-string monetary amount (as returned by the backend, see rule on DecimalString) for display. */
+export const formatAmount = (value: string | null | undefined): string => {
+  if (value === null || value === undefined) return "—";
+  const numeric = Number(value);
+  if (Number.isNaN(numeric)) return "—";
+  return `${numeric.toLocaleString("en-US", { maximumFractionDigits: 0 })} DZD`;
+};
+
+export const formatDate = (value: string | null | undefined): string => {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-CA"); // YYYY-MM-DD, matches the mockup's date format
+};

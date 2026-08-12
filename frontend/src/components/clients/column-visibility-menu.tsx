@@ -1,0 +1,58 @@
+"use client";
+
+import { SlidersHorizontal } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { CLIENT_COLUMN_META, FROZEN_COLUMN_IDS } from "@/components/clients/columns";
+import type { ColumnVisibilityState } from "@tanstack/react-table";
+
+interface ColumnVisibilityMenuProps {
+  visibility: ColumnVisibilityState;
+  onChange: (next: ColumnVisibilityState) => void;
+}
+
+export const ColumnVisibilityMenu = ({ visibility, onChange }: ColumnVisibilityMenuProps) => {
+  const toggle = (id: string) => onChange({ ...visibility, [id]: visibility[id] === false ? true : false });
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" className="gap-2">
+          <SlidersHorizontal className="size-4" />
+          More Titles
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuLabel>Show / hide columns</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <ScrollArea className="h-72">
+          <div className="flex flex-col gap-1 p-1">
+            {CLIENT_COLUMN_META.map((col) => {
+              const frozen = FROZEN_COLUMN_IDS.includes(col.id);
+              const checked = frozen ? true : visibility[col.id] !== false;
+              return (
+                <label
+                  key={col.id}
+                  className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent aria-disabled:opacity-50"
+                  aria-disabled={frozen}
+                >
+                  <Checkbox checked={checked} disabled={frozen} onCheckedChange={() => toggle(col.id)} />
+                  <span>{col.label}</span>
+                  {frozen && <span className="ml-auto text-xs text-muted-foreground">pinned</span>}
+                </label>
+              );
+            })}
+          </div>
+        </ScrollArea>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};

@@ -1,0 +1,86 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { updateCreance } from "@/lib/api/creances";
+import { PendingBackendError } from "@/lib/api/pending-endpoints";
+import { CREANCE_STATUS, type CreanceStatus } from "@/types/creance";
+import type { ClientCreanceItem } from "@/types/client";
+
+export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceItem; clientId: string }) => {
+  const [status, setStatus] = useState<CreanceStatus>(creance.status as CreanceStatus);
+  const [blacklistReason, setBlacklistReason] = useState(creance.blacklistReason ?? "");
+  const queryClient = useQueryClient();
+
+  const mutation = useMutation({
+    mutationFn: () => updateCreance(creance.id, { status, blacklistReason: blacklistReason || null }),
+    onSuccess: () => {
+      toast.success("Créance updated.");
+      queryClient.invalidateQueries({ queryKey: ["client", clientId] });
+    },
+  });
+
+  const pendingError = mutation.error instanceof PendingBackendError ? mutation.error : null;
+  const otherError = mutation.error && !pendingError ? mutation.error : null;
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        mutation.mutate();
+      }}
+    >
+      {pendingError && (
+        <Alert>
+          <AlertTitle>Not available yet</AlertTitle>
+          <AlertDescription>{pendingError.message}</AlertDescription>
+        </Alert>
+      )}
+      {otherError && (
+        <Alert variant="destructive">
+          <AlertDescription>{otherError.message}</AlertDescription>
+        </Alert>
+      )}
+
+      <div className="space-y-2">
+        <Label>Status</Label>
+        <Select value={status} onValueChange={(v) => setStatus(v as CreanceStatus)}>
+          <SelectTrigger className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {CREANCE_STATUS.map((s) => (
+              <SelectItem key={s} value={s}>
+                {s.replace(/_/g, " ")}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="blacklistReason">Blacklist reason</Label>
+        <Textarea
+          id="blacklistReason"
+          value={blacklistReason}
+          onChange={(e) => setBlacklistReason(e.target.value)}
+          placeholder="None"
+          rows={3}
+        />
+      </div>
+
+      <Button type="submit" disabled={mutation.isPending} className="gap-2">
+        {mutation.isPending && <Loader2 className="size-4 animate-spin" />}
+        Save changes
+      </Button>
+    </form>
+  );
+};

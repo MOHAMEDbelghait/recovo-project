@@ -1,0 +1,38 @@
+/** Mirrors backend/src/entities/Client.ts. */
+export type ClientType = "INDIVIDUAL" | "ORGANIZATION";
+
+export interface ClientSummary {
+  id: string;
+  type: ClientType;
+  lastName: string | null;
+  firstName: string | null;
+  organizationName: string | null;
+  contactName: string | null;
+  nameField1: string | null;
+  nameField2: string | null;
+  registryNumber: string | null;
+  wilaya: string | null;
+  address: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** SUM of the client's créance amounts, as a fixed-point decimal string. */
+  computedTotal: string;
+  accountCount: number;
+}
+
+export interface ClientCreanceItem {
+  id: string;
+  custcode: string;
+  amount: string;
+  unpaidInvoiceCount: number;
+  engagedAmount: string;
+  cardNum: string | null;
+  blacklistReason: string | null;
+  status: string;
+  assignedUserId: string | null;
+  lastSyncedAt: string;
+}
+
+export type ClientDetail = Omit<ClientSummary, "accountCount"> & {
+  creances: ClientCreanceItem[];
+};

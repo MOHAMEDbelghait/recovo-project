@@ -1,0 +1,54 @@
+"use client";
+
+import { ChevronDown, LogOut } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useSession } from "@/lib/auth/session-context";
+import { ROLE_LABELS } from "@/lib/auth/permissions";
+
+export const UserMenu = () => {
+  const { user, logout } = useSession();
+  if (!user) return null;
+
+  const initial = user.username.charAt(0).toUpperCase();
+  const roleLabel = ROLE_LABELS[user.role];
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="h-auto gap-2 px-2 py-1.5">
+          <Avatar className="size-8 bg-red-600">
+            <AvatarFallback className="bg-red-600 text-white">{initial}</AvatarFallback>
+          </Avatar>
+          <span className="hidden text-left sm:block">
+            <span className="block text-sm font-medium leading-none">{user.username}</span>
+          </span>
+          <Badge variant="destructive" className="uppercase">
+            {roleLabel}
+          </Badge>
+          <ChevronDown className="size-4 text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>
+          <div className="font-medium">{user.username}</div>
+          <div className="text-xs font-normal text-muted-foreground">{roleLabel}</div>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={() => logout()}>
+          <LogOut className="size-4" />
+          Log out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};

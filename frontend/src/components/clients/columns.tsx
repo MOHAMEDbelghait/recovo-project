@@ -1,0 +1,165 @@
+"use client";
+
+import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
+import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { formatAmount } from "@/lib/format";
+import { resolveNamePair } from "@/lib/client-name";
+import type { ClientTableRow } from "@/types/clients-table";
+
+/** Cell renderer for columns with no backing backend field yet — see backend/backend-suggestions.md #7. */
+const Placeholder = () => <span className="text-muted-foreground">—</span>;
+
+const NameCell = ({ row, index }: { row: ClientTableRow; index: 0 | 1 }) => {
+  if (!row.client) return <Skeleton className="h-4 w-24" />;
+  return <span>{resolveNamePair(row.client)[index]}</span>;
+};
+
+/**
+ * Rough visual heuristic for the "Colors: ON" toggle (mockup shows green/red cell backgrounds for
+ * unpaid-invoice count and blacklist reason) — no business rule for the exact threshold was
+ * specified, so this approximates it: 0-3 unpaid reads as healthy, 4+ as at-risk.
+ */
+const UNPAID_WARNING_THRESHOLD = 4;
+
+const colorClass = (variant: "good" | "bad" | "neutral", enabled: boolean) => {
+  if (!enabled) return "";
+  if (variant === "good") return "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400";
+  if (variant === "bad") return "bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400";
+  return "";
+};
+
+export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<ClientTableRow>[] => [
+  {
+    id: "custcode",
+    accessorFn: (row) => row.creance.custcode,
+    header: "custcode",
+    cell: ({ row }) => (
+      // Routes by clientId, not créance id — there is no GET /creances/:id on the backend
+      // (see backend/backend-suggestions.md), only GET /clients/:id, which does return every
+      // créance for that client. Deep-linkable/refresh-safe as a result; see the detail page for
+      // how the specific créance row is picked out of that response.
+      <Link
+        href={`/clients/${row.original.creance.clientId}?creance=${row.original.creance.id}`}
+        className="font-semibold text-red-600 hover:underline"
+      >
+        {row.original.creance.custcode}
+      </Link>
+    ),
+  },
+  {
+    id: "nomCompte",
+    header: "Nom_Compte",
+    cell: ({ row }) => <NameCell row={row.original} index={0} />,
+  },
+  {
+    id: "prenomCompte",
+    header: "Prenom_Compte",
+    cell: ({ row }) => <NameCell row={row.original} index={1} />,
+  },
+  {
+    id: "wilaya",
+    header: "wilaya",
+    cell: ({ row }) => row.original.client?.wilaya ?? (row.original.client === undefined ? <Skeleton className="h-4 w-16" /> : "—"),
+  },
+  {
+    id: "adress",
+    header: "Adress",
+    cell: ({ row }) => row.original.client?.address ?? (row.original.client === undefined ? <Skeleton className="h-4 w-32" /> : "—"),
+  },
+  {
+    id: "csType",
+    header: "cs_type",
+    cell: ({ row }) => {
+      const client = row.original.client;
+      if (client === undefined) return <Skeleton className="h-4 w-16" />;
+      if (!client) return <Placeholder />;
+      return <Badge variant="outline">{client.type === "INDIVIDUAL" ? "Individual" : "Organization"}</Badge>;
+    },
+  },
+  { id: "custActiveDate", header: "Cust_Active_Date", cell: Placeholder },
+  { id: "custDeactDate", header: "Cust_Deact_Date", cell: Placeholder },
+  {
+    id: "cardNum",
+    header: "Card_Num",
+    cell: ({ row }) => row.original.creance.cardNum ?? "—",
+  },
+  {
+    id: "numRegistre",
+    header: "Num_Registre",
+    cell: ({ row }) => row.original.client?.registryNumber ?? (row.original.client === undefined ? <Skeleton className="h-4 w-16" /> : "—"),
+  },
+  { id: "csGroup", header: "Cs_Group", cell: Placeholder },
+  { id: "birthdate", header: "Birthdate", cell: Placeholder },
+  { id: "commercial", header: "Commercial", cell: Placeholder },
+  { id: "totFacture", header: "Tot_Facture", cell: Placeholder },
+  {
+    id: "totFactureIn",
+    accessorFn: (row) => Number(row.creance.amount),
+    header: "Tot_Facture_In",
+    cell: ({ row }) => <span className="font-medium">{formatAmount(row.original.creance.amount)}</span>,
+  },
+  { id: "totFactureDp", header: "Tot_Facture_Dp", cell: Placeholder },
+  { id: "totFactureCo", header: "Tot_Facture_Co", cell: Placeholder },
+  { id: "nbreFacturePayer", header: "Nbre_Facture_Payer", cell: Placeholder },
+  {
+    id: "nbreFactureImpayer",
+    accessorFn: (row) => row.creance.unpaidInvoiceCount,
+    header: "Nbre_Facture_Impayer",
+    cell: ({ row }) => {
+      const count = row.original.creance.unpaidInvoiceCount;
+      const variant = count >= UNPAID_WARNING_THRESHOLD ? "bad" : "good";
+      return (
+        <span className={cn("rounded px-2 py-0.5 font-semibold", colorClass(variant, colorsEnabled))}>{count}</span>
+      );
+    },
+  },
+  {
+    id: "montantEng",
+    accessorFn: (row) => Number(row.creance.engagedAmount),
+    header: "montant_eng",
+    cell: ({ row }) => formatAmount(row.original.creance.engagedAmount),
+  },
+  { id: "totalGc", header: "total_gc", cell: Placeholder },
+  {
+    id: "reasonBlacklist",
+    accessorFn: (row) => row.creance.blacklistReason ?? "",
+    header: "REASON_BLACKLIST",
+    cell: ({ row }) => {
+      const reason = row.original.creance.blacklistReason;
+      const variant = reason ? "bad" : "good";
+      return (
+        <span className={cn("rounded px-2 py-0.5 font-semibold", colorClass(variant, colorsEnabled))}>
+          {reason ?? "None"}
+        </span>
+      );
+    },
+  },
+  { id: "referencesBl", header: "references BL", cell: Placeholder },
+  {
+    id: "status",
+    accessorFn: (row) => row.creance.status,
+    header: "Status",
+    cell: ({ row }) => <Badge variant="secondary">{row.original.creance.status.replace(/_/g, " ")}</Badge>,
+  },
+];
+
+/** Column ids hidden by default per the product spec, plus every backend-unavailable field. */
+export const DEFAULT_HIDDEN_COLUMNS = [
+  "csGroup",
+  "birthdate",
+  "commercial",
+  "totFacture",
+  "totFactureDp",
+  "nbreFacturePayer",
+];
+
+export const FROZEN_COLUMN_IDS = ["custcode", "nomCompte"];
+
+/** id + label only, for the "More Titles" visibility menu — cheap to build, no need for full column defs. */
+export const CLIENT_COLUMN_META: { id: string; label: string }[] = buildClientColumns(false).map((c) => ({
+  id: c.id!,
+  label: typeof c.header === "string" ? c.header : c.id!,
+}));
