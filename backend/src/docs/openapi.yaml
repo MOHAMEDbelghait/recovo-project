@@ -5,12 +5,12 @@ info:
     API for authentication, user (whitelist) management, billing-export
     import, assignment-scoped client and créance reads, créance
     (re)assignment, créance document upload/download backed by
-    SeaweedFS, and relance-stage scheduling based on aging.
+    SeaweedFS, relance-stage scheduling based on aging, créance
+    status/blacklist updates, interactions, audit logs, and user
+    preferences.
     This document covers only the modules actually implemented in the
-    codebase today (auth, users, billing-import, clients, créances,
-    documents, relance-scheduler). Other planned modules (créance status
-    updates, interactions) are intentionally out of scope for this pass.
-  version: "1.3.0"
+    codebase today.
+  version: "1.4.0"
 servers:
   - url: /api
 
@@ -18,7 +18,7 @@ tags:
   - name: Auth
     description: Login/logout against Active Directory (or its mock/fake equivalents), scoped to a local user whitelist.
   - name: Users
-    description: Admin-only management of the local user whitelist.
+    description: Admin-only management of the local user whitelist, plus self-service preferences for the authenticated user.
   - name: Billing Import
     description: >
       Admin-only upload of the manually exported billing .xlsx file. Replaces
@@ -32,10 +32,12 @@ tags:
       caller.
   - name: Créances
     description: >
-      Assignment-scoped créance listing and admin-level (re)assignment.
+      Assignment-scoped créance listing, export, SUPER_USER-level
+      (re)assignment, and SUPER_USER-level status/blacklist updates.
       Listing is not role-gated — ADMIN/SUPER_USER see every créance and may
       filter by assignee, while USER only ever sees créances assigned to
-      them. Assignment is gated to ADMIN and SUPER_USER.
+      them. Assignment and status/blacklist edits are gated to SUPER_USER
+      only (ADMIN cannot assign or edit status).
   - name: Documents
     description: >
       Documents attached to a créance (one créance, many documents). File
@@ -44,6 +46,17 @@ tags:
       same assignment scoping as créances — a USER not assigned to the
       créance gets the same 404 as for a nonexistent créance, and
       ADMIN/SUPER_USER bypass the check.
+  - name: Interactions
+    description: >
+      Contact attempts (SMS, CALL, EMAIL, VISIT) logged against a créance.
+      No extra role gate: anyone who can access the parent créance may list
+      or create interactions. Logging a promised amount and date together on
+      a PENDING/IN_PROGRESS créance may side-effect the status to PROMISED.
+  - name: Audit Logs
+    description: >
+      Append-only audit trail written by backend actions. ADMIN-only read
+      access; the list endpoint omits the payload to keep responses small,
+      and the detail endpoint returns the full entry including payload.
   - name: Relance Scheduler
     description: >
       Daily scheduled job that advances a `relanceStage` counter on each
@@ -150,6 +163,32 @@ paths:
                   message:
                     type: string
                     example: "Logged out successfully"
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the authenticated user
+      description: >
+        Returns the id, username, and role of the currently authenticated
+        user. No isActive flag is returned.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Current authenticated user.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/MeUser"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /users:
     get:
@@ -434,6 +473,69 @@ paths:
                 status: error
                 message: "User not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  /users/me/preferences:
+    get:
+      tags: [Users]
+      summary: Get the current user's preferences
+      description: >
+        Returns the stored UI preferences JSON blob for the authenticated
+        user. Users who have not stored any preferences yet receive an
+        empty object.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: User preferences.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/UserPreferences"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      tags: [Users]
+      summary: Update the current user's preferences
+      description: >
+        Stores an arbitrary JSON object for the authenticated user. The
+        backend does not validate the contents; the frontend owns the schema.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPreferences"
+      responses:
+        "200":
+          description: Preferences stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/UserPreferences"
+        "400":
+          description: The body is not a valid JSON object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /billing-imports:
     post:
@@ -850,6 +952,235 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /creances/export:
+    get:
+      tags: [Créances]
+      summary: Export créances to CSV or XLSX
+      description: >
+        Streams a CSV or XLSX export of the créances the caller can see.
+        Supports the same query filters as GET /creances, plus a required
+        `format`. The response is a streamed download with a
+        `Content-Disposition: attachment` header.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Out-of-range values are clamped, not rejected.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Out-of-range values are clamped, not rejected.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          description: Filter by créance status (all roles).
+        - name: assignedUserId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: >
+            Only créances assigned to this user. Honored for ADMIN/SUPER_USER
+            only; silently ignored for USER callers.
+        - name: unassigned
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["true", "false"]
+          description: >
+            `true` returns only créances with no assignee. Honored for
+            ADMIN/SUPER_USER only; silently ignored for USER callers. Takes
+            precedence over `assignedUserId` when both are sent.
+        - name: sortBy
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [amount, lastSyncedAt, custcode, createdAt]
+          description: Defaults to `createdAt` when omitted.
+        - name: order
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: Defaults to `desc` when omitted.
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [csv, xlsx]
+          description: Export format.
+      responses:
+        "200":
+          description: Streamed CSV or XLSX file.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                example: attachment; filename="creances-2026-08-10.csv"
+              description: attachment header carrying the generated filename.
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid query parameter or missing/unsupported `format`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /creances/{id}:
+    get:
+      tags: [Créances]
+      summary: Get one créance
+      description: >
+        Returns a single full créance row, including the embedded minimal
+        `CreanceClientRef`. Assignment-scoped: a USER not assigned to this
+        créance gets the same 404 as for a nonexistent id.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceId"
+      responses:
+        "200":
+          description: The requested créance.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/CreanceFull"
+        "400":
+          description: The `id` path param is not a valid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "id: Invalid uuid"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: >
+            No créance with this id exists, or it exists but is not assigned
+            to the calling USER — intentionally the same status and message
+            for both.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Créance not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+    patch:
+      tags: [Créances]
+      summary: Update créance status and/or blacklist reason
+      description: >
+        Partial update of `status` and/or `blacklistReason`. Gated to
+        SUPER_USER only (ADMIN cannot edit). An empty body is rejected, and
+        setting `status` to `PROMISED` directly is forbidden — log an
+        interaction with a promised amount and date instead.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCreanceRequest"
+      responses:
+        "200":
+          description: Créance updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/CreanceFull"
+        "400":
+          description: >
+            Validation failure — empty body, invalid `status` enum value,
+            or an attempt to set `status` to `PROMISED` directly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                emptyUpdate:
+                  value:
+                    status: error
+                    message: "No changes provided"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                promisedNotAllowed:
+                  value:
+                    status: error
+                    message: "Cannot set PROMISED directly — log an interaction with a promised amount and date instead"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Authenticated, but the caller is not a SUPER_USER.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You do not have permission to perform this action"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "404":
+          description: No créance with this id exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Créance not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
   /creances/{id}/assign:
     patch:
       tags: [Créances]
@@ -857,9 +1188,9 @@ paths:
       description: >
         Sets `assignedUserId` on the créance, which drives all read scoping
         for USER callers (créance list, client visibility, document access).
-        Gated to ADMIN and SUPER_USER. The target user must exist and be
-        active. Audited as CREANCE_REASSIGNED with the previous and new
-        assignee.
+        Gated to SUPER_USER only (ADMIN cannot assign). The target user must
+        exist and be active. Audited as CREANCE_REASSIGNED with the previous
+        and new assignee.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -913,7 +1244,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authenticated, but the caller is neither ADMIN nor SUPER_USER.
+          description: Authenticated, but the caller is not a SUPER_USER.
           content:
             application/json:
               schema:
@@ -940,7 +1271,206 @@ paths:
                     message: "Target user not found"
                     requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
+  /creances/{creanceId}/interactions:
+    get:
+      tags: [Interactions]
+      summary: List interactions for a créance
+      description: >
+        Paginated list of contact attempts (SMS, CALL, EMAIL, VISIT) logged
+        against this créance. Assignment-scoped: a USER not assigned to the
+        parent créance gets the same 404 as for a nonexistent id.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceIdParam"
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Out-of-range values are clamped, not rejected.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Out-of-range values are clamped, not rejected.
+      responses:
+        "200":
+          description: Page of interactions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Interaction"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+        "400":
+          description: The `creanceId` path param is not a valid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "creanceId: Invalid uuid"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: >
+            No créance with this id exists, or it exists but is not
+            assigned to the calling USER — intentionally the same status and
+            message for both.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Créance not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+    post:
+      tags: [Interactions]
+      summary: Log an interaction against a créance
+      description: >
+        Records a contact attempt. When both `promisedAmount` and
+        `promisedDate` are supplied and the parent créance is `PENDING` or
+        `IN_PROGRESS`, the créance status is side-effected to `PROMISED`.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInteractionRequest"
+      responses:
+        "201":
+          description: Interaction logged.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Interaction"
+        "400":
+          description: >
+            Validation failure — invalid `type`, missing/empty `notes`, or
+            an invalid `promisedDate` format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: >
+            No créance with this id exists, or it exists but is not
+            assigned to the calling USER — intentionally the same status and
+            message for both.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Créance not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
   /creances/{creanceId}/documents:
+    get:
+      tags: [Documents]
+      summary: List documents attached to a créance
+      description: >
+        Paginated list of document metadata attached to the créance. Does
+        not return the internal `filerPath`; downloads go through
+        `GET /creances/{creanceId}/documents/{fileId}`. Subject to the same
+        assignment scoping as the rest of the documents endpoints.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Out-of-range values are clamped, not rejected.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Out-of-range values are clamped, not rejected.
+        - $ref: "#/components/parameters/CreanceIdParam"
+      responses:
+        "200":
+          description: Page of document metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DocumentMetadata"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+        "400":
+          description: The `creanceId` path param is not a valid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "creanceId: Invalid uuid"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: >
+            No créance with this id exists, or it exists but is not
+            assigned to the calling USER — intentionally the same status and
+            message for both (see endpoint description).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Créance not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
     post:
       tags: [Documents]
       summary: Upload a document to a créance
@@ -1110,6 +1640,155 @@ paths:
         "502":
           $ref: "#/components/responses/StorageUnavailable"
 
+  /audit-logs:
+    get:
+      tags: [Audit Logs]
+      summary: List audit logs
+      description: >
+        Paginated list of audit log entries. ADMIN only. The list endpoint
+        omits the `payload` to keep responses small; use
+        `GET /audit-logs/{id}` for the full entry.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Out-of-range values are clamped, not rejected.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Out-of-range values are clamped, not rejected.
+        - name: userId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter by the acting user's id.
+        - name: entity
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter by audited entity (e.g. USER, CREANCE).
+        - name: action
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter by action name.
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Start date (inclusive), ISO 8601 `YYYY-MM-DD`.
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          description: End date (inclusive), ISO 8601 `YYYY-MM-DD`.
+      responses:
+        "200":
+          description: Page of audit logs (without payload).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditLogListItem"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Authenticated, but the caller is not an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You do not have permission to perform this action"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  /audit-logs/{id}:
+    get:
+      tags: [Audit Logs]
+      summary: Get one audit log
+      description: >
+        Returns the full audit log entry, including its `payload`. ADMIN
+        only.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/AuditLogId"
+      responses:
+        "200":
+          description: Full audit log entry.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/AuditLog"
+        "400":
+          description: The `id` path param is not a valid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "id: Invalid uuid"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Authenticated, but the caller is not an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You do not have permission to perform this action"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "404":
+          description: No audit log with this id exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Audit log not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1167,6 +1846,16 @@ components:
         format: uuid
         example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
       description: UUID of the parent créance (merged in from the parent route).
+
+    AuditLogId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+      description: UUID of the audit log entry.
 
     FileId:
       name: fileId
@@ -1379,6 +2068,11 @@ components:
         address:
           type: [string, "null"]
           example: "12 Rue Didouche Mourad, Alger Centre"
+        birthdate:
+          type: [string, "null"]
+          format: date
+          description: Populated for INDIVIDUAL clients only.
+          example: "1985-06-15"
         createdAt:
           type: string
           format: date-time
@@ -1489,6 +2183,57 @@ components:
             on a scheduler run that produces no change, so a no-op daily
             run leaves this column alone.
           example: "2026-08-16T00:05:12.000Z"
+        commercialCode:
+          type: [string, "null"]
+          description: Commercial — internal rep/agent code for this account.
+          example: "COMM001"
+        csGroup:
+          type: [string, "null"]
+          description: >
+            Cs_Group as imported. Used for name resolution and persisted for
+            traceability.
+          example: "ORG"
+        accountActiveDate:
+          type: [string, "null"]
+          format: date
+          description: Cust_Active_Date — per-account activation date.
+          example: "2026-01-15"
+        accountSnapshotDeactDate:
+          type: [string, "null"]
+          format: date
+          description: >
+            Cust_Deact_Date — snapshot/export date, not a true per-account
+            deactivation date. Display/traceability only.
+          example: "2026-08-09"
+        totalFactureRaw:
+          type: [string, "null"]
+          description: >
+            Tot_Facture — raw reference total from the billing export.
+            Display/traceability only; `amount` remains the owed total.
+          example: "150000.00"
+        totalFactureDp:
+          type: [string, "null"]
+          description: Tot_Facture_Dp — raw billing reference value.
+          example: "0.00"
+        totalFactureCo:
+          type: [string, "null"]
+          description: Tot_Facture_Co — raw billing reference value.
+          example: "0.00"
+        paidInvoiceCount:
+          type: [integer, "null"]
+          description: Nbre_Facture_Payer — number of paid invoices.
+          example: 2
+        totalGcRaw:
+          type: [string, "null"]
+          description: >
+            total_gc — display/traceability only. Derived as
+            `amount + engagedAmount` on the reference data; not used for
+            business math.
+          example: "155000.00"
+        referenceBL:
+          type: [string, "null"]
+          description: references BL — opaque raw text.
+          example: "BL-2026-0001"
       required:
         [id, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
 
@@ -1686,6 +2431,220 @@ components:
               example: 0
           required: ["1", "2", "3"]
       required: [checked, advanced, failed, byStage]
+
+    MeUser:
+      type: object
+      description: Minimal view of the authenticated user (no isActive).
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "8f14e45f-ceea-4f78-9772-1a1a3e6b0d3f"
+        username:
+          type: string
+          example: "m.belghait"
+        role:
+          $ref: "#/components/schemas/UserRole"
+      required: [id, username, role]
+
+    UserPreferences:
+      type: object
+      description: >
+        Opaque JSON blob of user UI preferences. The backend treats this as
+        a pass-through and does not validate the contents.
+      additionalProperties: true
+      example: {}
+
+    UpdateCreanceRequest:
+      type: object
+      description: >
+        At least one field must be provided — an empty body is rejected with
+        400. Setting `status` to `PROMISED` directly is also rejected.
+      minProperties: 1
+      properties:
+        status:
+          type: string
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          description: New créance status.
+          example: PAID
+        blacklistReason:
+          type: [string, "null"]
+          maxLength: 500
+          description: Reason for blacklisting, or null to clear it.
+          example: "Disputed amount"
+
+    CreateInteractionRequest:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [SMS, CALL, EMAIL, VISIT]
+          example: CALL
+        notes:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          example: "Called the client and left a voicemail."
+        promisedAmount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          description: >
+            Optional promised payment amount. Must be supplied together with
+            `promisedDate` to trigger the `PROMISED` side-effect.
+        promisedDate:
+          type: string
+          format: date
+          description: >
+            Optional promised payment date (YYYY-MM-DD). Must be supplied
+            together with `promisedAmount` to trigger the `PROMISED`
+            side-effect.
+          example: "2026-08-31"
+      required: [type, notes]
+
+    Interaction:
+      type: object
+      description: One contact attempt logged against a créance.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "9a7f8e6d-5c4b-4a32-9f8e-1234567890ab"
+        creanceId:
+          type: string
+          format: uuid
+          example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
+        clientId:
+          type: string
+          format: uuid
+          example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
+        type:
+          type: string
+          enum: [SMS, CALL, EMAIL, VISIT]
+          example: CALL
+        notes:
+          type: string
+          example: "Called the client and left a voicemail."
+        promisedAmount:
+          type: [string, "null"]
+          description: Promised payment amount serialized as a decimal string.
+          example: "5000.00"
+        promisedDate:
+          type: [string, "null"]
+          format: date
+          example: "2026-08-31"
+        createdByUserId:
+          type: string
+          format: uuid
+          example: "94846a54-4898-426b-9471-6e561423b6b6"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-10T10:15:30.000Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-10T10:15:30.000Z"
+      required: [id, creanceId, clientId, type, notes, createdByUserId, createdAt, updatedAt]
+
+    DocumentMetadata:
+      type: object
+      description: >
+        Metadata record for one file attached to a créance, as returned by
+        the list endpoint. The internal `filerPath` is intentionally
+        omitted.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Also the `fileId` used in the download URL.
+          example: "356fa897-a6b6-4b0e-af21-5c732b14b436"
+        creanceId:
+          type: string
+          format: uuid
+          example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
+        originalFilename:
+          type: string
+          description: Sanitized original upload filename (max 255 chars).
+          example: "contract.pdf"
+        contentType:
+          type: string
+          example: "application/pdf"
+        size:
+          type: integer
+          description: File size in bytes.
+          example: 45
+        uploadedByUserId:
+          type: [string, "null"]
+          format: uuid
+          description: Null if the uploading user was later hard-deleted.
+          example: "94846a54-4898-426b-9471-6e561423b6b6"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-10T08:37:45.849Z"
+      required:
+        [id, creanceId, originalFilename, contentType, size, createdAt]
+
+    AuditLogBase:
+      type: object
+      description: Audit log fields shared by the list and detail views.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        userId:
+          type: [string, "null"]
+          description: Id of the acting user, if any.
+          example: "8f14e45f-ceea-4f78-9772-1a1a3e6b0d3f"
+        username:
+          type: [string, "null"]
+          description: Username of the acting user, if any.
+          example: "m.belghait"
+        action:
+          type: string
+          example: "CREANCE_STATUS_CHANGED"
+        entity:
+          type: string
+          example: "CREANCE"
+        entityId:
+          type: [string, "null"]
+          description: Id of the affected entity, if any.
+          example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
+        ipAddress:
+          type: [string, "null"]
+          example: "127.0.0.1"
+        userAgent:
+          type: [string, "null"]
+          example: "Mozilla/5.0"
+        requestId:
+          type: [string, "null"]
+          example: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-10T08:37:45.849Z"
+      required: [id, action, entity, createdAt]
+
+    AuditLog:
+      allOf:
+        - $ref: "#/components/schemas/AuditLogBase"
+        - type: object
+          description: Full audit log entry including its payload.
+          properties:
+            payload:
+              type: [object, "null"]
+              additionalProperties: true
+              description: >
+                Arbitrary JSON object captured for the action. Null when
+                nothing was captured.
+              example:
+                oldStatus: "PENDING"
+                newStatus: "PAID"
+
+    AuditLogListItem:
+      allOf:
+        - $ref: "#/components/schemas/AuditLogBase"
 
     ErrorResponse:
       type: object
