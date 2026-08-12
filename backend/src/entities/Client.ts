@@ -66,6 +66,14 @@ export class Client {
   @Column({ type: "varchar2", length: 500, nullable: true })
   address!: string | null;
 
+  // Birthdate — populated for INDIVIDUAL clients only.
+  // NOTICE: This is sensitive personal data (PII). No masking or access-
+  // restriction requirement has been specified at this time, so it is stored
+  // plainly. If a PII-handling policy is established later, update this column
+  // accordingly (masking, access log, etc.).
+  @Column({ type: "date", nullable: true })
+  birthdate!: Date | null;
+
   @CreateDateColumn({ type: "timestamp" })
   createdAt!: Date;
 

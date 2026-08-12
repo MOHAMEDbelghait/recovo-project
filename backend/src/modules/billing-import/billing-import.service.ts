@@ -37,6 +37,8 @@ const buildClientFields = (row: ParsedBillingRow): Partial<Client> => {
     wilaya: row.wilaya,
     address: row.address,
     registryNumber: type === "ORGANIZATION" ? row.numRegistre : null,
+    // birthdate is meaningful only for INDIVIDUAL; always null for ORGANIZATION.
+    birthdate: type === "INDIVIDUAL" ? (row.birthdate ?? null) : null,
   };
 
   if (type === "INDIVIDUAL") {
@@ -90,6 +92,17 @@ const importRow = async (
     cardNum: row.cardNum,
     blacklistReason: row.reasonBlacklist,
     lastSyncedAt: new Date(),
+    // Raw billing columns — billing-owned, updated on every re-import:
+    commercialCode: row.commercialCode,
+    csGroup: row.csGroup,
+    accountActiveDate: row.accountActiveDate,
+    accountSnapshotDeactDate: row.accountSnapshotDeactDate,
+    totalFactureRaw: row.totalFactureRaw,
+    totalFactureDp: row.totalFactureDp,
+    totalFactureCo: row.totalFactureCo,
+    paidInvoiceCount: row.paidInvoiceCount,
+    totalGcRaw: row.totalGcRaw,
+    referenceBL: row.referenceBL,
   };
 
   const existing = await creanceRepo.findOne({

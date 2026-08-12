@@ -2,9 +2,7 @@ import type { Decimal } from "decimal.js";
 
 /**
  * One data row lifted out of the uploaded .xlsx, with source column names
- * mapped to camelCase. Columns present in the sheet but not listed here are
- * ignored on purpose (Cust_Active_Date, Cust_Deact_Date and anything else the
- * export happens to include).
+ * mapped to camelCase.
  */
 export type ParsedBillingRow = {
   /** 1-based row number in the sheet, for per-row error logging. */
@@ -22,6 +20,17 @@ export type ParsedBillingRow = {
   nbreFactureImpayer: number | null;
   montantEng: Decimal | null;
   reasonBlacklist: string | null;
+  // Fields previously skipped — now captured and persisted:
+  commercialCode: string | null;       // Commercial
+  accountActiveDate: Date | null;      // Cust_Active_Date
+  accountSnapshotDeactDate: Date | null; // Cust_Deact_Date
+  totalFactureRaw: Decimal | null;     // Tot_Facture
+  totalFactureDp: Decimal | null;      // Tot_Facture_Dp
+  totalFactureCo: Decimal | null;      // Tot_Facture_Co
+  paidInvoiceCount: number | null;     // Nbre_Facture_Payer
+  totalGcRaw: Decimal | null;          // total_gc
+  referenceBL: string | null;          // references BL
+  birthdate: Date | null;              // Birthdate (INDIVIDUAL clients only)
 };
 
 export type BillingImportSummary = {
@@ -42,3 +51,4 @@ export type BillingImportActor = {
   ipAddress: string | null;
   userAgent: string | null;
 };
+

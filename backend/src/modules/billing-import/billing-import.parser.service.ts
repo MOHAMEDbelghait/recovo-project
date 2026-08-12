@@ -6,7 +6,7 @@ import type { ParsedBillingRow } from "./billing-import.types.js";
 /**
  * Source columns we read, keyed by their exact header names in the export
  * (matched case-insensitively). Any other column in the sheet is ignored —
- * skipped columns may well be present, we just never read them.
+ * previously-skipped columns that are now persisted have been added below.
  */
 export const SOURCE_COLUMNS = {
   custcode: "custcode",
@@ -22,6 +22,17 @@ export const SOURCE_COLUMNS = {
   nbreFactureImpayer: "Nbre_Facture_Impayer",
   montantEng: "montant_eng",
   reasonBlacklist: "REASON_BLACKLIST",
+  // Previously skipped — now captured:
+  commercialCode: "Commercial",
+  accountActiveDate: "Cust_Active_Date",
+  accountSnapshotDeactDate: "Cust_Deact_Date",
+  totalFactureRaw: "Tot_Facture",
+  totalFactureDp: "Tot_Facture_Dp",
+  totalFactureCo: "Tot_Facture_Co",
+  paidInvoiceCount: "Nbre_Facture_Payer",
+  totalGcRaw: "total_gc",
+  referenceBL: "references BL",
+  birthdate: "Birthdate",
 } as const;
 
 type SourceField = keyof typeof SOURCE_COLUMNS;
@@ -68,6 +79,21 @@ const cellInteger = (value: ExcelJS.CellValue, column: string): number | null =>
     throw new Error(`Column "${column}" holds a non-integer value: "${decimal}"`);
   }
   return decimal.toNumber();
+};
+
+/**
+ * Extracts a Date from a cell. ExcelJS already deserialises Excel date serial
+ * numbers to JS Date objects, so a Date value is returned as-is. Text fallback
+ * for sheets saved via CSV path or other re-saves.
+ */
+const cellDate = (value: ExcelJS.CellValue): Date | null => {
+  if (value instanceof Date) {
+    return isNaN(value.getTime()) ? null : value;
+  }
+  const text = cellText(value);
+  if (text === null) return null;
+  const parsed = new Date(text);
+  return isNaN(parsed.getTime()) ? null : parsed;
 };
 
 /** The source writes the literal string "NULL" for empty blacklist reasons. */
@@ -145,6 +171,17 @@ export const parseFile = async (buffer: Buffer): Promise<ParsedBillingRow[]> => 
       ),
       montantEng: cellDecimal(value("montantEng"), SOURCE_COLUMNS.montantEng),
       reasonBlacklist: normalizeBlacklistReason(cellText(value("reasonBlacklist"))),
+      // Newly captured fields:
+      commercialCode: cellText(value("commercialCode")),
+      accountActiveDate: cellDate(value("accountActiveDate")),
+      accountSnapshotDeactDate: cellDate(value("accountSnapshotDeactDate")),
+      totalFactureRaw: cellDecimal(value("totalFactureRaw"), SOURCE_COLUMNS.totalFactureRaw),
+      totalFactureDp: cellDecimal(value("totalFactureDp"), SOURCE_COLUMNS.totalFactureDp),
+      totalFactureCo: cellDecimal(value("totalFactureCo"), SOURCE_COLUMNS.totalFactureCo),
+      paidInvoiceCount: cellInteger(value("paidInvoiceCount"), SOURCE_COLUMNS.paidInvoiceCount),
+      totalGcRaw: cellDecimal(value("totalGcRaw"), SOURCE_COLUMNS.totalGcRaw),
+      referenceBL: cellText(value("referenceBL")),
+      birthdate: cellDate(value("birthdate")),
     });
   }
 

@@ -1,9 +1,11 @@
 import type { Response } from "express";
+import type { Writable } from "node:stream";
 import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { sendPaginated } from "../../utils/pagination.js";
 import { CreancesService } from "./creances.service.js";
-import { AssignCreanceSchema } from "./creances.types.js";
-import type { ListCreancesQuery } from "./creances.types.js";
+import { CreancesExportService } from "./creances.export.service.js";
+import { AssignCreanceSchema, type UpdateCreanceInput } from "./creances.types.js";
+import type { ListCreancesQuery, ExportCreancesQuery } from "./creances.types.js";
 
 export const list = async (req: AuthRequest, res: Response) => {
   // Query params are already validated + coerced by the validateQuery
@@ -11,6 +13,19 @@ export const list = async (req: AuthRequest, res: Response) => {
   const query = req.query as unknown as ListCreancesQuery;
   const { items, page, limit, total } = await CreancesService.list(req.user!, query);
   sendPaginated(res, items, page, limit, total);
+};
+
+export const getById = async (req: AuthRequest, res: Response) => {
+  const creanceId = req.params.id as string;
+  const data = await CreancesService.getById(req.user!, creanceId);
+  res.status(200).json({ success: true, data });
+};
+
+export const update = async (req: AuthRequest, res: Response) => {
+  const creanceId = req.params.id as string;
+  const dto = req.body as UpdateCreanceInput;
+  const data = await CreancesService.update(req.user!, creanceId, dto);
+  res.status(200).json({ success: true, data });
 };
 
 export const assign = async (req: AuthRequest, res: Response) => {
@@ -27,4 +42,23 @@ export const assign = async (req: AuthRequest, res: Response) => {
     success: true,
     data: updatedCreance,
   });
+};
+
+export const exportCreances = async (req: AuthRequest, res: Response) => {
+  const query = req.query as unknown as ExportCreancesQuery;
+  const timestamp = new Date().toISOString().split("T")[0];
+  const extension = query.format;
+  const fileName = `creances-${timestamp}.${extension}`;
+
+  res.setHeader(
+    "Content-Type",
+    extension === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+  await CreancesExportService.exportCreances(
+    req.user!,
+    query,
+    res as unknown as Writable,
+  );
 };

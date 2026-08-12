@@ -7,6 +7,7 @@ export default tseslint.config(
       "dist/",
       "node_modules/",
       "src/generated/",
+      "src/tests/",
       "prisma/**/*.ts",
       "eslint.config.js",
     ],

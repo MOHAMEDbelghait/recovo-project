@@ -8,10 +8,13 @@ import {
   validateQuery,
 } from "../../middlewares/validate.middleware.js";
 import * as CreancesController from "./creances.controller.js";
+import { interactionsRoutes } from "../interactions/interactions.routes.js";
 import {
   AssignCreanceSchema,
   CreanceIdParamsSchema,
+  ExportCreancesQuerySchema,
   ListCreancesQuerySchema,
+  UpdateCreanceSchema,
 } from "./creances.types.js";
 
 import { filesRoutes } from "../files/files.routes.js";
@@ -28,7 +31,14 @@ router.get(
   CreancesController.list,
 );
 
-// PATCH /api/creances/:id/assign — protect + requireRole(UserRole.ADMIN, UserRole.SUPER_USER)
+// GET /api/creances/export — must come before /:id so "export" is not treated as an id
+router.get(
+  "/export",
+  validateQuery(ExportCreancesQuerySchema),
+  CreancesController.exportCreances,
+);
+
+// PATCH /api/creances/:id/assign — SUPER_USER only (ADMIN cannot assign)
 router.patch(
   "/:id/assign",
   requireRole(UserRole.SUPER_USER),
@@ -37,8 +47,28 @@ router.patch(
   CreancesController.assign,
 );
 
+// GET /api/creances/:id
+router.get(
+  "/:id",
+  validateParams(CreanceIdParamsSchema),
+  CreancesController.getById,
+);
+
+// PATCH /api/creances/:id — edit status/blacklist reason, SUPER_USER only
+router.patch(
+  "/:id",
+  requireRole(UserRole.SUPER_USER),
+  validateParams(CreanceIdParamsSchema),
+  validate(UpdateCreanceSchema),
+  CreancesController.update,
+);
+
 // Nested sub-router for documents under a créance
 // Resulting paths: POST /api/creances/:creanceId/documents, GET /api/creances/:creanceId/documents/:fileId
 router.use("/:creanceId/documents", filesRoutes);
+
+// Nested sub-router for interactions under a créance
+// Resulting paths: GET /api/creances/:creanceId/interactions, POST /api/creances/:creanceId/interactions
+router.use("/:creanceId/interactions", interactionsRoutes);
 
 export const creancesRoutes = router;

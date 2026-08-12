@@ -8,6 +8,7 @@ import { Creance } from "../entities/Creance.js";
 import { Document } from "../entities/Document.js";
 import { Interaction } from "../entities/Interaction.js";
 import { User } from "../entities/User.js";
+import { UserPreference } from "../entities/UserPreference.js";
 
 /**
  * Entities are listed explicitly rather than via glob: under ESM, TypeORM's
@@ -26,6 +27,6 @@ export const AppDataSource = new DataSource({
   synchronize: env.NODE_ENV === "development",
   logging: env.NODE_ENV === "development" ? ["error", "warn", "schema"] : ["error"],
 
-  entities: [User, Client, Creance, Document, Interaction, BillingSyncLog, AuditLog],
+  entities: [User, Client, Creance, Document, Interaction, BillingSyncLog, AuditLog, UserPreference],
   migrations: ["src/migrations/*.ts"],
 });

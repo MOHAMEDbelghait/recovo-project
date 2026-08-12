@@ -1,0 +1,141 @@
+import { Decimal } from "decimal.js";
+import { AppDataSource } from "../../config/data-source.js";
+import { Creance } from "../../entities/Creance.js";
+import { Interaction } from "../../entities/Interaction.js";
+import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
+import { AppError } from "../../utils/AppError.js";
+import { audit } from "../../utils/auditLogger.js";
+import { CreancesService } from "../creances/creances.service.js";
+import type { UserContext } from "../../utils/queryScoping.js";
+import type { CreateInteractionInput, ListInteractionsQuery } from "./interactions.types.js";
+
+// Statuses that are "terminal" or "escalated" — a payment promise logged
+// against one of these does not override the status. The interaction is still
+// recorded (the contact attempt is a real event worth keeping), but the status
+// side-effect is suppressed to avoid silently un-escalating a legal case.
+const PROMISED_ELIGIBLE_STATUSES: Creance["status"][] = ["PENDING", "IN_PROGRESS"];
+
+const interactionRepo = () => AppDataSource.getRepository(Interaction);
+const creanceRepo = () => AppDataSource.getRepository(Creance);
+
+const list = async (
+  user: UserContext,
+  creanceId: string,
+  query: ListInteractionsQuery,
+) => {
+  const { page, limit } = query;
+
+  const hasAccess = await CreancesService.canAccessCreance(user, creanceId);
+  if (!hasAccess) throw new AppError("Créance not found", 404);
+
+  const [items, total] = await interactionRepo().findAndCount({
+    where: { creanceId },
+    select: {
+      id: true,
+      creanceId: true,
+      clientId: true,
+      type: true,
+      notes: true,
+      promisedAmount: true,
+      promisedDate: true,
+      createdByUserId: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+    order: { createdAt: "DESC" },
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+
+  return { items, page, limit, total };
+};
+
+const create = async (
+  user: UserContext,
+  creanceId: string,
+  dto: CreateInteractionInput,
+  ipAddress: string | null,
+  userAgent: string | null,
+) => {
+  const hasAccess = await CreancesService.canAccessCreance(user, creanceId);
+  if (!hasAccess) throw new AppError("Créance not found", 404);
+
+  // Load creance to get clientId and current status (needed for side-effect decision).
+  const creance = await creanceRepo().findOne({
+    where: { id: creanceId },
+    select: { id: true, clientId: true, status: true },
+  });
+  if (!creance) throw new AppError("Créance not found", 404);
+
+  const promisedAmount =
+    dto.promisedAmount !== undefined ? new Decimal(dto.promisedAmount) : null;
+  const promisedDate =
+    dto.promisedDate !== undefined ? new Date(dto.promisedDate) : null;
+
+  // Determine whether the PROMISED status side-effect should fire.
+  // Condition: both fields present AND créance is in an eligible (non-terminal) status.
+  const shouldSetPromised =
+    promisedAmount !== null &&
+    promisedDate !== null &&
+    PROMISED_ELIGIBLE_STATUSES.includes(creance.status);
+
+  const oldStatus = creance.status;
+
+  // Multi-table write: interaction create + optional status update → transaction (rule 15).
+  const interaction = await AppDataSource.transaction(async (manager) => {
+    const saved = await manager.getRepository(Interaction).save(
+      manager.getRepository(Interaction).create({
+        creanceId,
+        clientId: creance.clientId,
+        type: dto.type,
+        notes: dto.notes,
+        promisedAmount,
+        promisedDate,
+        createdByUserId: user.userId,
+      }),
+    );
+
+    if (shouldSetPromised) {
+      await manager
+        .getRepository(Creance)
+        .update({ id: creanceId }, { status: "PROMISED" });
+    }
+
+    return saved;
+  });
+
+  // Audits fire outside the transaction (rule 15/16 — non-blocking side effects).
+  audit({
+    userId: user.userId,
+    username: user.username,
+    action: AUDIT_ACTIONS.INTERACTION_LOGGED,
+    entity: "INTERACTION",
+    entityId: interaction.id,
+    ipAddress,
+    userAgent,
+    payload: { creanceId, type: dto.type, hasPromise: shouldSetPromised },
+  }).catch(() => {});
+
+  if (shouldSetPromised) {
+    // Separate audit entry — both facts are independently meaningful.
+    audit({
+      userId: user.userId,
+      username: user.username,
+      action: AUDIT_ACTIONS.CREANCE_STATUS_CHANGED,
+      entity: "CREANCE",
+      entityId: creanceId,
+      ipAddress,
+      userAgent,
+      payload: {
+        oldStatus,
+        newStatus: "PROMISED",
+        triggeredBy: "interaction_promised_amount_date",
+        interactionId: interaction.id,
+      },
+    }).catch(() => {});
+  }
+
+  return interaction;
+};
+
+export const InteractionsService = { list, create };

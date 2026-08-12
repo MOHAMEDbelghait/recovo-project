@@ -7,6 +7,7 @@ import { CreancesService } from "../creances/creances.service.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
+import { sendPaginated } from "../../utils/pagination.js";
 import { FilesService } from "./files.service.js";
 import type {
   CreanceDocumentDownloadParams,
@@ -53,6 +54,19 @@ export const acceptSingleFile = (req: AuthRequest, res: Response, next: NextFunc
 const contentDisposition = (fileName: string): string => {
   const asciiFallback = fileName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+};
+
+export const listCreanceDocuments = async (req: AuthRequest, res: Response) => {
+  const { creanceId } = req.params as unknown as CreanceDocumentUploadParams;
+  const { page, limit } = req.query as unknown as { page: number; limit: number };
+
+  const hasAccess = await CreancesService.canAccessCreance(req.user!, creanceId);
+  if (!hasAccess) {
+    throw new AppError("Créance not found", 404);
+  }
+
+  const { items, total } = await FilesService.listCreanceDocuments(creanceId, page, limit);
+  sendPaginated(res, items, page, limit, total);
 };
 
 export const uploadCreanceDocument = async (req: AuthRequest, res: Response) => {

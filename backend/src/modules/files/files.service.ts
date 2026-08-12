@@ -134,6 +134,30 @@ const getDocumentRecord = async (
   });
 };
 
+const listCreanceDocuments = async (
+  creanceId: string,
+  page: number,
+  limit: number,
+): Promise<{ items: Document[]; page: number; limit: number; total: number }> => {
+  const [items, total] = await documentRepo().findAndCount({
+    where: { creanceId },
+    select: {
+      id: true,
+      creanceId: true,
+      originalFilename: true,
+      contentType: true,
+      size: true,
+      uploadedByUserId: true,
+      createdAt: true,
+    },
+    order: { createdAt: "DESC" },
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+
+  return { items, page, limit, total };
+};
+
 export const FilesService = {
   buildCreanceDocumentPath,
   newCreanceDocumentPath,
@@ -141,4 +165,5 @@ export const FilesService = {
   downloadFile,
   saveDocumentRecord,
   getDocumentRecord,
+  listCreanceDocuments,
 };

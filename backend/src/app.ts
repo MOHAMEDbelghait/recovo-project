@@ -21,6 +21,7 @@ import { BillingImportRoutes } from "./modules/billing-import/billing-import.rou
 import { ClientsRoutes } from "./modules/clients/clients.routes.js";
 import { creancesRoutes } from "./modules/creances/creances.routes.js";
 import { relanceSchedulerRoutes } from "./modules/relance-scheduler/relance-scheduler.routes.js";
+import { auditLogsRoutes } from "./modules/audit-logs/audit-logs.routes.js";
 
 const openApiPath = path.join(process.cwd(), "src/docs/openapi.yaml");
 const openApiFile = fs.readFileSync(openApiPath, "utf8");
@@ -61,6 +62,7 @@ app.use("/api/users", usersRoutes);
 app.use("/api/billing-imports", BillingImportRoutes);
 app.use("/api/clients", ClientsRoutes);
 app.use("/api/relance-scheduler", relanceSchedulerRoutes);
+app.use("/api/audit-logs", auditLogsRoutes);
 
 app.use((req: Request, _res: Response, next: NextFunction) => {
   next(new AppError(`Can't find ${req.originalUrl} on this server!`, 404));

@@ -7,6 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
+    "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "typeorm": "tsx ./node_modules/typeorm/cli.js -d src/config/data-source.ts",
@@ -60,6 +61,7 @@
     "jiti": "^2.7.0",
     "tsx": "^4.23.9",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.66.0"
+    "typescript-eslint": "^8.66.0",
+    "vitest": "^4.1.10"
   }
 }

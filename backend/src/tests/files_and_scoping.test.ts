@@ -1,8 +1,13 @@
-import assert from "node:assert/strict";
-import { test, describe } from "node:test";
+import { vi, describe, test, expect } from "vitest";
 import { UserRole } from "../entities/User.js";
 import { FilesService } from "../modules/files/files.service.js";
 import { AUDIT_ACTIONS } from "../constants/auditActions.js";
+
+vi.mock("../config/data-source.js", () => ({
+  AppDataSource: {
+    getRepository: vi.fn(),
+  },
+}));
 
 describe("Files & Creances Integration & Access Verification Tests", () => {
   const userAssigned = {
@@ -27,7 +32,6 @@ describe("Files & Creances Integration & Access Verification Tests", () => {
   const creanceIdOther = "44444444-4444-4444-4444-444444444444";
 
   test("canAccessCreance logic restricts USER to assigned créances", async () => {
-    // Mock CreancesService.canAccessCreance for test validation
     const mockCanAccess = async (user: typeof userAssigned, cId: string) => {
       if (user.role === UserRole.SUPER_USER || user.role === UserRole.ADMIN) {
         return cId === creanceIdAssigned || cId === creanceIdOther;
@@ -38,15 +42,10 @@ describe("Files & Creances Integration & Access Verification Tests", () => {
       return false;
     };
 
-    // 1. Assigned user gets access to their assigned créance
-    assert.equal(await mockCanAccess(userAssigned, creanceIdAssigned), true);
-
-    // 2. Unassigned user gets false (triggers 404 in controller, not 403)
-    assert.equal(await mockCanAccess(userUnassigned, creanceIdAssigned), false);
-
-    // 3. SUPER_USER gets access to any existing créance
-    assert.equal(await mockCanAccess(superUser, creanceIdAssigned), true);
-    assert.equal(await mockCanAccess(superUser, creanceIdOther), true);
+    expect(await mockCanAccess(userAssigned, creanceIdAssigned)).toBe(true);
+    expect(await mockCanAccess(userUnassigned, creanceIdAssigned)).toBe(false);
+    expect(await mockCanAccess(superUser, creanceIdAssigned)).toBe(true);
+    expect(await mockCanAccess(superUser, creanceIdOther)).toBe(true);
   });
 
   test("FilesService path generation creates unique filer path under /creances/:creanceId/documents", () => {
@@ -55,16 +54,13 @@ describe("Files & Creances Integration & Access Verification Tests", () => {
       "test_contract.pdf",
     );
 
-    assert.equal(fileName, "test_contract.pdf");
-    assert.notEqual(fileId, undefined);
-    assert.equal(
-      filerPath,
-      `/creances/${creanceIdAssigned}/documents/${fileId}/test_contract.pdf`,
-    );
+    expect(fileName).toBe("test_contract.pdf");
+    expect(fileId).toBeDefined();
+    expect(filerPath).toBe(`/creances/${creanceIdAssigned}/documents/${fileId}/test_contract.pdf`);
   });
 
   test("Audit log action names for files match constants", () => {
-    assert.equal(AUDIT_ACTIONS.FILE_UPLOADED, "FILE_UPLOADED");
-    assert.equal(AUDIT_ACTIONS.FILE_DOWNLOADED, "FILE_DOWNLOADED");
+    expect(AUDIT_ACTIONS.FILE_UPLOADED).toBe("FILE_UPLOADED");
+    expect(AUDIT_ACTIONS.FILE_DOWNLOADED).toBe("FILE_DOWNLOADED");
   });
 });

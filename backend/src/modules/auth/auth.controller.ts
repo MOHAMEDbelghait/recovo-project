@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import * as AuthService from "./auth.service.js";
 import { env } from "../../config/env.js";
 
@@ -7,6 +8,14 @@ const COOKIE_OPTIONS = {
   secure: env.NODE_ENV === "production",
   sameSite: "strict" as const,
   path: "/",
+};
+
+export const me = (req: AuthRequest, res: Response) => {
+  const user = req.user!;
+  res.status(200).json({
+    success: true,
+    data: { id: user.userId, username: user.username, role: user.role },
+  });
 };
 
 export const login = async (req: Request, res: Response) => {

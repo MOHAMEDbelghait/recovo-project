@@ -1,8 +1,10 @@
 import { Router } from "express";
-import { validateParams } from "../../middlewares/validate.middleware.js";
+import { validateParams, validateQuery } from "../../middlewares/validate.middleware.js";
+import { pageSizeSchema } from "../../utils/pagination.js";
 import {
   acceptSingleFile,
   downloadCreanceDocument,
+  listCreanceDocuments,
   uploadCreanceDocument,
 } from "./files.controller.js";
 import {
@@ -13,6 +15,15 @@ import {
 // Must be initialized with mergeParams: true so parent route params (like :creanceId)
 // are accessible inside this sub-router (req.params.creanceId).
 const router = Router({ mergeParams: true });
+
+// GET /api/creances/:creanceId/documents — list existing documents for this créance.
+// Placed before the /:fileId routes to avoid ambiguity.
+router.get(
+  "/",
+  validateParams(CreanceDocumentUploadParamsSchema),
+  validateQuery(pageSizeSchema),
+  listCreanceDocuments,
+);
 
 /**
  * Idempotency (rule 17): documents are not financial resources, so no
