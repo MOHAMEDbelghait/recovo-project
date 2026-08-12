@@ -39,5 +39,4 @@ router.get(
   downloadCreanceDocument,
 );
 
-export const FilesRoutes = router;
 export const filesRoutes = router;

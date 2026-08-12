@@ -18,6 +18,11 @@ export const AUDIT_ACTIONS = {
   CREANCE_CREATED: "CREANCE_CREATED",
   CREANCE_STATUS_CHANGED: "CREANCE_STATUS_CHANGED",
   CREANCE_REASSIGNED: "CREANCE_REASSIGNED",
+  // Written by the relance scheduler when a créance's relanceStage moves
+  // forward. The audit entry IS the "send" step for now — its payload says
+  // "would have sent via {channel}", nothing is actually transmitted (no
+  // SMS/email/voice provider is wired up in this pass).
+  RELANCE_STAGE_ADVANCED: "RELANCE_STAGE_ADVANCED",
 
   INTERACTION_LOGGED: "INTERACTION_LOGGED",
 

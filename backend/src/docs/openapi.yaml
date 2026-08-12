@@ -4,13 +4,13 @@ info:
   description: >
     API for authentication, user (whitelist) management, billing-export
     import, assignment-scoped client and créance reads, créance
-    (re)assignment, and créance document upload/download backed by
-    SeaweedFS.
+    (re)assignment, créance document upload/download backed by
+    SeaweedFS, and relance-stage scheduling based on aging.
     This document covers only the modules actually implemented in the
     codebase today (auth, users, billing-import, clients, créances,
-    documents). Other planned modules (créance status updates,
-    interactions) are intentionally out of scope for this pass.
-  version: "1.2.0"
+    documents, relance-scheduler). Other planned modules (créance status
+    updates, interactions) are intentionally out of scope for this pass.
+  version: "1.3.0"
 servers:
   - url: /api
 
@@ -44,6 +44,14 @@ tags:
       same assignment scoping as créances — a USER not assigned to the
       créance gets the same 404 as for a nonexistent créance, and
       ADMIN/SUPER_USER bypass the check.
+  - name: Relance Scheduler
+    description: >
+      Daily scheduled job that advances a `relanceStage` counter on each
+      active créance based on days since `createdAt`. Actual SMS/email
+      sending is explicitly out of scope for this pass — the audit log
+      entry IS the "send" step (its payload literally says "would have
+      sent via {channel}"). Admin-only manual trigger endpoint for testing
+      without waiting for the cron schedule.
 
 security:
   - bearerAuth: []
@@ -519,6 +527,75 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /relance-scheduler/run:
+    post:
+      tags: [Relance Scheduler]
+      summary: Manually trigger a relance-stage sweep
+      description: >
+        Runs the same `runRelanceCheck` the daily cron job runs, on demand.
+        For testing without waiting for a real day to pass or for the cron
+        schedule to fire. ADMIN and SUPER_USER only — this is an
+        operational/administrative action, not something a regular USER
+        triggers.
+
+
+        Aging is anchored on `Creance.createdAt` — "days since we started
+        tracking this case," NOT true days since the invoice became
+        overdue. `Cust_Deact_Date` is a constant snapshot date across
+        every row of the source file and was deliberately never imported,
+        so this is a known approximation. Do not treat `relanceStage` as
+        more precise than that.
+
+
+        Créances whose `status` is `PAID`, `DISPUTED`, `LEGAL`, or
+        `UNRECOVERED` are skipped entirely — no point staging reminders on
+        a resolved/escalated case.
+
+
+        **Idempotency (rule 17):** only genuine forward movement of
+        `relanceStage` writes anything. Calling this twice in a row with
+        no time passing is a no-op the second time — no re-advance, no
+        double audit entry. Safe to retry.
+
+
+        **The audit entry IS the "send" step for now.** No SMS/email/voice
+        provider is wired up in this pass; the audit payload literally
+        says "would have sent via {channel} … nothing transmitted" so the
+        audit trail is unambiguous. `CALL_DUE` (stage 3) is not an
+        automated send at all — it means "a collector should call,"
+        surfaced via the audit log / créance state, never auto-dialed.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: >
+            Sweep finished. The response shows real counters (what
+            actually happened), not just a success flag — same pattern as
+            billing-import's response.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/RelanceRunSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Authenticated, but the caller is neither ADMIN nor SUPER_USER.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You do not have permission to perform this action"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
   /clients:
     get:
@@ -1386,6 +1463,32 @@ components:
           format: date-time
           description: Last time a billing import touched this row.
           example: "2026-08-09T15:20:02.563Z"
+        relanceStage:
+          type: integer
+          minimum: 0
+          default: 0
+          description: >
+            Relance (reminder) stage driven by the relance-scheduler job.
+            0 = no reminder due yet; 1 = SMS threshold (7 days); 2 = EMAIL
+            threshold (30 days); 3 = CALL_DUE threshold (60 days).
+
+
+            **Known approximation:** aging is anchored on `createdAt` —
+            "days since we started tracking this case," NOT true days
+            since the invoice became overdue. `Cust_Deact_Date` is a
+            constant snapshot date across every row of the source file
+            and was deliberately never imported, so this counter is
+            honest about being a coarse proxy. Do not treat it as more
+            precise than that.
+          example: 1
+        relanceStageUpdatedAt:
+          type: [string, "null"]
+          format: date-time
+          description: >
+            Set only when `relanceStage` actually advances — never touched
+            on a scheduler run that produces no change, so a no-op daily
+            run leaves this column alone.
+          example: "2026-08-16T00:05:12.000Z"
       required:
         [id, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
 
@@ -1533,6 +1636,56 @@ components:
           example: 0
       required:
         [recordsProcessed, recordsSkipped, clientsCreated, creancesCreated, creancesUpdated]
+
+    RelanceRunSummary:
+      type: object
+      description: >
+        Counters describing what one relance-scheduler sweep actually did.
+        Same "show real numbers, not just a success flag" pattern as
+        `BillingImportResult`.
+      properties:
+        checked:
+          type: integer
+          description: >
+            Créances actually considered (excluded statuses — PAID,
+            DISPUTED, LEGAL, UNRECOVERED — filtered out before counting).
+          example: 42
+        advanced:
+          type: integer
+          description: Créances whose `relanceStage` moved forward.
+          example: 3
+        failed:
+          type: integer
+          description: >
+            Créances that threw an error and were skipped — one failure
+            doesn't abort the whole run (rule 15 bulk pattern, same as
+            billing-import). Failures are logged server-side with the
+            créance id.
+          example: 0
+        byStage:
+          type: object
+          description: >
+            How many of the `advanced` count landed on each stage. Stage
+            keys are stringified numbers ("1", "2", "3"). Stages with
+            zero advances are still present with value 0 so the shape is
+            stable across runs.
+          properties:
+            "1":
+              type: integer
+              description: Advanced to stage 1 (SMS, 7-day threshold).
+              example: 2
+            "2":
+              type: integer
+              description: Advanced to stage 2 (EMAIL, 30-day threshold).
+              example: 1
+            "3":
+              type: integer
+              description: >
+                Advanced to stage 3 (CALL_DUE, 60-day threshold). Not an
+                automated send — means "a collector should call."
+              example: 0
+          required: ["1", "2", "3"]
+      required: [checked, advanced, failed, byStage]
 
     ErrorResponse:
       type: object

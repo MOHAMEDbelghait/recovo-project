@@ -104,6 +104,22 @@ export class Creance {
   @Column({ type: "timestamp" })
   lastSyncedAt!: Date;
 
+  // Relance (reminder) stage driven by the relance-scheduler job. Anchored on
+  // createdAt — "days since we started tracking this case," NOT true days since
+  // the invoice became overdue (Cust_Deact_Date is a constant snapshot date
+  // across every source row and was deliberately never imported). Known
+  // approximation; do not treat it as more precise than that anywhere.
+  // Default 0 = no reminder due yet. Advanced only on a real forward move by
+  // the scheduler; untouched on runs that produce no change (rule 17).
+  @Column({ type: "int", default: 0 })
+  relanceStage!: number;
+
+  // Set only when relanceStage actually advances — never touched on a scheduler
+  // run that produces no change, so a "no-op" daily run leaves this column
+  // alone (unlike @UpdateDateColumn, which would bump on any save).
+  @Column({ type: "timestamp", nullable: true })
+  relanceStageUpdatedAt!: Date | null;
+
   @CreateDateColumn({ type: "timestamp" })
   createdAt!: Date;
 

@@ -10,7 +10,7 @@ import {
 const router = Router();
 
 // Administrative data-load action, not a collector-facing endpoint (rule 9).
-router.use(protect, requireRole(UserRole.ADMIN, UserRole.SUPER_USER));
+router.use(protect, requireRole(UserRole.SUPER_USER));
 
 /**
  * Idempotency (rule 17): natural uniqueness on Creance.custcode — re-uploading
