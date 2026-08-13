@@ -9,19 +9,19 @@ import { ImportExcelDialog } from "@/components/clients/import-excel-dialog";
 import { can } from "@/lib/auth/permissions";
 import { ALGERIA_WILAYAS } from "@/lib/wilayas";
 import { DEFAULT_FILTERS, type ClientsFilters } from "@/lib/clients-filters";
+import { useLocale } from "@/lib/i18n/locale-context";
 import type { ColumnVisibilityState } from "@tanstack/react-table";
 import type { UserRole } from "@/types/user";
 import { cn } from "@/lib/utils";
 
+// Currency amounts stay in the fixed DZD/en-US numeric format used everywhere else in the table
+// (see lib/format.ts) — not natural-language copy, so not run through t().
 const MIN_DEBT_OPTIONS = [
-  { value: "ALL", label: "All Amounts" },
-  { value: "100000", label: "> 100,000 DZD" },
-  { value: "500000", label: "> 500,000 DZD" },
-  { value: "1000000", label: "> 1,000,000 DZD" },
+  { value: "ALL", labelKey: "clients.allAmounts" as const, display: null },
+  { value: "100000", labelKey: null, display: "> 100,000 DZD" },
+  { value: "500000", labelKey: null, display: "> 500,000 DZD" },
+  { value: "1000000", labelKey: null, display: "> 1,000,000 DZD" },
 ];
-
-const TYPE_LABELS: Record<string, string> = { ALL: "All Types", INDIVIDUAL: "Individual", ORGANIZATION: "Organization" };
-const UNPAID_LABELS: Record<string, string> = { ALL: "All Status", HAS: "Has Unpaid", NONE: "No Unpaid" };
 
 interface ClientsToolbarProps {
   role: UserRole | undefined;
@@ -66,20 +66,32 @@ export const ClientsToolbar = ({
   onColumnVisibilityChange,
   onExport,
 }: ClientsToolbarProps) => {
+  const { t } = useLocale();
   const set = <K extends keyof ClientsFilters>(key: K, value: ClientsFilters[K]) =>
     onFiltersChange({ ...filters, [key]: value });
 
   const activeFilterCount = [filters.wilaya, filters.type, filters.unpaid, filters.minDebt !== null, filters.search]
     .filter(Boolean).length;
 
+  const typeLabels: Record<string, string> = {
+    ALL: t("clients.allTypes"),
+    INDIVIDUAL: t("clients.individual"),
+    ORGANIZATION: t("clients.organization"),
+  };
+  const unpaidLabels: Record<string, string> = {
+    ALL: t("clients.allStatus"),
+    HAS: t("clients.hasUnpaidShort"),
+    NONE: t("clients.noUnpaidShort"),
+  };
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-72">
-          <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-red-600" />
+          <Search className="absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-red-600" />
           <Input
-            placeholder="Search custcode, name, wilaya..."
-            className="h-9 rounded-full border bg-background pl-9"
+            placeholder={t("clients.searchPlaceholder")}
+            className="h-9 rounded-full border bg-background ps-9"
             value={filters.search}
             onChange={(e) => set("search", e.target.value)}
           />
@@ -94,17 +106,17 @@ export const ClientsToolbar = ({
           )}
         >
           <Palette className="size-4" />
-          Colors: {colorsEnabled ? "ON" : "OFF"}
+          {colorsEnabled ? t("clients.colorsOn") : t("clients.colorsOff")}
         </Button>
 
         <Button
           variant="outline"
           onClick={() => onFiltersChange(DEFAULT_FILTERS)}
           className="h-9 gap-2 rounded-full"
-          title="Clear all filters"
+          title={t("clients.clearFiltersTitle")}
         >
           <Filter className="size-4" />
-          All Clients
+          {t("clients.allClients")}
           {activeFilterCount > 0 && (
             <span className="flex size-4 items-center justify-center rounded-full bg-red-600 text-[10px] font-semibold text-white">
               {activeFilterCount}
@@ -112,12 +124,12 @@ export const ClientsToolbar = ({
           )}
         </Button>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="ms-auto flex flex-wrap items-center gap-2">
           {can(role, "IMPORT_EXCEL") && <ImportExcelDialog />}
           {can(role, "EXPORT") && (
             <Button variant="outline" onClick={onExport} className="h-9 gap-2 rounded-full">
               <Download className="size-4" />
-              Export
+              {t("clients.export")}
             </Button>
           )}
           <ColumnVisibilityMenu visibility={columnVisibility} onChange={onColumnVisibilityChange} />
@@ -127,10 +139,10 @@ export const ClientsToolbar = ({
       <div className="flex flex-wrap items-center gap-2">
         <Select value={filters.wilaya || "ALL"} onValueChange={(v) => set("wilaya", v === "ALL" ? "" : v)}>
           <SelectTrigger className={pillTrigger}>
-            <FilterPill icon={MapPin} label="Wilaya" value={filters.wilaya || "All Wilayas"} />
+            <FilterPill icon={MapPin} label={t("clients.wilayaLabel")} value={filters.wilaya || t("clients.allWilayas")} />
           </SelectTrigger>
           <SelectContent position="popper">
-            <SelectItem value="ALL">All Wilayas</SelectItem>
+            <SelectItem value="ALL">{t("clients.allWilayas")}</SelectItem>
             {ALGERIA_WILAYAS.map((w) => (
               <SelectItem key={w} value={w}>
                 {w}
@@ -144,12 +156,12 @@ export const ClientsToolbar = ({
           onValueChange={(v) => set("type", v === "ALL" ? "" : (v as ClientsFilters["type"]))}
         >
           <SelectTrigger className={pillTrigger}>
-            <FilterPill icon={Building2} label="Type" value={TYPE_LABELS[filters.type || "ALL"]} />
+            <FilterPill icon={Building2} label={t("clients.typeLabel")} value={typeLabels[filters.type || "ALL"]} />
           </SelectTrigger>
           <SelectContent position="popper">
-            <SelectItem value="ALL">All Types</SelectItem>
-            <SelectItem value="INDIVIDUAL">Individual</SelectItem>
-            <SelectItem value="ORGANIZATION">Organization</SelectItem>
+            <SelectItem value="ALL">{t("clients.allTypes")}</SelectItem>
+            <SelectItem value="INDIVIDUAL">{t("clients.individual")}</SelectItem>
+            <SelectItem value="ORGANIZATION">{t("clients.organization")}</SelectItem>
           </SelectContent>
         </Select>
 
@@ -158,12 +170,12 @@ export const ClientsToolbar = ({
           onValueChange={(v) => set("unpaid", v === "ALL" ? "" : (v as ClientsFilters["unpaid"]))}
         >
           <SelectTrigger className={pillTrigger}>
-            <FilterPill icon={FileText} label="Unpaid Invoices" value={UNPAID_LABELS[filters.unpaid || "ALL"]} />
+            <FilterPill icon={FileText} label={t("clients.unpaidLabel")} value={unpaidLabels[filters.unpaid || "ALL"]} />
           </SelectTrigger>
           <SelectContent position="popper">
-            <SelectItem value="ALL">All Status</SelectItem>
-            <SelectItem value="HAS">Has unpaid invoices</SelectItem>
-            <SelectItem value="NONE">No unpaid invoices</SelectItem>
+            <SelectItem value="ALL">{t("clients.allStatus")}</SelectItem>
+            <SelectItem value="HAS">{t("clients.hasUnpaid")}</SelectItem>
+            <SelectItem value="NONE">{t("clients.noUnpaid")}</SelectItem>
           </SelectContent>
         </Select>
 
@@ -174,14 +186,17 @@ export const ClientsToolbar = ({
           <SelectTrigger className={pillTrigger}>
             <FilterPill
               icon={DollarSign}
-              label="Min Debt"
-              value={MIN_DEBT_OPTIONS.find((o) => o.value === (filters.minDebt === null ? "ALL" : String(filters.minDebt)))?.label ?? "All Amounts"}
+              label={t("clients.minDebtLabel")}
+              value={
+                MIN_DEBT_OPTIONS.find((o) => o.value === (filters.minDebt === null ? "ALL" : String(filters.minDebt)))
+                  ?.display ?? t("clients.allAmounts")
+              }
             />
           </SelectTrigger>
           <SelectContent position="popper">
             {MIN_DEBT_OPTIONS.map((opt) => (
               <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
+                {opt.display ?? t(opt.labelKey!)}
               </SelectItem>
             ))}
           </SelectContent>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Globe } from "lucide-react";
+import { Check, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -8,23 +8,28 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useLocale } from "@/lib/i18n/locale-context";
+import { LOCALES, LOCALE_LABELS } from "@/lib/i18n/config";
 
-/**
- * UI-only stub for V1 — English is the only implemented language. The control is present (matches
- * the mockups) so the affordance is visible, but selecting anything other than English is a no-op.
- */
-export const LanguageMenu = () => (
-  <DropdownMenu>
-    <DropdownMenuTrigger asChild>
-      <Button variant="outline" className="gap-2">
-        <Globe className="size-4" />
-        English
-      </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
-      <DropdownMenuItem disabled>English (active)</DropdownMenuItem>
-      <DropdownMenuItem disabled>Français — coming soon</DropdownMenuItem>
-      <DropdownMenuItem disabled>العربية — coming soon</DropdownMenuItem>
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+export const LanguageMenu = () => {
+  const { locale, setLocale } = useLocale();
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" className="gap-2">
+          <Globe className="size-4" />
+          {LOCALE_LABELS[locale]}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {LOCALES.map((l) => (
+          <DropdownMenuItem key={l} onSelect={() => setLocale(l)}>
+            <Check className={l === locale ? "opacity-100" : "opacity-0"} />
+            {LOCALE_LABELS[l]}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};

@@ -7,7 +7,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { formatAmount } from "@/lib/format";
 import { resolveNamePair } from "@/lib/client-name";
+import { en } from "@/lib/i18n/messages/en";
+import { createTranslator, type Translator } from "@/lib/i18n/t";
+import { statusKey } from "@/lib/i18n/role-label";
 import type { ClientTableRow } from "@/types/clients-table";
+
+/** Used only for reading .header/.size/.id (never .cell) at module scope — see CLIENT_COLUMN_META
+ * and DEFAULT_COLUMN_SIZES below — so which locale's translator it wraps doesn't matter. */
+const staticT = createTranslator(en);
 
 /** Cell renderer for columns with no backing backend field yet — see backend/backend-suggestions.md #7. */
 const Placeholder = () => <span className="text-muted-foreground">—</span>;
@@ -31,7 +38,7 @@ const colorClass = (variant: "good" | "bad" | "neutral", enabled: boolean) => {
   return "";
 };
 
-export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<ClientTableRow>[] => [
+export const buildClientColumns = (colorsEnabled: boolean, t: Translator = staticT): LegacyColumnDef<ClientTableRow>[] => [
   {
     id: "custcode",
     accessorFn: (row) => row.creance.custcode,
@@ -82,7 +89,11 @@ export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<Clie
       const client = row.original.client;
       if (client === undefined) return <Skeleton className="h-4 w-16" />;
       if (!client) return <Placeholder />;
-      return <span className="font-semibold">{client.type === "INDIVIDUAL" ? "Individual" : "Organization"}</span>;
+      return (
+        <span className="font-semibold">
+          {client.type === "INDIVIDUAL" ? t("clients.individual") : t("clients.organization")}
+        </span>
+      );
     },
   },
   { id: "custActiveDate", header: "Cust_Active_Date", size: 140, cell: Placeholder },
@@ -156,7 +167,7 @@ export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<Clie
       const variant = reason ? "bad" : "good";
       return (
         <span className={cn("rounded px-2 py-0.5 font-semibold", colorClass(variant, colorsEnabled))}>
-          {reason ?? "None"}
+          {reason ?? t("creanceCard.none")}
         </span>
       );
     },
@@ -167,7 +178,7 @@ export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<Clie
     accessorFn: (row) => row.creance.status,
     header: "Status",
     size: 140,
-    cell: ({ row }) => <Badge variant="secondary">{row.original.creance.status.replace(/_/g, " ")}</Badge>,
+    cell: ({ row }) => <Badge variant="secondary">{t(statusKey(row.original.creance.status))}</Badge>,
   },
 ];
 

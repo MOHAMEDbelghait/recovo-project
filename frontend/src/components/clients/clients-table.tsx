@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import type { ColumnPrefs } from "@/hooks/use-column-prefs";
 import { buildClientColumns, FROZEN_COLUMN_IDS } from "@/components/clients/columns";
+import { useLocale } from "@/lib/i18n/locale-context";
 import type { ClientTableRow } from "@/types/clients-table";
 
 const PINNING: ColumnPinningState = { start: FROZEN_COLUMN_IDS, end: [] };
@@ -21,7 +22,8 @@ interface ClientsTableProps {
 }
 
 export const ClientsTable = ({ rows, colorsEnabled, prefs, setColumnOrder, setColumnSizing }: ClientsTableProps) => {
-  const columns = useMemo(() => buildClientColumns(colorsEnabled), [colorsEnabled]);
+  const { t } = useLocale();
+  const columns = useMemo(() => buildClientColumns(colorsEnabled, t), [colorsEnabled, t]);
   const [draggingId, setDraggingId] = useState<string | null>(null);
 
   const table = useLegacyTable({
@@ -95,7 +97,12 @@ export const ClientsTable = ({ rows, colorsEnabled, prefs, setColumnOrder, setCo
     // nothing between it and the table was opaque, so non-pinned (transparent) cells showed the
     // grey page canvas through while pinned cells stayed pure white via their own inline
     // background — the two column groups visibly disagreed on white.
-    <div className="overflow-hidden rounded-md border bg-background">
+    // dir="ltr" is deliberate, not a gap: the column headers (custcode, Nom_Compte, cs_type, ...)
+    // are literal backend schema field names shown verbatim regardless of UI language (see
+    // lib/i18n/messages/en.ts), and the sticky/pinned-column math throughout this file assumes an
+    // LTR box model — so this table stays LTR-internal even when the app locale is Arabic, the
+    // same convention most enterprise RTL apps use for data-grid tables.
+    <div dir="ltr" className="overflow-hidden rounded-md border bg-background">
       {/* border-separate + border-spacing-0: Tailwind's preflight sets border-collapse: collapse on
           every <table>, and position: sticky on <td>/<th> is well-documented as unreliable in
           collapsed-border tables across browsers — it's fine once scrolling settles but the pinned
@@ -155,7 +162,7 @@ export const ClientsTable = ({ rows, colorsEnabled, prefs, setColumnOrder, setCo
           {table.getRowModel().rows.length === 0 && (
             <TableRow>
               <TableCell colSpan={columns.length} className="h-32 text-center text-muted-foreground">
-                No accounts match the current filters.
+                {t("clients.noMatch")}
               </TableCell>
             </TableRow>
           )}

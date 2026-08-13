@@ -7,10 +7,12 @@ import { Download, FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { creanceDocumentDownloadUrl, uploadCreanceDocument } from "@/lib/api/documents";
+import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
 import type { CreanceDocument } from "@/types/document";
 
 export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
+  const { t } = useLocale();
   const [sessionDocuments, setSessionDocuments] = useState<CreanceDocument[]>([]);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -19,19 +21,16 @@ export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
     mutationFn: (file: File) => uploadCreanceDocument(creanceId, file),
     onSuccess: (doc) => {
       setSessionDocuments((prev) => [doc, ...prev]);
-      toast.success(`Uploaded ${doc.originalFilename}`);
+      toast.success(t("creanceDocuments.uploadedToast", { filename: doc.originalFilename }));
       if (inputRef.current) inputRef.current.value = "";
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Upload failed."),
+    onError: (err) => setError(err instanceof ApiError ? err.message : t("creanceDocuments.uploadFailed")),
   });
 
   return (
     <div className="space-y-4">
       <Alert>
-        <AlertDescription>
-          Only documents uploaded during this browser session are listed below — the backend has
-          no endpoint yet to list documents uploaded previously (see backend-suggestions.md #14).
-        </AlertDescription>
+        <AlertDescription>{t("creanceDocuments.sessionOnlyNotice")}</AlertDescription>
       </Alert>
 
       {error && (
@@ -49,13 +48,13 @@ export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
             const file = e.target.files?.[0];
             if (file) mutation.mutate(file);
           }}
-          className="block flex-1 text-sm file:mr-4 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
+          className="block flex-1 text-sm file:me-4 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
         />
         {mutation.isPending && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
       </div>
 
       {sessionDocuments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No documents uploaded yet this session.</p>
+        <p className="text-sm text-muted-foreground">{t("creanceDocuments.noDocsYet")}</p>
       ) : (
         <ul className="space-y-2">
           {sessionDocuments.map((doc) => (

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CLIENT_COLUMN_META, FROZEN_COLUMN_IDS } from "@/components/clients/columns";
+import { useLocale } from "@/lib/i18n/locale-context";
 import type { ColumnVisibilityState } from "@tanstack/react-table";
 
 interface ColumnVisibilityMenuProps {
@@ -20,6 +21,7 @@ interface ColumnVisibilityMenuProps {
 }
 
 export const ColumnVisibilityMenu = ({ visibility, onChange }: ColumnVisibilityMenuProps) => {
+  const { t } = useLocale();
   const toggle = (id: string) => onChange({ ...visibility, [id]: visibility[id] === false ? true : false });
 
   return (
@@ -27,11 +29,11 @@ export const ColumnVisibilityMenu = ({ visibility, onChange }: ColumnVisibilityM
       <DropdownMenuTrigger asChild>
         <Button variant="outline" className="h-9 gap-2 rounded-full">
           <SlidersHorizontal className="size-4" />
-          More Titles
+          {t("columnVisibility.trigger")}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuLabel>Show / hide columns</DropdownMenuLabel>
+        <DropdownMenuLabel>{t("columnVisibility.showHideColumns")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <ScrollArea className="h-72">
           <div className="flex flex-col gap-1 p-1">
@@ -45,8 +47,9 @@ export const ColumnVisibilityMenu = ({ visibility, onChange }: ColumnVisibilityM
                   aria-disabled={frozen}
                 >
                   <Checkbox checked={checked} disabled={frozen} onCheckedChange={() => toggle(col.id)} />
+                  {/* col.label is a schema field name (custcode, Nom_Compte, ...), not UI copy — not translated, see en.ts */}
                   <span>{col.label}</span>
-                  {frozen && <span className="ml-auto text-xs text-muted-foreground">pinned</span>}
+                  {frozen && <span className="ms-auto text-xs text-muted-foreground">{t("columnVisibility.pinned")}</span>}
                 </label>
               );
             })}

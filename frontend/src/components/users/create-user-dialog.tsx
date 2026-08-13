@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -22,20 +22,26 @@ import {
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { createUser } from "@/lib/api/users";
-import { ROLE_LABELS } from "@/lib/auth/permissions";
+import { useLocale } from "@/lib/i18n/locale-context";
+import { roleKey } from "@/lib/i18n/role-label";
 import { UserRole } from "@/types/user";
 import { ApiError } from "@/types/api";
 
-const CreateUserSchema = z.object({
-  username: z.string().min(1, "Username is required"),
-  role: z.nativeEnum(UserRole),
-});
-type CreateUserValues = z.infer<typeof CreateUserSchema>;
-
 export const CreateUserDialog = () => {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
+
+  const CreateUserSchema = useMemo(
+    () =>
+      z.object({
+        username: z.string().min(1, t("auth.usernameRequired")),
+        role: z.nativeEnum(UserRole),
+      }),
+    [t],
+  );
+  type CreateUserValues = z.infer<typeof CreateUserSchema>;
 
   const {
     register,
@@ -51,12 +57,12 @@ export const CreateUserDialog = () => {
   const mutation = useMutation({
     mutationFn: createUser,
     onSuccess: (user) => {
-      toast.success(`${user.username} added as ${ROLE_LABELS[user.role]}.`);
+      toast.success(t("users.addedAsToast", { username: user.username, role: t(roleKey(user.role)) }));
       queryClient.invalidateQueries({ queryKey: ["users"] });
       setOpen(false);
       reset();
     },
-    onError: (err) => setError(err instanceof ApiError ? err.message : "Failed to create user."),
+    onError: (err) => setError(err instanceof ApiError ? err.message : t("users.createFailToast")),
   });
 
   return (
@@ -64,17 +70,14 @@ export const CreateUserDialog = () => {
       <DialogTrigger asChild>
         <Button className="gap-2 bg-red-600 hover:bg-red-700">
           <UserPlus className="size-4" />
-          Add user
+          {t("users.addUser")}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <form onSubmit={handleSubmit((values) => { setError(null); mutation.mutate(values); })}>
           <DialogHeader>
-            <DialogTitle>Add a user</DialogTitle>
-            <DialogDescription>
-              The username must already exist in Active Directory — this only whitelists it for
-              portal access, it does not create AD credentials.
-            </DialogDescription>
+            <DialogTitle>{t("users.dialogTitle")}</DialogTitle>
+            <DialogDescription>{t("users.dialogDescription")}</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-4">
@@ -85,13 +88,13 @@ export const CreateUserDialog = () => {
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
-              <Input id="username" placeholder="j.doe" {...register("username")} />
+              <Label htmlFor="username">{t("users.username")}</Label>
+              <Input id="username" placeholder={t("users.usernamePlaceholder")} {...register("username")} />
               {errors.username && <p className="text-sm text-destructive">{errors.username.message}</p>}
             </div>
 
             <div className="space-y-2">
-              <Label>Role</Label>
+              <Label>{t("users.role")}</Label>
               <Controller
                 name="role"
                 control={control}
@@ -103,7 +106,7 @@ export const CreateUserDialog = () => {
                     <SelectContent>
                       {Object.values(UserRole).map((role) => (
                         <SelectItem key={role} value={role}>
-                          {ROLE_LABELS[role]}
+                          {t(roleKey(role))}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -115,11 +118,11 @@ export const CreateUserDialog = () => {
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={mutation.isPending}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={mutation.isPending} className="gap-2">
               {mutation.isPending && <Loader2 className="size-4 animate-spin" />}
-              Add user
+              {t("users.addUser")}
             </Button>
           </DialogFooter>
         </form>

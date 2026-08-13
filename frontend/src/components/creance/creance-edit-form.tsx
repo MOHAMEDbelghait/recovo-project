@@ -11,10 +11,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { updateCreance } from "@/lib/api/creances";
 import { PendingBackendError } from "@/lib/api/pending-endpoints";
+import { useLocale } from "@/lib/i18n/locale-context";
+import { statusKey } from "@/lib/i18n/role-label";
 import { CREANCE_STATUS, type CreanceStatus } from "@/types/creance";
 import type { ClientCreanceItem } from "@/types/client";
 
 export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceItem; clientId: string }) => {
+  const { t } = useLocale();
   const [status, setStatus] = useState<CreanceStatus>(creance.status as CreanceStatus);
   const [blacklistReason, setBlacklistReason] = useState(creance.blacklistReason ?? "");
   const queryClient = useQueryClient();
@@ -22,7 +25,7 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
   const mutation = useMutation({
     mutationFn: () => updateCreance(creance.id, { status, blacklistReason: blacklistReason || null }),
     onSuccess: () => {
-      toast.success("Créance updated.");
+      toast.success(t("creanceEdit.updatedToast"));
       queryClient.invalidateQueries({ queryKey: ["client", clientId] });
     },
   });
@@ -40,7 +43,7 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
     >
       {pendingError && (
         <Alert>
-          <AlertTitle>Not available yet</AlertTitle>
+          <AlertTitle>{t("creanceEdit.notAvailableYetTitle")}</AlertTitle>
           <AlertDescription>{pendingError.message}</AlertDescription>
         </Alert>
       )}
@@ -51,7 +54,7 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
       )}
 
       <div className="space-y-2">
-        <Label>Status</Label>
+        <Label>{t("creanceEdit.statusLabel")}</Label>
         <Select value={status} onValueChange={(v) => setStatus(v as CreanceStatus)}>
           <SelectTrigger className="w-full">
             <SelectValue />
@@ -59,7 +62,7 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
           <SelectContent>
             {CREANCE_STATUS.map((s) => (
               <SelectItem key={s} value={s}>
-                {s.replace(/_/g, " ")}
+                {t(statusKey(s))}
               </SelectItem>
             ))}
           </SelectContent>
@@ -67,19 +70,19 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="blacklistReason">Blacklist reason</Label>
+        <Label htmlFor="blacklistReason">{t("creanceEdit.blacklistReasonLabel")}</Label>
         <Textarea
           id="blacklistReason"
           value={blacklistReason}
           onChange={(e) => setBlacklistReason(e.target.value)}
-          placeholder="None"
+          placeholder={t("creanceEdit.blacklistReasonPlaceholder")}
           rows={3}
         />
       </div>
 
       <Button type="submit" disabled={mutation.isPending} className="gap-2">
         {mutation.isPending && <Loader2 className="size-4 animate-spin" />}
-        Save changes
+        {t("creanceEdit.saveChanges")}
       </Button>
     </form>
   );

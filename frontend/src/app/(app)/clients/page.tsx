@@ -13,6 +13,7 @@ import { useColumnPrefs } from "@/hooks/use-column-prefs";
 import { useClientsByIds } from "@/hooks/use-clients-by-ids";
 import { useLocalStorageBoolean } from "@/hooks/use-local-storage-boolean";
 import { useSession } from "@/lib/auth/session-context";
+import { useLocale } from "@/lib/i18n/locale-context";
 import { listCreances } from "@/lib/api/creances";
 import { applyFilters, DEFAULT_FILTERS, type ClientsFilters } from "@/lib/clients-filters";
 import { downloadCsv } from "@/lib/csv-export";
@@ -27,6 +28,7 @@ const COLORS_KEY = "portal:clientsColorsEnabled";
 
 export default function ClientsPage() {
   const { user } = useSession();
+  const { t } = useLocale();
   const [page, setPage] = useState(1);
   const [filters, setFilters] = useState<ClientsFilters>(DEFAULT_FILTERS);
   const [colorsEnabled, setColorsEnabled] = useLocalStorageBoolean(COLORS_KEY, true);
@@ -94,7 +96,7 @@ export default function ClientsPage() {
           case "totFactureIn": return formatAmount(row.creance.amount);
           case "nbreFactureImpayer": return String(row.creance.unpaidInvoiceCount);
           case "montantEng": return formatAmount(row.creance.engagedAmount);
-          case "reasonBlacklist": return row.creance.blacklistReason ?? "None";
+          case "reasonBlacklist": return row.creance.blacklistReason ?? t("creanceCard.none");
           case "status": return row.creance.status;
           default: return "—"; // backend-unavailable columns (see backend/backend-suggestions.md #7)
         }
@@ -102,7 +104,7 @@ export default function ClientsPage() {
       return visibleColumns.map((c) => valueFor(c.id));
     });
     downloadCsv(`clients-export-${new Date().toISOString().slice(0, 10)}.csv`, headers, csvRows);
-    toast.success(`Exported ${csvRows.length} row(s) from the current page.`);
+    toast.success(t("clients.exportToast", { count: csvRows.length }));
   };
 
   const pagination = isMockFallback ? undefined : creancesQuery.data?.pagination;
@@ -123,23 +125,20 @@ export default function ClientsPage() {
 
       {creancesQuery.isError && !isMockFallback && (
         <Alert variant="destructive">
-          <AlertTitle>Couldn&apos;t load accounts</AlertTitle>
+          <AlertTitle>{t("clients.loadErrorTitle")}</AlertTitle>
           <AlertDescription>
-            {creancesQuery.error instanceof ApiError
-              ? creancesQuery.error.message
-              : "Something went wrong. Please try again."}
+            {creancesQuery.error instanceof ApiError ? creancesQuery.error.message : t("auth.genericError")}
           </AlertDescription>
         </Alert>
       )}
 
       {isMockFallback && (
         <Alert>
-          <AlertTitle>Showing demo data</AlertTitle>
+          <AlertTitle>{t("clients.demoDataTitle")}</AlertTitle>
           <AlertDescription>
-            The backend isn&apos;t reachable ({creancesQuery.error instanceof ApiError ? creancesQuery.error.message : "network error"}) —
-            these 5 rows are hardcoded sample data so the table is visible in a frontend-only dev
-            run. The first 3 accounts share one Num_Registre and open the same organization. This
-            never happens in a production build.
+            {t("clients.demoDataBody", {
+              error: creancesQuery.error instanceof ApiError ? creancesQuery.error.message : "network error",
+            })}
           </AlertDescription>
         </Alert>
       )}
@@ -164,19 +163,17 @@ export default function ClientsPage() {
 
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>
-              Showing {filteredRows.length} of {totalRecords} record(s)
-              {filteredRows.length !== rows.length && ` (filtered from ${rows.length} on this page)`}
+              {t("clients.showingRecords", { filtered: filteredRows.length, total: totalRecords })}
+              {filteredRows.length !== rows.length && t("clients.filteredFromSuffix", { total: rows.length })}
             </span>
             {pagination && pagination.totalPages > 1 && (
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" disabled={!pagination.hasPrevious} onClick={() => setPage((p) => p - 1)}>
-                  Previous
+                  {t("clients.previous")}
                 </Button>
-                <span>
-                  Page {pagination.page} of {pagination.totalPages}
-                </span>
+                <span>{t("clients.page", { page: pagination.page, totalPages: pagination.totalPages })}</span>
                 <Button variant="outline" size="sm" disabled={!pagination.hasNext} onClick={() => setPage((p) => p + 1)}>
-                  Next
+                  {t("clients.next")}
                 </Button>
               </div>
             )}

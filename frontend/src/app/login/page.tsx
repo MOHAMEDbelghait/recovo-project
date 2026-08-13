@@ -6,9 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { LoginForm } from "@/components/auth/login-form";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { useSession } from "@/lib/auth/session-context";
+import { useLocale } from "@/lib/i18n/locale-context";
 
 export default function LoginPage() {
   const { user, isInitializing } = useSession();
+  const { t } = useLocale();
   const router = useRouter();
 
   useEffect(() => {
@@ -23,8 +25,8 @@ export default function LoginPage() {
         </div>
         <Card>
           <CardHeader>
-            <CardTitle>Sign in</CardTitle>
-            <CardDescription>Bad-debt collection portal — use your Windows/AD credentials.</CardDescription>
+            <CardTitle>{t("auth.signIn")}</CardTitle>
+            <CardDescription>{t("auth.signInSubtitle")}</CardDescription>
           </CardHeader>
           <CardContent>
             <LoginForm />

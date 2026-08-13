@@ -9,13 +9,15 @@ import { RoleGate } from "@/components/auth/role-gate";
 import { CreateUserDialog } from "@/components/users/create-user-dialog";
 import { UserRowActions } from "@/components/users/user-row-actions";
 import { useSession } from "@/lib/auth/session-context";
+import { useLocale } from "@/lib/i18n/locale-context";
+import { roleKey } from "@/lib/i18n/role-label";
 import { listUsers } from "@/lib/api/users";
-import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { formatDate } from "@/lib/format";
 import { ApiError } from "@/types/api";
 
 function UsersPageContent() {
   const { user: currentUser } = useSession();
+  const { t } = useLocale();
   const usersQuery = useQuery({
     queryKey: ["users", { page: 1, limit: 100 }],
     queryFn: () => listUsers({ page: 1, limit: 100, sortBy: "username", order: "asc" }),
@@ -25,17 +27,17 @@ function UsersPageContent() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Users</h1>
-          <p className="text-sm text-muted-foreground">Manage who can access the portal and their role.</p>
+          <h1 className="text-2xl font-semibold">{t("users.title")}</h1>
+          <p className="text-sm text-muted-foreground">{t("users.subtitle")}</p>
         </div>
         <CreateUserDialog />
       </div>
 
       {usersQuery.isError && (
         <Alert variant="destructive">
-          <AlertTitle>Couldn&apos;t load users</AlertTitle>
+          <AlertTitle>{t("users.loadErrorTitle")}</AlertTitle>
           <AlertDescription>
-            {usersQuery.error instanceof ApiError ? usersQuery.error.message : "Something went wrong."}
+            {usersQuery.error instanceof ApiError ? usersQuery.error.message : t("users.genericError")}
           </AlertDescription>
         </Alert>
       )}
@@ -51,10 +53,10 @@ function UsersPageContent() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Username</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Added</TableHead>
+                <TableHead>{t("users.username")}</TableHead>
+                <TableHead>{t("users.role")}</TableHead>
+                <TableHead>{t("users.status")}</TableHead>
+                <TableHead>{t("users.added")}</TableHead>
                 <TableHead className="w-10" />
               </TableRow>
             </TableHeader>
@@ -62,7 +64,7 @@ function UsersPageContent() {
               {usersQuery.data?.items.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
-                    No users yet.
+                    {t("users.noUsersYet")}
                   </TableCell>
                 </TableRow>
               )}
@@ -70,11 +72,11 @@ function UsersPageContent() {
                 <TableRow key={user.id}>
                   <TableCell className="font-medium">{user.username}</TableCell>
                   <TableCell>
-                    <Badge variant="secondary">{ROLE_LABELS[user.role]}</Badge>
+                    <Badge variant="secondary">{t(roleKey(user.role))}</Badge>
                   </TableCell>
                   <TableCell>
                     <Badge variant={user.isActive ? "outline" : "destructive"}>
-                      {user.isActive ? "Active" : "Inactive"}
+                      {user.isActive ? t("users.active") : t("users.inactive")}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-muted-foreground">{formatDate(user.createdAt)}</TableCell>

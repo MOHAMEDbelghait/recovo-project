@@ -2,13 +2,10 @@ import { UserRole } from "@/types/user";
 
 /**
  * The backend's UserRole enum values don't match the product's role names — this mapping is
- * load-bearing (see PORTAL_CONTEXT.md). Never hardcode a role label anywhere else.
+ * load-bearing (see PORTAL_CONTEXT.md). It now lives in the `roles` key of each locale's message
+ * dictionary (lib/i18n/messages/*.ts), read via `t(roleKey(role))` (lib/i18n/role-label.ts).
+ * Never hardcode a role label anywhere else.
  */
-export const ROLE_LABELS: Record<UserRole, string> = {
-  [UserRole.ADMIN]: "Super Admin",
-  [UserRole.SUPER_USER]: "Admin",
-  [UserRole.USER]: "User",
-};
 
 /**
  * Actions gated in this app. Kept in sync with the permission matrix in PORTAL_CONTEXT.md — any

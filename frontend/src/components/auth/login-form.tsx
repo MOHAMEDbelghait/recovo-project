@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,19 +11,26 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useSession } from "@/lib/auth/session-context";
+import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
-
-const LoginSchema = z.object({
-  username: z.string().min(1, "Username is required"),
-  password: z.string().min(1, "Password is required"),
-});
-
-type LoginValues = z.infer<typeof LoginSchema>;
 
 export const LoginForm = () => {
   const { login } = useSession();
+  const { t } = useLocale();
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
+
+  // Built per-render off `t` (not a module-level constant) so validation messages follow the
+  // active locale — zodResolver just needs a fresh schema instance when the language changes.
+  const LoginSchema = useMemo(
+    () =>
+      z.object({
+        username: z.string().min(1, t("auth.usernameRequired")),
+        password: z.string().min(1, t("auth.passwordRequired")),
+      }),
+    [t],
+  );
+  type LoginValues = z.infer<typeof LoginSchema>;
 
   const {
     register,
@@ -37,7 +44,7 @@ export const LoginForm = () => {
       await login(values.username, values.password);
       router.replace("/clients");
     } catch (err) {
-      setServerError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+      setServerError(err instanceof ApiError ? err.message : t("auth.genericError"));
     }
   };
 
@@ -50,20 +57,20 @@ export const LoginForm = () => {
       )}
 
       <div className="space-y-2">
-        <Label htmlFor="username">Username</Label>
+        <Label htmlFor="username">{t("auth.usernameLabel")}</Label>
         <Input id="username" autoComplete="username" autoFocus {...register("username")} />
         {errors.username && <p className="text-sm text-destructive">{errors.username.message}</p>}
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="password">Password</Label>
+        <Label htmlFor="password">{t("auth.passwordLabel")}</Label>
         <Input id="password" type="password" autoComplete="current-password" {...register("password")} />
         {errors.password && <p className="text-sm text-destructive">{errors.password.message}</p>}
       </div>
 
       <Button type="submit" className="w-full" disabled={isSubmitting}>
         {isSubmitting && <Loader2 className="size-4 animate-spin" />}
-        Sign in
+        {t("auth.signIn")}
       </Button>
     </form>
   );

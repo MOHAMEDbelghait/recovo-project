@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { useLocale } from "@/lib/i18n/locale-context";
 import {
   MOCK_CLASS_DISTRIBUTION,
   MOCK_CLASS_TOTAL,
@@ -16,30 +17,39 @@ import {
   MOCK_DEBT_TREND_PCT,
 } from "@/lib/mock-dashboard-data";
 
-const RANGE_OPTIONS = ["0-90 Days", "0-180 Days", "0-365 Days"];
-const PERIODS = ["MONTHLY", "TRIMESTRE", "SEMESTRE"] as const;
+// Stable ids as the Select's value (not the translated display text — that shouldn't double as
+// an identifier), mapped to message keys for display.
+const RANGE_OPTIONS = [
+  { value: "R90", labelKey: "dashboard.range90" },
+  { value: "R180", labelKey: "dashboard.range180" },
+  { value: "R365", labelKey: "dashboard.range365" },
+] as const;
+const PERIODS = [
+  { value: "MONTHLY", labelKey: "dashboard.monthly" },
+  { value: "TRIMESTRE", labelKey: "dashboard.trimestre" },
+  { value: "SEMESTRE", labelKey: "dashboard.semestre" },
+] as const;
 
 export default function DashboardPage() {
-  const [range, setRange] = useState(RANGE_OPTIONS[0]);
-  const [period, setPeriod] = useState<(typeof PERIODS)[number]>("MONTHLY");
+  const { t } = useLocale();
+  const [range, setRange] = useState<(typeof RANGE_OPTIONS)[number]["value"]>("R90");
+  const [period, setPeriod] = useState<(typeof PERIODS)[number]["value"]>("MONTHLY");
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Dashboard</h1>
-          <p className="text-sm text-muted-foreground">
-            Demo data — no dashboard backend exists yet (see backend/backend-suggestions.md #5).
-          </p>
+          <h1 className="text-2xl font-semibold">{t("dashboard.title")}</h1>
+          <p className="text-sm text-muted-foreground">{t("dashboard.subtitle")}</p>
         </div>
-        <Select value={range} onValueChange={setRange}>
+        <Select value={range} onValueChange={(v) => setRange(v as typeof range)}>
           <SelectTrigger className="w-40">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {RANGE_OPTIONS.map((r) => (
-              <SelectItem key={r} value={r}>
-                {r}
+              <SelectItem key={r.value} value={r.value}>
+                {t(r.labelKey)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -51,7 +61,7 @@ export default function DashboardPage() {
           <CardHeader>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Debt Over Time
+                {t("dashboard.debtOverTime")}
               </span>
               <Badge variant="destructive" className="gap-1">
                 <TrendingUp className="size-3" />
@@ -88,13 +98,13 @@ export default function DashboardPage() {
             <div className="mt-4 flex gap-2">
               {PERIODS.map((p) => (
                 <Button
-                  key={p}
+                  key={p.value}
                   size="sm"
-                  variant={period === p ? "default" : "outline"}
-                  className={cn(period === p && "bg-red-600 hover:bg-red-700")}
-                  onClick={() => setPeriod(p)}
+                  variant={period === p.value ? "default" : "outline"}
+                  className={cn(period === p.value && "bg-red-600 hover:bg-red-700")}
+                  onClick={() => setPeriod(p.value)}
                 >
-                  {p.charAt(0) + p.slice(1).toLowerCase()}
+                  {t(p.labelKey)}
                 </Button>
               ))}
             </div>
@@ -104,7 +114,7 @@ export default function DashboardPage() {
         <Card>
           <CardHeader>
             <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Total Debts of this Class
+              {t("dashboard.totalDebtsOfClass")}
             </span>
             <div className="text-3xl font-bold">{MOCK_CLASS_TOTAL}</div>
           </CardHeader>
@@ -134,7 +144,7 @@ export default function DashboardPage() {
                   <li key={c.key} className="flex items-center gap-2">
                     <span className="size-2.5 rounded-full" style={{ backgroundColor: c.color }} />
                     <span className="text-muted-foreground">{c.label}</span>
-                    <span className="ml-auto font-semibold">{c.count}</span>
+                    <span className="ms-auto font-semibold">{c.count}</span>
                   </li>
                 ))}
               </ul>

@@ -16,9 +16,11 @@ import {
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { importBillingFile } from "@/lib/api/billing-import";
+import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
 
 export const ImportExcelDialog = () => {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +31,11 @@ export const ImportExcelDialog = () => {
     mutationFn: importBillingFile,
     onSuccess: (summary) => {
       toast.success(
-        `Import finished — ${summary.creancesCreated} created, ${summary.creancesUpdated} updated, ${summary.recordsSkipped} skipped.`,
+        t("importExcel.successToast", {
+          created: summary.creancesCreated,
+          updated: summary.creancesUpdated,
+          skipped: summary.recordsSkipped,
+        }),
       );
       queryClient.invalidateQueries({ queryKey: ["creances"] });
       queryClient.invalidateQueries({ queryKey: ["client"] });
@@ -37,7 +43,7 @@ export const ImportExcelDialog = () => {
       setFile(null);
     },
     onError: (err) => {
-      setError(err instanceof ApiError ? err.message : "Import failed. Please try again.");
+      setError(err instanceof ApiError ? err.message : t("importExcel.failToast"));
     },
   });
 
@@ -52,16 +58,13 @@ export const ImportExcelDialog = () => {
       <DialogTrigger asChild>
         <Button className="h-9 gap-2 rounded-full bg-red-600 hover:bg-red-700">
           <Upload className="size-4" />
-          Import Excel
+          {t("importExcel.trigger")}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Import billing export</DialogTitle>
-          <DialogDescription>
-            Upload the periodic .xlsx billing export. Existing accounts (matched by custcode) are
-            updated in place — their status and assignment are never overwritten.
-          </DialogDescription>
+          <DialogTitle>{t("importExcel.dialogTitle")}</DialogTitle>
+          <DialogDescription>{t("importExcel.dialogDescription")}</DialogDescription>
         </DialogHeader>
 
         {error && (
@@ -75,16 +78,16 @@ export const ImportExcelDialog = () => {
           type="file"
           accept=".xlsx"
           onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className="block w-full text-sm file:mr-4 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
+          className="block w-full text-sm file:me-4 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
         />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={mutation.isPending}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={!file || mutation.isPending} className="gap-2">
             {mutation.isPending && <Loader2 className="size-4 animate-spin" />}
-            Upload
+            {t("importExcel.upload")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -13,14 +13,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSession } from "@/lib/auth/session-context";
-import { ROLE_LABELS } from "@/lib/auth/permissions";
+import { useLocale } from "@/lib/i18n/locale-context";
+import { roleKey } from "@/lib/i18n/role-label";
 
 export const UserMenu = () => {
   const { user, logout } = useSession();
+  const { t } = useLocale();
   if (!user) return null;
 
   const initial = user.username.charAt(0).toUpperCase();
-  const roleLabel = ROLE_LABELS[user.role];
+  const roleLabel = t(roleKey(user.role));
 
   return (
     <DropdownMenu>
@@ -29,7 +31,7 @@ export const UserMenu = () => {
           <Avatar className="size-8 bg-red-600">
             <AvatarFallback className="bg-red-600 text-white">{initial}</AvatarFallback>
           </Avatar>
-          <span className="hidden text-left sm:block">
+          <span className="hidden text-start sm:block">
             <span className="block text-sm font-medium leading-none">{user.username}</span>
           </span>
           <Badge variant="destructive" className="uppercase">
@@ -46,7 +48,7 @@ export const UserMenu = () => {
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={() => logout()}>
           <LogOut className="size-4" />
-          Log out
+          {t("topbar.logOut")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -9,6 +9,8 @@ import { formatAmount, formatDate } from "@/lib/format";
 import { can } from "@/lib/auth/permissions";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
 import { CreanceEditForm } from "@/components/creance/creance-edit-form";
+import { useLocale } from "@/lib/i18n/locale-context";
+import { statusKey } from "@/lib/i18n/role-label";
 import type { ClientCreanceItem } from "@/types/client";
 import type { UserRole } from "@/types/user";
 
@@ -21,6 +23,7 @@ interface CreanceCardProps {
 }
 
 export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: CreanceCardProps) => {
+  const { t } = useLocale();
   const canEdit = can(role, "EDIT_CREANCE");
 
   return (
@@ -31,7 +34,7 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
       >
         <div className="flex items-center gap-3">
           <span className="font-semibold text-red-600">{creance.custcode}</span>
-          <Badge variant="secondary">{creance.status.replace(/_/g, " ")}</Badge>
+          <Badge variant="secondary">{t(statusKey(creance.status))}</Badge>
           {creance.blacklistReason && <Badge variant="destructive">{creance.blacklistReason}</Badge>}
         </div>
         <div className="flex items-center gap-4">
@@ -44,17 +47,17 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
         <CardContent>
           <Tabs defaultValue="overview">
             <TabsList>
-              <TabsTrigger value="overview">Overview</TabsTrigger>
-              <TabsTrigger value="documents">Documents</TabsTrigger>
-              {canEdit && <TabsTrigger value="edit">Edit</TabsTrigger>}
+              <TabsTrigger value="overview">{t("creanceCard.overview")}</TabsTrigger>
+              <TabsTrigger value="documents">{t("creanceCard.documents")}</TabsTrigger>
+              {canEdit && <TabsTrigger value="edit">{t("creanceCard.edit")}</TabsTrigger>}
             </TabsList>
 
             <TabsContent value="overview" className="grid grid-cols-2 gap-4 pt-2 text-sm sm:grid-cols-3">
-              <Field label="Unpaid invoices" value={String(creance.unpaidInvoiceCount)} />
-              <Field label="Engaged amount" value={formatAmount(creance.engagedAmount)} />
-              <Field label="Card number" value={creance.cardNum ?? "—"} />
-              <Field label="Last synced" value={formatDate(creance.lastSyncedAt)} />
-              <Field label="Blacklist reason" value={creance.blacklistReason ?? "None"} />
+              <Field label={t("creanceCard.unpaidInvoices")} value={String(creance.unpaidInvoiceCount)} />
+              <Field label={t("creanceCard.engagedAmount")} value={formatAmount(creance.engagedAmount)} />
+              <Field label={t("creanceCard.cardNumber")} value={creance.cardNum ?? "—"} />
+              <Field label={t("creanceCard.lastSynced")} value={formatDate(creance.lastSyncedAt)} />
+              <Field label={t("creanceCard.blacklistReason")} value={creance.blacklistReason ?? t("creanceCard.none")} />
             </TabsContent>
 
             <TabsContent value="documents" className="pt-2">

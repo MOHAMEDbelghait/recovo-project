@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -14,6 +14,7 @@ import { MOCK_CLIENTS_BY_ID } from "@/lib/mock-clients-data";
 import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount } from "@/lib/format";
 import { useSession } from "@/lib/auth/session-context";
+import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
 import type { ClientDetail } from "@/types/client";
 
@@ -22,6 +23,8 @@ export default function ClientDetailPage() {
   const searchParams = useSearchParams();
   const focusedCreanceId = searchParams.get("creance");
   const { user } = useSession();
+  const { t, isRtl } = useLocale();
+  const BackIcon = isRtl ? ArrowRight : ArrowLeft;
 
   const clientQuery = useQuery({
     queryKey: ["client", id],
@@ -44,8 +47,8 @@ export default function ClientDetailPage() {
   return (
     <div className="space-y-4">
       <Link href="/clients" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" />
-        Back to Client Details
+        <BackIcon className="size-4" />
+        {t("clientDetail.backToClientDetails")}
       </Link>
 
       {clientQuery.isLoading && (
@@ -57,9 +60,9 @@ export default function ClientDetailPage() {
 
       {clientQuery.isError && (
         <Alert variant="destructive">
-          <AlertTitle>Couldn&apos;t load this client</AlertTitle>
+          <AlertTitle>{t("clientDetail.loadErrorTitle")}</AlertTitle>
           <AlertDescription>
-            {clientQuery.error instanceof ApiError ? clientQuery.error.message : "Something went wrong."}
+            {clientQuery.error instanceof ApiError ? clientQuery.error.message : t("clientDetail.genericError")}
           </AlertDescription>
         </Alert>
       )}
@@ -69,9 +72,11 @@ export default function ClientDetailPage() {
           <ClientHeader client={clientQuery.data} />
 
           <div className="space-y-3">
-            <h2 className="text-lg font-semibold">Accounts ({clientQuery.data.creances.length})</h2>
+            <h2 className="text-lg font-semibold">
+              {t("clientDetail.accountsCount", { count: clientQuery.data.creances.length })}
+            </h2>
             {clientQuery.data.creances.length === 0 && (
-              <p className="text-sm text-muted-foreground">This client has no créances.</p>
+              <p className="text-sm text-muted-foreground">{t("clientDetail.noCreances")}</p>
             )}
             {clientQuery.data.creances.map((creance) => (
               <CreanceCard
@@ -91,6 +96,7 @@ export default function ClientDetailPage() {
 }
 
 const ClientHeader = ({ client }: { client: ClientDetail }) => {
+  const { t } = useLocale();
   const [nom, prenom] = resolveNamePair(client);
   return (
     <div className="rounded-lg border bg-card p-4">
@@ -100,14 +106,14 @@ const ClientHeader = ({ client }: { client: ClientDetail }) => {
             {nom} {prenom !== "—" && prenom}
           </h1>
           <div className="mt-1 flex flex-wrap gap-2">
-            <Badge variant="outline">{client.type === "INDIVIDUAL" ? "Individual" : "Organization"}</Badge>
+            <Badge variant="outline">{client.type === "INDIVIDUAL" ? t("clients.individual") : t("clients.organization")}</Badge>
             {client.wilaya && <Badge variant="outline">{client.wilaya}</Badge>}
             {client.registryNumber && <Badge variant="outline">{client.registryNumber}</Badge>}
           </div>
           {client.address && <p className="mt-2 text-sm text-muted-foreground">{client.address}</p>}
         </div>
-        <div className="text-right">
-          <div className="text-xs text-muted-foreground">Total owed</div>
+        <div className="text-end">
+          <div className="text-xs text-muted-foreground">{t("clientDetail.totalOwed")}</div>
           <div className="text-2xl font-bold text-red-600">{formatAmount(client.computedTotal)}</div>
         </div>
       </div>
