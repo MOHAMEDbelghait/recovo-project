@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { CreanceCard } from "@/components/creance/creance-card";
 import { getClient } from "@/lib/api/clients";
+import { MOCK_CLIENTS_BY_ID } from "@/lib/mock-clients-data";
 import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount } from "@/lib/format";
 import { useSession } from "@/lib/auth/session-context";
@@ -24,7 +25,10 @@ export default function ClientDetailPage() {
 
   const clientQuery = useQuery({
     queryKey: ["client", id],
-    queryFn: () => getClient(id),
+    queryFn: () => {
+      const mockClient = process.env.NODE_ENV !== "production" ? MOCK_CLIENTS_BY_ID[id] : undefined;
+      return mockClient ? Promise.resolve(mockClient) : getClient(id);
+    },
   });
 
   // No manual click yet -> default to the ?creance= id from the URL, but only once it's confirmed
@@ -110,4 +114,3 @@ const ClientHeader = ({ client }: { client: ClientDetail }) => {
     </div>
   );
 };
-

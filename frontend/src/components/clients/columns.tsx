@@ -97,7 +97,19 @@ export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<Clie
     id: "numRegistre",
     header: "Num_Registre",
     size: 150,
-    cell: ({ row }) => row.original.client?.registryNumber ?? (row.original.client === undefined ? <Skeleton className="h-4 w-16" /> : "—"),
+    cell: ({ row }) => {
+      const client = row.original.client;
+      if (client === undefined) return <Skeleton className="h-4 w-16" />;
+      if (!client?.registryNumber) return "—";
+      return (
+        <Link
+          href={`/clients/${row.original.creance.clientId}?creance=${row.original.creance.id}`}
+          className="font-semibold text-red-600 hover:underline"
+        >
+          {client.registryNumber}
+        </Link>
+      );
+    },
   },
   { id: "csGroup", header: "Cs_Group", size: 110, cell: Placeholder },
   { id: "birthdate", header: "Birthdate", size: 120, cell: Placeholder },

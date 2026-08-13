@@ -137,8 +137,9 @@ export default function ClientsPage() {
           <AlertTitle>Showing demo data</AlertTitle>
           <AlertDescription>
             The backend isn&apos;t reachable ({creancesQuery.error instanceof ApiError ? creancesQuery.error.message : "network error"}) —
-            these 3 rows are hardcoded sample data so the table is visible in a frontend-only dev
-            run. This never happens in a production build.
+            these 5 rows are hardcoded sample data so the table is visible in a frontend-only dev
+            run. The first 3 accounts share one Num_Registre and open the same organization. This
+            never happens in a production build.
           </AlertDescription>
         </Alert>
       )}
