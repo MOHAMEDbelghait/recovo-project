@@ -25,7 +25,7 @@ export const ColumnVisibilityMenu = ({ visibility, onChange }: ColumnVisibilityM
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className="gap-2">
+        <Button variant="outline" className="h-9 gap-2 rounded-full">
           <SlidersHorizontal className="size-4" />
           More Titles
         </Button>

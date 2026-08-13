@@ -14,7 +14,7 @@ const Placeholder = () => <span className="text-muted-foreground">—</span>;
 
 const NameCell = ({ row, index }: { row: ClientTableRow; index: 0 | 1 }) => {
   if (!row.client) return <Skeleton className="h-4 w-24" />;
-  return <span>{resolveNamePair(row.client)[index]}</span>;
+  return <span className={index === 0 ? "font-semibold" : undefined}>{resolveNamePair(row.client)[index]}</span>;
 };
 
 /**
@@ -36,6 +36,7 @@ export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<Clie
     id: "custcode",
     accessorFn: (row) => row.creance.custcode,
     header: "custcode",
+    size: 130,
     cell: ({ row }) => (
       // Routes by clientId, not créance id — there is no GET /creances/:id on the backend
       // (see backend/backend-suggestions.md), only GET /clients/:id, which does return every
@@ -52,62 +53,71 @@ export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<Clie
   {
     id: "nomCompte",
     header: "Nom_Compte",
+    size: 140,
     cell: ({ row }) => <NameCell row={row.original} index={0} />,
   },
   {
     id: "prenomCompte",
     header: "Prenom_Compte",
+    size: 140,
     cell: ({ row }) => <NameCell row={row.original} index={1} />,
   },
   {
     id: "wilaya",
     header: "wilaya",
+    size: 140,
     cell: ({ row }) => row.original.client?.wilaya ?? (row.original.client === undefined ? <Skeleton className="h-4 w-16" /> : "—"),
   },
   {
     id: "adress",
     header: "Adress",
+    size: 220,
     cell: ({ row }) => row.original.client?.address ?? (row.original.client === undefined ? <Skeleton className="h-4 w-32" /> : "—"),
   },
   {
     id: "csType",
     header: "cs_type",
+    size: 130,
     cell: ({ row }) => {
       const client = row.original.client;
       if (client === undefined) return <Skeleton className="h-4 w-16" />;
       if (!client) return <Placeholder />;
-      return <Badge variant="outline">{client.type === "INDIVIDUAL" ? "Individual" : "Organization"}</Badge>;
+      return <span className="font-semibold">{client.type === "INDIVIDUAL" ? "Individual" : "Organization"}</span>;
     },
   },
-  { id: "custActiveDate", header: "Cust_Active_Date", cell: Placeholder },
-  { id: "custDeactDate", header: "Cust_Deact_Date", cell: Placeholder },
+  { id: "custActiveDate", header: "Cust_Active_Date", size: 140, cell: Placeholder },
+  { id: "custDeactDate", header: "Cust_Deact_Date", size: 140, cell: Placeholder },
   {
     id: "cardNum",
     header: "Card_Num",
+    size: 130,
     cell: ({ row }) => row.original.creance.cardNum ?? "—",
   },
   {
     id: "numRegistre",
     header: "Num_Registre",
+    size: 150,
     cell: ({ row }) => row.original.client?.registryNumber ?? (row.original.client === undefined ? <Skeleton className="h-4 w-16" /> : "—"),
   },
-  { id: "csGroup", header: "Cs_Group", cell: Placeholder },
-  { id: "birthdate", header: "Birthdate", cell: Placeholder },
-  { id: "commercial", header: "Commercial", cell: Placeholder },
-  { id: "totFacture", header: "Tot_Facture", cell: Placeholder },
+  { id: "csGroup", header: "Cs_Group", size: 110, cell: Placeholder },
+  { id: "birthdate", header: "Birthdate", size: 120, cell: Placeholder },
+  { id: "commercial", header: "Commercial", size: 120, cell: Placeholder },
+  { id: "totFacture", header: "Tot_Facture", size: 130, cell: Placeholder },
   {
     id: "totFactureIn",
     accessorFn: (row) => Number(row.creance.amount),
     header: "Tot_Facture_In",
+    size: 140,
     cell: ({ row }) => <span className="font-medium">{formatAmount(row.original.creance.amount)}</span>,
   },
-  { id: "totFactureDp", header: "Tot_Facture_Dp", cell: Placeholder },
-  { id: "totFactureCo", header: "Tot_Facture_Co", cell: Placeholder },
-  { id: "nbreFacturePayer", header: "Nbre_Facture_Payer", cell: Placeholder },
+  { id: "totFactureDp", header: "Tot_Facture_Dp", size: 130, cell: Placeholder },
+  { id: "totFactureCo", header: "Tot_Facture_Co", size: 130, cell: Placeholder },
+  { id: "nbreFacturePayer", header: "Nbre_Facture_Payer", size: 150, cell: Placeholder },
   {
     id: "nbreFactureImpayer",
     accessorFn: (row) => row.creance.unpaidInvoiceCount,
     header: "Nbre_Facture_Impayer",
+    size: 160,
     cell: ({ row }) => {
       const count = row.original.creance.unpaidInvoiceCount;
       const variant = count >= UNPAID_WARNING_THRESHOLD ? "bad" : "good";
@@ -120,13 +130,15 @@ export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<Clie
     id: "montantEng",
     accessorFn: (row) => Number(row.creance.engagedAmount),
     header: "montant_eng",
+    size: 130,
     cell: ({ row }) => formatAmount(row.original.creance.engagedAmount),
   },
-  { id: "totalGc", header: "total_gc", cell: Placeholder },
+  { id: "totalGc", header: "total_gc", size: 110, cell: Placeholder },
   {
     id: "reasonBlacklist",
     accessorFn: (row) => row.creance.blacklistReason ?? "",
     header: "REASON_BLACKLIST",
+    size: 180,
     cell: ({ row }) => {
       const reason = row.original.creance.blacklistReason;
       const variant = reason ? "bad" : "good";
@@ -137,11 +149,12 @@ export const buildClientColumns = (colorsEnabled: boolean): LegacyColumnDef<Clie
       );
     },
   },
-  { id: "referencesBl", header: "references BL", cell: Placeholder },
+  { id: "referencesBl", header: "references BL", size: 140, cell: Placeholder },
   {
     id: "status",
     accessorFn: (row) => row.creance.status,
     header: "Status",
+    size: 140,
     cell: ({ row }) => <Badge variant="secondary">{row.original.creance.status.replace(/_/g, " ")}</Badge>,
   },
 ];
@@ -156,10 +169,22 @@ export const DEFAULT_HIDDEN_COLUMNS = [
   "nbreFacturePayer",
 ];
 
-export const FROZEN_COLUMN_IDS = ["custcode", "nomCompte"];
+export const FROZEN_COLUMN_IDS = ["custcode", "nomCompte", "prenomCompte"];
 
 /** id + label only, for the "More Titles" visibility menu — cheap to build, no need for full column defs. */
 export const CLIENT_COLUMN_META: { id: string; label: string }[] = buildClientColumns(false).map((c) => ({
   id: c.id!,
   label: typeof c.header === "string" ? c.header : c.id!,
 }));
+
+/**
+ * Default pixel width per column, read off each column def's `size`. This is also what makes
+ * column pinning render correctly: the sticky offset for a pinned column is computed from
+ * TanStack's internal size model, so if the actual rendered `<th>`/`<td>` width doesn't match that
+ * model (e.g. left to auto-size from content instead), the sticky offset drifts and pinned columns
+ * visually misbehave. clients-table.tsx applies these as explicit inline widths for exactly this
+ * reason, and lets the user drag to resize from there (persisted per-user, see use-column-prefs.ts).
+ */
+export const DEFAULT_COLUMN_SIZES: Record<string, number> = Object.fromEntries(
+  buildClientColumns(false).map((c) => [c.id!, c.size ?? 150]),
+);

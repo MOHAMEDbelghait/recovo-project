@@ -8,8 +8,6 @@ import type { SessionUser } from "@/types/user";
  * handler) and the app redirects to /login.
  */
 const SESSION_KEY = "portal:session";
-let cachedSessionRaw: string | null | undefined;
-let cachedSession: SessionUser | null = null;
 
 // Tiny pub-sub so session-context.tsx can read this via useSyncExternalStore instead of an
 // effect + setState (see hooks/use-has-mounted.ts for the same rationale) — save/clear notify
@@ -23,39 +21,40 @@ const notify = () => listeners.forEach((listener) => listener());
 
 export const saveSession = (user: SessionUser): void => {
   if (typeof window === "undefined") return;
-  const raw = JSON.stringify(user);
-  window.localStorage.setItem(SESSION_KEY, raw);
-  cachedSessionRaw = raw;
-  cachedSession = user;
+  window.localStorage.setItem(SESSION_KEY, JSON.stringify(user));
   notify();
 };
+
+// Caches the last parsed result keyed by the raw string it came from, so repeated calls return
+// the exact same object reference when localStorage hasn't actually changed. This is required by
+// useSyncExternalStore's contract (session-context.tsx reads this as its getSnapshot): a
+// getSnapshot that returns a new object every call — as a naive `JSON.parse` here would — makes
+// React treat the value as "changed" on every single render, which cascades into an infinite
+// render loop (any effect with `user` in its dependency array, e.g. the post-login redirect,
+// re-fires forever instead of running once).
+let cachedRaw: string | null = null;
+let cachedUser: SessionUser | null = null;
 
 export const getSession = (): SessionUser | null => {
   if (typeof window === "undefined") return null;
   const raw = window.localStorage.getItem(SESSION_KEY);
-  // useSyncExternalStore requires Object.is(getSnapshot(), getSnapshot()) to
-  // remain true until the store changes. Re-parsing JSON here created a new
-  // object on every read, which React interprets as an endless store update.
-  if (raw === cachedSessionRaw) return cachedSession;
+  if (raw === cachedRaw) return cachedUser;
 
-  cachedSessionRaw = raw;
+  cachedRaw = raw;
   if (!raw) {
-    cachedSession = null;
+    cachedUser = null;
     return null;
   }
   try {
-    cachedSession = JSON.parse(raw) as SessionUser;
-    return cachedSession;
+    cachedUser = JSON.parse(raw) as SessionUser;
   } catch {
-    cachedSession = null;
-    return null;
+    cachedUser = null;
   }
+  return cachedUser;
 };
 
 export const clearSession = (): void => {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(SESSION_KEY);
-  cachedSessionRaw = null;
-  cachedSession = null;
   notify();
 };

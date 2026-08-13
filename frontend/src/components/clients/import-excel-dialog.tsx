@@ -50,7 +50,7 @@ export const ImportExcelDialog = () => {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button className="gap-2 bg-red-600 hover:bg-red-700">
+        <Button className="h-9 gap-2 rounded-full bg-red-600 hover:bg-red-700">
           <Upload className="size-4" />
           Import Excel
         </Button>

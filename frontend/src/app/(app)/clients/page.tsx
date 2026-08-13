@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ClientsToolbar } from "@/components/clients/clients-toolbar";
 import { ClientsTable } from "@/components/clients/clients-table";
-import { CLIENT_COLUMN_META, DEFAULT_HIDDEN_COLUMNS } from "@/components/clients/columns";
+import { CLIENT_COLUMN_META, DEFAULT_COLUMN_SIZES, DEFAULT_HIDDEN_COLUMNS } from "@/components/clients/columns";
 import { useColumnPrefs } from "@/hooks/use-column-prefs";
 import { useClientsByIds } from "@/hooks/use-clients-by-ids";
 import { useLocalStorageBoolean } from "@/hooks/use-local-storage-boolean";
@@ -18,6 +18,7 @@ import { applyFilters, DEFAULT_FILTERS, type ClientsFilters } from "@/lib/client
 import { downloadCsv } from "@/lib/csv-export";
 import { formatAmount } from "@/lib/format";
 import { resolveNamePair } from "@/lib/client-name";
+import { MOCK_CLIENTS_BY_ID, MOCK_CREANCES } from "@/lib/mock-clients-data";
 import { ApiError } from "@/types/api";
 import type { ClientTableRow } from "@/types/clients-table";
 
@@ -36,9 +37,10 @@ export default function ClientsPage() {
     () => Object.fromEntries(DEFAULT_HIDDEN_COLUMNS.map((id) => [id, false])),
     [],
   );
-  const { prefs, setColumnOrder, setColumnVisibility } = useColumnPrefs(user!.username, "clients", {
+  const { prefs, setColumnOrder, setColumnVisibility, setColumnSizing } = useColumnPrefs(user!.username, "clients", {
     columnOrder: defaultOrder,
     columnVisibility: defaultVisibility,
+    columnSizing: DEFAULT_COLUMN_SIZES,
   });
 
   const creancesQuery = useQuery({
@@ -46,9 +48,15 @@ export default function ClientsPage() {
     queryFn: () => listCreances({ page, limit: PAGE_SIZE }),
   });
 
-  const creances = creancesQuery.data?.items ?? [];
-  const clientIds = creances.map((c) => c.clientId);
-  const clientsById = useClientsByIds(clientIds);
+  // Dev-only fallback so the table is visible with no backend running at all (see
+  // lib/mock-clients-data.ts). A reachable backend always wins — this only activates when the
+  // real call has actually failed, and never in a production build.
+  const isMockFallback = creancesQuery.isError && process.env.NODE_ENV !== "production";
+
+  const creances = isMockFallback ? MOCK_CREANCES : (creancesQuery.data?.items ?? []);
+  const clientIds = isMockFallback ? [] : creances.map((c) => c.clientId);
+  const liveClientsById = useClientsByIds(clientIds);
+  const clientsById = isMockFallback ? MOCK_CLIENTS_BY_ID : liveClientsById;
 
   const rows: ClientTableRow[] = creances.map((creance) => ({
     creance,
@@ -97,15 +105,11 @@ export default function ClientsPage() {
     toast.success(`Exported ${csvRows.length} row(s) from the current page.`);
   };
 
-  const pagination = creancesQuery.data?.pagination;
+  const pagination = isMockFallback ? undefined : creancesQuery.data?.pagination;
+  const totalRecords = isMockFallback ? MOCK_CREANCES.length : (pagination?.total ?? 0);
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Client Details</h1>
-        <p className="text-sm text-muted-foreground">Bad-payer accounts and their créances.</p>
-      </div>
-
       <ClientsToolbar
         role={user?.role}
         filters={filters}
@@ -117,13 +121,24 @@ export default function ClientsPage() {
         onExport={handleExport}
       />
 
-      {creancesQuery.isError && (
+      {creancesQuery.isError && !isMockFallback && (
         <Alert variant="destructive">
           <AlertTitle>Couldn&apos;t load accounts</AlertTitle>
           <AlertDescription>
             {creancesQuery.error instanceof ApiError
               ? creancesQuery.error.message
               : "Something went wrong. Please try again."}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {isMockFallback && (
+        <Alert>
+          <AlertTitle>Showing demo data</AlertTitle>
+          <AlertDescription>
+            The backend isn&apos;t reachable ({creancesQuery.error instanceof ApiError ? creancesQuery.error.message : "network error"}) —
+            these 3 rows are hardcoded sample data so the table is visible in a frontend-only dev
+            run. This never happens in a production build.
           </AlertDescription>
         </Alert>
       )}
@@ -136,13 +151,19 @@ export default function ClientsPage() {
         </div>
       )}
 
-      {!creancesQuery.isLoading && !creancesQuery.isError && (
+      {!creancesQuery.isLoading && (!creancesQuery.isError || isMockFallback) && (
         <>
-          <ClientsTable rows={filteredRows} colorsEnabled={colorsEnabled} prefs={prefs} setColumnOrder={setColumnOrder} />
+          <ClientsTable
+            rows={filteredRows}
+            colorsEnabled={colorsEnabled}
+            prefs={prefs}
+            setColumnOrder={setColumnOrder}
+            setColumnSizing={setColumnSizing}
+          />
 
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>
-              Showing {filteredRows.length} of {pagination?.total ?? 0} record(s)
+              Showing {filteredRows.length} of {totalRecords} record(s)
               {filteredRows.length !== rows.length && ` (filtered from ${rows.length} on this page)`}
             </span>
             {pagination && pagination.totalPages > 1 && (
