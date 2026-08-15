@@ -13,6 +13,27 @@ import type { CreanceSortField, CreanceListItem, ListCreancesQuery, PaginatedCre
 const creanceRepo = () => AppDataSource.getRepository(Creance);
 const userRepo = () => AppDataSource.getRepository(User);
 
+/**
+ * Fields selected on the embedded account + its nested client for every
+ * créance list/detail query. Defined once so list and getById can't drift on
+ * which client name fields they load (rule 11 — only what's needed to resolve
+ * a display name, not the whole Client).
+ */
+const ACCOUNT_CLIENT_SELECT = {
+  id: true,
+  custcode: true,
+  client: {
+    id: true,
+    type: true,
+    lastName: true,
+    firstName: true,
+    organizationName: true,
+    contactName: true,
+    nameField1: true,
+    nameField2: true,
+  },
+} as const;
+
 const buildListWhere = (
   requestingUser: UserContext,
   query: ListCreancesQuery,
@@ -36,10 +57,14 @@ const buildListWhere = (
     where.status = status;
   }
 
+  // Client-level filters (wilaya, type) now live two hops away through the
+  // account: Creance → Account.client.{wilaya,type}. TypeORM find-options
+  // nested where generates the joins automatically.
   if (wilaya || type) {
-    where.client = {};
-    if (wilaya) where.client.wilaya = wilaya;
-    if (type) where.client.type = type;
+    const clientWhere: FindOptionsWhere<Creance["account"]["client"]> = {};
+    if (wilaya) clientWhere.wilaya = wilaya;
+    if (type) clientWhere.type = type;
+    where.account = { client: clientWhere };
   }
 
   if (minAmount !== undefined) {
@@ -49,19 +74,49 @@ const buildListWhere = (
   return where;
 };
 
-const buildListOrder = (sortBy: CreanceSortField | undefined, order: "asc" | "desc" | undefined): FindOptionsOrder<Creance> => {
+/**
+ * `custcode` is no longer a Creance column — it lives on the joined Account.
+ * TypeORM find-options support ordering by a nested relation path
+ * (`account.custcode`), which generates the correct JOIN ... ORDER BY without
+ * needing a hand-written QueryBuilder. Every other sort field is a local
+ * Creance column and orders directly.
+ */
+const buildListOrder = (
+  sortBy: CreanceSortField | undefined,
+  order: "asc" | "desc" | undefined,
+): FindOptionsOrder<Creance> => {
   const sortField: CreanceSortField = sortBy ?? "createdAt";
   const sortOrder = order ?? "desc";
-  return {
-    [sortField]: sortOrder.toUpperCase() as "ASC" | "DESC",
-    id: "ASC",
-  };
+  const dir = sortOrder.toUpperCase() as "ASC" | "DESC";
+  if (sortField === "custcode") {
+    return { account: { custcode: dir }, id: "ASC" };
+  }
+  return { [sortField]: dir, id: "ASC" } as FindOptionsOrder<Creance>;
 };
 
-const toListItem = ({ client, ...creance }: Creance): CreanceListItem => ({
-  ...creance,
-  client: { id: client.id, displayName: resolveClientDisplayName(client) },
-});
+/**
+ * Maps a loaded Creance (with its `account.client` relation populated) to the
+ * API response item. `amount` and `engagedAmount` are decimal columns — they
+ * come back as Decimal instances via the transformer and are serialized to
+ * fixed-point strings here (rule 19) so the JSON response never carries a
+ * float.
+ */
+const toListItem = (creance: Creance): CreanceListItem => {
+  const { account, amount, engagedAmount, ...rest } = creance;
+  return {
+    ...rest,
+    amount: amount.toFixed(2),
+    engagedAmount: engagedAmount.toFixed(2),
+    account: {
+      id: account.id,
+      custcode: account.custcode,
+      client: {
+        id: account.client.id,
+        displayName: resolveClientDisplayName(account.client),
+      },
+    },
+  };
+};
 
 const list = async (
   requestingUser: UserContext,
@@ -72,17 +127,16 @@ const list = async (
   const where = buildListWhere(requestingUser, query);
   const orderClause = buildListOrder(sortBy, order);
 
-  // Single LEFT JOIN to clients (default "join" relation strategy — one SQL
-  // statement, no per-row follow-up queries), selecting only the fields
-  // needed to resolve a display name (rule 11), not the whole Client.
+  // Two-hop join (Creance → Account → Client) via find-options relations.
+  // Default "join" relation strategy emits one SQL statement with the joins,
+  // no per-row follow-up queries (rule 11). Only the fields needed for the
+  // list item + display name resolution are selected.
   const [rows, total] = await creanceRepo().findAndCount({
     where,
-    relations: { client: true },
+    relations: { account: { client: true } },
     select: {
       id: true,
-      clientId: true,
       assignedUserId: true,
-      custcode: true,
       amount: true,
       unpaidInvoiceCount: true,
       engagedAmount: true,
@@ -92,16 +146,7 @@ const list = async (
       lastSyncedAt: true,
       createdAt: true,
       updatedAt: true,
-      client: {
-        id: true,
-        type: true,
-        lastName: true,
-        firstName: true,
-        organizationName: true,
-        contactName: true,
-        nameField1: true,
-        nameField2: true,
-      },
+      account: ACCOUNT_CLIENT_SELECT,
     },
     order: orderClause,
     skip: (page - 1) * limit,
@@ -124,12 +169,10 @@ const getById = async (
 
   const creance = await creanceRepo().findOne({
     where: { id: creanceId },
-    relations: { client: true },
+    relations: { account: { client: true } },
     select: {
       id: true,
-      clientId: true,
       assignedUserId: true,
-      custcode: true,
       amount: true,
       unpaidInvoiceCount: true,
       engagedAmount: true,
@@ -139,16 +182,7 @@ const getById = async (
       lastSyncedAt: true,
       createdAt: true,
       updatedAt: true,
-      client: {
-        id: true,
-        type: true,
-        lastName: true,
-        firstName: true,
-        organizationName: true,
-        contactName: true,
-        nameField1: true,
-        nameField2: true,
-      },
+      account: ACCOUNT_CLIENT_SELECT,
     },
   });
 
@@ -254,6 +288,61 @@ const assign = async (
   return updatedCreance;
 };
 
+/**
+ * Manual relance-stage override. This deliberately bypasses the aging-based
+ * scheduler for a single write, but it does NOT reset the aging anchor:
+ * Creance.createdAt is unchanged, so the next scheduler run will recompute the
+ * same days-since-creation stage and, if that computed stage is higher than the
+ * manually set value, will silently overwrite it back upward. Setting a stage
+ * that is higher than the computed one sticks permanently, because the scheduler
+ * only ever advances (`target.stage > creance.relanceStage`) and never reverts.
+ * A true "restart the sequence" feature would need an aging-anchor reset, which
+ * is out of scope here.
+ */
+const setRelanceStage = async (
+  actingUser: UserContext,
+  creanceId: string,
+  newStage: number,
+): Promise<CreanceListItem> => {
+  const canAccess = await canAccessCreance(actingUser, creanceId);
+  if (!canAccess) {
+    throw new AppError("Créance not found", 404);
+  }
+
+  const creance = await creanceRepo().findOne({
+    where: { id: creanceId },
+    select: { id: true, relanceStage: true },
+  });
+  if (!creance) {
+    throw new AppError("Créance not found", 404);
+  }
+
+  const oldStage = creance.relanceStage;
+
+  // Rule 27 — empty/no-op update guard.
+  if (newStage === oldStage) {
+    throw new AppError("No changes provided", 400);
+  }
+
+  // Move relanceStage and its companion timestamp together, exactly as the
+  // scheduler does — these two fields are never written independently.
+  await creanceRepo().update(
+    { id: creanceId },
+    { relanceStage: newStage, relanceStageUpdatedAt: new Date() },
+  );
+
+  audit({
+    userId: actingUser.userId,
+    username: actingUser.username,
+    action: AUDIT_ACTIONS.RELANCE_STAGE_MANUALLY_SET,
+    entity: "CREANCE",
+    entityId: creanceId,
+    payload: { oldStage, newStage },
+  }).catch(() => {});
+
+  return getById(actingUser, creanceId);
+};
+
 const canAccessCreance = async (
   user: UserContext,
   creanceId: string,
@@ -278,6 +367,7 @@ export const CreancesService = {
   getById,
   update,
   assign,
+  setRelanceStage,
   canAccessCreance,
 };
 

@@ -3,14 +3,46 @@ info:
   title: Web Project API
   description: >
     API for authentication, user (whitelist) management, billing-export
-    import, assignment-scoped client and créance reads, créance
+    import, assignment-scoped client/account/créance reads, créance
     (re)assignment, créance document upload/download backed by
     SeaweedFS, relance-stage scheduling based on aging, créance
-    status/blacklist updates, interactions, audit logs, and user
-    preferences.
+    status/blacklist updates, manual relance-stage override, interactions,
+    audit logs, and user preferences.
     This document covers only the modules actually implemented in the
     codebase today.
-  version: "1.4.0"
+
+
+    **Domain model (code-derived):**
+
+    ```
+    Client (1) ──< Account (N) ──< Creance (N)
+    ```
+
+    - `Client` = one real-world person/organization. PK: UUID `id`.
+      Grouping key during import: `registryNumber` (Num_Registre) for
+      ORGANIZATION rows (UNIQUE among non-null values); INDIVIDUAL rows
+      always create a standalone client.
+    - `Account` = the per-custcode billing entity between Client and
+      Creance. PK: UUID `id`. Business/natural key: `custcode` (UNIQUE
+      per account). The import upserts on `Account.custcode`, so a
+      re-import of the same `custcode` updates the same account (and
+      refreshes the billing-owned fields of its most recently created
+      créance). A client may own multiple accounts, each with its own
+      `custcode`.
+    - `Creance` = one billing record under an Account. PK: UUID `id`.
+      Its own identifier is the DB-generated UUID; it also has an
+      optional, non-unique, display-only `reference` (references BL)
+      that is NOT a business key and is never used for import matching
+      or any lookup. `custcode` lives on `Account`, not on `Creance`.
+      Today's billing import can still only produce one Creance per
+      Account because the source data has no per-invoice granularity,
+      but the schema supports more. Nothing currently creates more than
+      one créance per account except the documented defensive self-heal
+      case.
+
+    See `Account` and `Creance` schemas for the unconfirmed account
+    rollup-status priority and the relance scheduler limitations.
+  version: "2.0.0"
 servers:
   - url: /api
 
@@ -30,14 +62,21 @@ tags:
       Not role-gated: any authenticated user may call these, but a client is
       only visible when at least one of its créances is assigned to the
       caller.
+  - name: Accounts
+    description: >
+      Assignment-scoped reads over imported accounts. Not role-gated: any
+      authenticated user may call these, but an account is only visible when
+      at least one of its créances is assigned to the caller.
   - name: Créances
     description: >
       Assignment-scoped créance listing, export, SUPER_USER-level
-      (re)assignment, and SUPER_USER-level status/blacklist updates.
-      Listing is not role-gated — ADMIN/SUPER_USER see every créance and may
-      filter by assignee, while USER only ever sees créances assigned to
-      them. Assignment and status/blacklist edits are gated to SUPER_USER
-      only (ADMIN cannot assign or edit status).
+      (re)assignment, SUPER_USER-level status/blacklist updates, and
+      ADMIN/SUPER_USER manual relance-stage override. Listing is not
+      role-gated — ADMIN/SUPER_USER see every créance and may filter by
+      assignee, while USER only ever sees créances assigned to them.
+      Assignment and status/blacklist edits are gated to SUPER_USER only
+      (ADMIN cannot assign or edit status); the relance-stage override is
+      gated to ADMIN or SUPER_USER.
   - name: Documents
     description: >
       Documents attached to a créance (one créance, many documents). File
@@ -543,7 +582,17 @@ paths:
       summary: Import a manually uploaded billing .xlsx export
       description: >
         Parses the uploaded billing export (single sheet, original header row)
-        and upserts clients and créances from it. Admin-only.
+        and upserts clients, accounts, and créances from it. SUPER_USER only.
+
+
+        **Domain model enforced by the import (code-derived):** `custcode` is
+        a UNIQUE column on `Account`, not on `Creance`. The import upserts on
+        `custcode` (1:1 with Account). Re-importing a row with the SAME
+        `custcode` UPDATES the same account's billing fields and refreshes the
+        billing-owned fields of the account's most recently created créance;
+        it never creates a second account. A second row with a DIFFERENT
+        `custcode` creates a new account (and a new créance) under the same or
+        a different client.
 
 
         Behavior notes reflecting the actual import logic:
@@ -551,22 +600,32 @@ paths:
         - Rows with `Nbre_Facture_Impayer = 0` are skipped (nothing to
           collect) and counted in `recordsSkipped` — they are not errors.
 
-        - Créances are matched by `custcode`. Existing ones get their
-          billing-owned fields refreshed; their `status` and client link are
-          collector-owned state and are **never** overwritten by an import.
+        - Accounts are matched by `custcode`. Existing accounts get their
+          billing reference fields refreshed. The most recently created
+          créance under that account gets its billing-owned fields refreshed.
+          Collector-owned fields (`status`, `assignedUserId`, `relanceStage`)
+          and the client link are **never** overwritten.
 
-        - ORGANIZATION rows sharing a `Num_Registre` are grouped under one
-          client; INDIVIDUAL rows always create standalone clients on first
-          import.
+        - A defensive self-heal exists for accounts that somehow have more
+          than one créance: only the most recently created créance is updated,
+          `multiCreanceAccountsFound` is incremented, and a warning is logged.
+          This should normally be 0.
+
+        - Client grouping: ORGANIZATION rows sharing a `Num_Registre` are
+          grouped under one Client (matched on the UNIQUE `registryNumber`
+          column, cached per import run); INDIVIDUAL rows always create a
+          standalone Client on first import (no natural grouping key exists
+          for individuals).
 
         - One bad row does not abort the import: failed rows are counted in
           `recordsSkipped`, logged server-side with their row number, and the
           run is recorded as PARTIAL in the sync log.
 
 
-        **Idempotency (rule 17):** natural uniqueness on `custcode` — re-uploading
-        the same export updates créances in place instead of duplicating them, so
-        a retried or double-clicked upload is harmless.
+        **Idempotency (rule 17):** natural uniqueness on `Account.custcode`
+        — re-uploading the same export updates accounts and their billing-owned
+        créance fields in place instead of duplicating them, so a retried or
+        double-clicked upload is harmless.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -706,10 +765,12 @@ paths:
       description: >
         Paginated list of clients. **Assignment-scoped, not role-gated:** a
         client appears only if at least one of its créances is assigned to
-        the requesting user. `computedTotal` is SUM and `accountCount` is
-        COUNT over **all** of the client's créances (computed at query time,
-        never cached) — the assignment scoping only controls which clients
-        appear, not which créances are aggregated.
+        the requesting user. `computedTotal` is the SUM of all the client's
+        créance amounts and `accountCount` is the COUNT of its distinct
+        accounts (`COUNT(DISTINCT acc.id)` over the joined accounts).
+        Both are computed at query time (never cached) — the assignment
+        scoping only controls which clients appear, not which rows are
+        aggregated.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -782,11 +843,14 @@ paths:
   /clients/{id}:
     get:
       tags: [Clients]
-      summary: Get one client with its individual créances
+      summary: Get one client with its accounts and créances
       description: >
-        The client's fields, its computed total, and the full list of its
-        individual créances (each with its own amount, status, custcode and
-        assignee).
+        The client's fields, its computed total, an `accounts[]` summary
+        (the UI's "Comptes" section), AND a flattened `creances[]` list
+        (the UI's "Toutes les créances" section). Both are returned on the
+        same page and are intentional, not redundant: the summary is grouped
+        by account, while the list is a flattened, account-annotated view of
+        every créance visible to the caller.
 
 
         **404, deliberately never 403, when out of scope:** if the client
@@ -839,6 +903,60 @@ paths:
                 message: "Client not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
+  /accounts/{id}:
+    get:
+      tags: [Accounts]
+      summary: Get one account with its créances
+      description: >
+        Returns one account, its own fields, and the full list of its
+        créances. `computedTotal` and `creanceCount` are computed at query
+        time from the account's créances; `status` is the derived rollup
+        status. Assignment-scoped: a USER not assigned to any of this
+        account's créances gets the same 404 as for a nonexistent id.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "200":
+          description: Account detail with its créances.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/AccountDetail"
+        "400":
+          description: The `id` path param is not a valid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "id: Account id must be a valid UUID"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: >
+            No account with this id exists, **or** it exists but none of its
+            créances are assigned to the calling USER — intentionally the same
+            status and message for both (see endpoint description).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Account not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
   /creances:
     get:
       tags: [Créances]
@@ -850,8 +968,9 @@ paths:
         assigned to them — any `assignedUserId`/`unassigned` filter they send
         is silently ignored, never honored. `status` filtering applies to
         every role. Supports optional sorting by `amount`, `lastSyncedAt`,
-        `custcode`, or `createdAt`; defaults to `createdAt desc` when `sortBy`
-        is omitted.
+        `custcode` (the account custcode), or `createdAt`; defaults to
+        `createdAt desc` when `sortBy` is omitted. Each item embeds the
+        account (`id` + `custcode`) and the client nested under the account.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -927,7 +1046,7 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: "#/components/schemas/CreanceFull"
+                      $ref: "#/components/schemas/CreanceListItem"
                   pagination:
                     $ref: "#/components/schemas/Pagination"
         "400":
@@ -1061,9 +1180,10 @@ paths:
       tags: [Créances]
       summary: Get one créance
       description: >
-        Returns a single full créance row, including the embedded minimal
-        `CreanceClientRef`. Assignment-scoped: a USER not assigned to this
-        créance gets the same 404 as for a nonexistent id.
+        Returns a single créance, including the embedded `account`
+        (`id` + `custcode`) and the client nested under `account`.
+        Assignment-scoped: a USER not assigned to this créance gets the same
+        404 as for a nonexistent id.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1081,7 +1201,7 @@ paths:
                     type: boolean
                     example: true
                   data:
-                    $ref: "#/components/schemas/CreanceFull"
+                    $ref: "#/components/schemas/CreanceListItem"
         "400":
           description: The `id` path param is not a valid UUID.
           content:
@@ -1138,7 +1258,7 @@ paths:
                     type: boolean
                     example: true
                   data:
-                    $ref: "#/components/schemas/CreanceFull"
+                    $ref: "#/components/schemas/CreanceListItem"
         "400":
           description: >
             Validation failure — empty body, invalid `status` enum value,
@@ -1191,6 +1311,13 @@ paths:
         Gated to SUPER_USER only (ADMIN cannot assign). The target user must
         exist and be active. Audited as CREANCE_REASSIGNED with the previous
         and new assignee.
+
+
+        **Response shape:** returns the FULL créance entity (every column on
+        the `creances` table, via `CreanceFull`) — including all raw billing
+        reference columns — but does NOT embed an `account` or `client`
+        reference (unlike GET /creances). Decimal fields serialize via
+        `Decimal.toJSON()` (variable precision).
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1270,6 +1397,91 @@ paths:
                     status: error
                     message: "Target user not found"
                     requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  /creances/{id}/relance-stage:
+    patch:
+      tags: [Créances]
+      summary: Manually override a créance's relance stage
+      description: >
+        Sets `relanceStage` and `relanceStageUpdatedAt` for a single créance,
+        bypassing the aging-based scheduler for one write. Gated to ADMIN or
+        SUPER_USER. A request that does not change the current stage is
+        rejected as a no-op (`400`).
+
+
+        The `relanceStage` body value is bounded by the highest stage defined
+        in `RELANCE_STAGES` (currently 3). Stage 0 means "no reminder due yet";
+        1 = SMS (7 days), 2 = EMAIL (30 days), 3 = CALL_DUE (60 days).
+
+
+        **Important limitation:** this does NOT reset the aging anchor.
+        `Creance.createdAt` is unchanged, so the next scheduler run will
+        recompute the same days-since-creation stage and, if that computed
+        stage is higher than the manually set value, will silently overwrite
+        it back upward. Setting a stage that is higher than the computed one
+        sticks permanently, because the scheduler only ever advances
+        (`target.stage > creance.relanceStage`) and never reverts.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetRelanceStageRequest"
+      responses:
+        "200":
+          description: Relance stage updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/CreanceListItem"
+        "400":
+          description: >
+            Validation failure — missing/invalid `relanceStage` value, or the
+            requested value equals the current stage (no-op).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "No changes provided"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Authenticated, but the caller is neither ADMIN nor SUPER_USER.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You do not have permission to perform this action"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "404":
+          description: >
+            No créance with this id exists, or it exists but is not assigned
+            to the calling USER — intentionally the same status and message
+            for both.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Créance not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
   /creances/{creanceId}/interactions:
     get:
@@ -1827,6 +2039,16 @@ components:
         example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
       description: UUID of the target client.
 
+    AccountId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "a2c1b3d4-e5f6-7890-abcd-ef1234567890"
+      description: UUID of the target account.
+
     CreanceId:
       name: id
       in: path
@@ -1886,7 +2108,14 @@ components:
                 message: "Invalid or expired session. Please sign in again."
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
     Forbidden:
-      description: Authenticated, but the caller does not hold the ADMIN role.
+      description: >
+        Authenticated, but the caller's role is not permitted for this
+        endpoint. The specific role gate varies by endpoint (ADMIN for user
+        management and audit logs; SUPER_USER for billing import, créance
+        assignment, and créance status/blacklist edits; ADMIN or SUPER_USER
+        for the relance scheduler manual trigger). The error message is the
+        same generic "You do not have permission to perform this action"
+        regardless of which role gate failed.
       content:
         application/json:
           schema:
@@ -1914,8 +2143,28 @@ components:
       type: string
       enum: [ADMIN, SUPER_USER, USER]
       description: >
-        SUPER_USER and USER currently share the same base access level;
-        only ADMIN is differentiated (gates user management endpoints).
+        Role semantics as actually enforced by the code (see
+        `shouldBypassAssignmentScope` and the per-route `requireRole` gates):
+
+
+        - **ADMIN** — bypasses assignment-based read scoping (sees all
+          clients/créances/documents). Gates user-management endpoints
+          (`/users` CRUD) and audit-log reads. CANNOT assign créances or
+          edit créance status (those are SUPER_USER-only), and CANNOT trigger
+          billing import (SUPER_USER-only).
+        - **SUPER_USER** — also bypasses assignment-based read scoping (sees
+          all clients/créances/documents). Gates créance (re)assignment,
+          créance status/blacklist edits, and billing import. Can trigger the
+          relance scheduler. Does NOT gate user management or audit logs.
+        - **USER** — strictly scoped to créances assigned to them on every
+          read (créance list, client visibility, document/interaction access).
+          Any `assignedUserId`/`unassigned` filter they send is silently
+          ignored. Cannot assign, edit status, import, or manage users.
+
+
+        ADMIN and SUPER_USER therefore share the same READ scope (both bypass
+        assignment filtering); they differ on which write/admin actions they
+        gate. USER is the only assignment-scoped role.
       example: ADMIN
 
     User:
@@ -1989,10 +2238,23 @@ components:
     DecimalString:
       type: string
       description: >
-        Monetary amount serialized as a fixed-point decimal **string** (2
-        decimal places), never a JSON number — decimal columns pass through a
-        decimal.js transformer and are stringified with toFixed(2) to avoid
-        float precision loss. Verified against real responses.
+        Monetary amount serialized as a decimal **string**, never a JSON
+        number — decimal columns pass through a decimal.js transformer so the
+        value is always a `Decimal` instance in the service layer and is
+        stringified by `JSON.stringify` (via `Decimal.prototype.toJSON`) for
+        the response.
+
+
+        **Precision is NOT uniform across endpoints (verified from code):**
+        - `GET /clients` (`computedTotal`) and `GET /clients/{id}` (both the
+          client `computedTotal` and each nested créance's `amount`/
+          `engagedAmount`) are produced with `.toFixed(2)`, so they always
+          carry exactly 2 decimal places (e.g. `"145230.50"`).
+        - `GET /creances`, `GET /creances/{id}`, and `PATCH /creances/{id}`
+          spread the raw `Decimal` entity value, so they serialize via
+          `Decimal.toJSON()` and may carry fewer than 2 decimals
+          (e.g. `"145230.5"`, `"0"`). Do NOT assume a fixed 2-decimal shape
+          on the créances endpoints; parse as a decimal string instead.
       example: "145230.50"
 
     Pagination:
@@ -2019,16 +2281,141 @@ components:
           example: false
       required: [page, limit, total, totalPages, hasNext, hasPrevious]
 
+    Account:
+      type: object
+      description: >
+        Billing account — the per-custcode grouping layer between Client and
+        Creance. One Client may own many Accounts, and one Account may own
+        many Creances. Today's billing import still produces exactly one
+        Creance per Account (the source is one aggregate row per custcode),
+        but the schema now supports more.
+
+
+        `custcode` lives here and is UNIQUE per account. The import upserts
+        on `custcode`; re-importing the same custcode updates this account
+        and refreshes the billing-owned fields of its most recently created
+        créance. `reference` on Creance is display-only and is not used for
+        matching.
+
+
+        `accountSnapshotDeactDate` is stored raw but is a constant
+        snapshot/export date, never used in business logic. The
+        relance-scheduler reads `Creance.createdAt` only.
+
+
+        `totalGcRaw` is a derived value (amount + engagedAmount on the
+        reference data) stored for display/traceability only — no business
+        math uses it.
+
+
+        **Unconfirmed rollup status:** an account's `status` (used in
+        `AccountDetail` and `ClientAccountSummary`) is derived from its
+        créances' statuses using the priority
+        `LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > PAID`.
+        This priority is an assumption, NOT a confirmed business rule, and
+        may change.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "a2c1b3d4-e5f6-7890-abcd-ef1234567890"
+        clientId:
+          type: string
+          format: uuid
+          description: UUID of the owning client.
+          example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
+        custcode:
+          type: string
+          description: >
+            Real-world reference number from the billing export. UNIQUE per
+            account; the import upserts on this value.
+          example: "1.10025478"
+        commercialCode:
+          type: [string, "null"]
+          description: Commercial — internal rep/agent code.
+          example: "COMM001"
+        csGroup:
+          type: [string, "null"]
+          description: >
+            Cs_Group as imported. Used for name resolution and persisted for
+            traceability.
+          example: "SMEP"
+        accountActiveDate:
+          type: [string, "null"]
+          format: date
+          description: Cust_Active_Date — per-account activation date.
+          example: "2026-01-15"
+        accountSnapshotDeactDate:
+          type: [string, "null"]
+          format: date
+          description: >
+            Cust_Deact_Date — stored raw, but this is a constant snapshot
+            date and is NEVER used in business logic. The relance-scheduler
+            reads `Creance.createdAt` only.
+          example: "2026-08-09"
+        totalFactureRaw:
+          type: [string, "null"]
+          description: >
+            Tot_Facture — raw reference total. Display/traceability only;
+            `Creance.amount` is the owed total.
+          example: "150000.00"
+        totalFactureDp:
+          type: [string, "null"]
+          description: Tot_Facture_Dp — raw billing reference value.
+          example: "0.00"
+        totalFactureCo:
+          type: [string, "null"]
+          description: Tot_Facture_Co — raw billing reference value.
+          example: "0.00"
+        paidInvoiceCount:
+          type: [integer, "null"]
+          description: Nbre_Facture_Payer — number of paid invoices.
+          example: 2
+        totalGcRaw:
+          type: [string, "null"]
+          description: >
+            total_gc — DISPLAY/REFERENCE ONLY. Derived on the reference data;
+            not used for business math.
+          example: "155000.00"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:19:36.471Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:19:36.471Z"
+      required:
+        [id, clientId, custcode, commercialCode, csGroup, accountActiveDate,
+         accountSnapshotDeactDate, totalFactureRaw, totalFactureDp,
+         totalFactureCo, paidInvoiceCount, totalGcRaw, createdAt, updatedAt]
+
     Client:
       type: object
       description: >
-        One real-world person or organization, grouping one or more créances.
+        One real-world person or organization, grouping one or more Accounts.
         Which name fields are populated depends on `type` and on whether the
         source's Cs_Group reliably resolved org name vs contact name:
         INDIVIDUAL rows fill `lastName`/`firstName`; resolved ORGANIZATION
         rows fill `organizationName`/`contactName`; unresolved ORGANIZATION
         rows (unrecognized Cs_Group) fill the raw `nameField1`/`nameField2`
         instead, without guessing. All unused name fields are `null`.
+
+
+        **Grouping (code-derived):** ORGANIZATION rows sharing the same
+        `Num_Registre` are grouped under one Client (matched on
+        `registryNumber`, which is UNIQUE among non-null values); INDIVIDUAL
+        rows always create a standalone Client on first import (no natural
+        grouping key exists for individuals in the source data). A Client can
+        own multiple Accounts (one per `custcode`), and each Account can own
+        multiple Créances.
+
+
+        **Note on `birthdate`:** the column exists on the `clients` table
+        (populated for INDIVIDUAL clients during import) but is NOT selected
+        by any read endpoint — `GET /clients` and `GET /clients/{id}` both
+        omit it from their projections, so it never appears in API responses.
+        It is intentionally absent from this response schema.
       properties:
         id:
           type: string
@@ -2068,11 +2455,6 @@ components:
         address:
           type: [string, "null"]
           example: "12 Rue Didouche Mourad, Alger Centre"
-        birthdate:
-          type: [string, "null"]
-          format: date
-          description: Populated for INDIVIDUAL clients only.
-          example: "1985-06-15"
         createdAt:
           type: string
           format: date-time
@@ -2097,28 +2479,168 @@ components:
               example: "176121.25"
             accountCount:
               type: integer
-              description: COUNT of ALL this client's créances.
+              description: >
+                COUNT of this client's distinct accounts (`COUNT(DISTINCT
+                acc.id)` over the joined accounts). A client with no accounts
+                (or no créances) will not appear in the list. The aggregate is
+                computed over the same rows as `computedTotal`; assignment
+                scoping controls which clients are returned, not which of their
+                accounts are counted.
               example: 2
           required: [computedTotal, accountCount]
+
+    ClientAccountSummary:
+      type: object
+      description: >
+        One account under a client, as returned in `ClientDetail.accounts[]`.
+        `creanceCount` and `total` are computed from the account's créances
+        at query time (never stored). `status` is the account rollup status
+        derived from its créances' statuses — see the unconfirmed priority
+        on the `Account` schema. `status` is `null` only when the account has
+        no créances, which does not occur by construction.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "a2c1b3d4-e5f6-7890-abcd-ef1234567890"
+        custcode:
+          type: string
+          description: Account custcode.
+          example: "1.10025478"
+        creanceCount:
+          type: integer
+          description: Number of créances under this account visible to the caller.
+          example: 1
+        total:
+          type: string
+          description: SUM of this account's créance amounts, toFixed(2).
+          example: "176121.25"
+        status:
+          type: [string, "null"]
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          description: Derived rollup status; see `Account` schema note.
+          example: PENDING
+      required: [id, custcode, creanceCount, total, status]
+
+    AccountDetail:
+      type: object
+      description: >
+        One account with its own fields plus the full list of its créances.
+        `computedTotal` is SUM of this account's créance amounts, `creanceCount`
+        is the number of those créances, and `status` is the unconfirmed rollup
+        status derived from them.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "a2c1b3d4-e5f6-7890-abcd-ef1234567890"
+        custcode:
+          type: string
+          example: "1.10025478"
+        commercialCode:
+          type: [string, "null"]
+          example: "COMM001"
+        csGroup:
+          type: [string, "null"]
+          example: "SMEP"
+        accountActiveDate:
+          type: [string, "null"]
+          format: date
+          example: "2026-01-15"
+        accountSnapshotDeactDate:
+          type: [string, "null"]
+          format: date
+          description: >
+            Constant snapshot date — NEVER used in business logic. The
+            relance-scheduler reads `Creance.createdAt` only.
+          example: "2026-08-09"
+        totalFactureRaw:
+          type: [string, "null"]
+          example: "150000.00"
+        totalFactureDp:
+          type: [string, "null"]
+          example: "0.00"
+        totalFactureCo:
+          type: [string, "null"]
+          example: "0.00"
+        paidInvoiceCount:
+          type: [integer, "null"]
+          example: 2
+        totalGcRaw:
+          type: [string, "null"]
+          description: DISPLAY/REFERENCE ONLY. Derived value; not used for business math.
+          example: "155000.00"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:19:36.471Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:19:36.471Z"
+        computedTotal:
+          type: string
+          description: SUM of this account's créance amounts, toFixed(2).
+          example: "176121.25"
+        creanceCount:
+          type: integer
+          example: 1
+        status:
+          type: [string, "null"]
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          description: Derived rollup status; see `Account` schema note.
+          example: PENDING
+        client:
+          type: object
+          description: Minimal owning client back-link.
+          properties:
+            id:
+              type: string
+              format: uuid
+              example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
+            type:
+              type: string
+              enum: [INDIVIDUAL, ORGANIZATION]
+            displayName:
+              type: string
+              example: "SARL TECHNO DISTRIBUTION"
+          required: [id, type, displayName]
+        creances:
+          type: array
+          description: Créances under this account visible to the caller.
+          items:
+            $ref: "#/components/schemas/CreanceSummary"
+      required:
+        [id, custcode, commercialCode, csGroup, accountActiveDate,
+         accountSnapshotDeactDate, totalFactureRaw, totalFactureDp,
+         totalFactureCo, paidInvoiceCount, totalGcRaw, createdAt, updatedAt,
+         computedTotal, creanceCount, status, client, creances]
 
     Creance:
       type: object
       description: >
-        One billing account (créance) as returned inside a client detail.
-        `status` is collector-owned state — billing imports never overwrite
-        it after first creation.
+        The full database entity for one créance (billing record). This schema
+        lists every column stored on the `creances` table; individual endpoints
+        return SUBSETS of it (see `CreanceSummary`, `CreanceListItem`,
+        `CreanceFull`).
+
+
+        `custcode` lives on the parent `Account`, not on `Creance`. The real
+        identifier of a créance is its DB-generated UUID `id`.
+
+
+        `status` is collector-owned state — billing imports never overwrite it
+        after first creation.
       properties:
         id:
           type: string
           format: uuid
           example: "80e93bab-c110-4e3b-ac18-ad2b499f38bf"
-        custcode:
+        accountId:
           type: string
-          description: >
-            The real-world reference number from the billing export — there is
-            no separate invoice number in this data source. Unique; imports
-            upsert on it.
-          example: "1.10025478"
+          format: uuid
+          description: UUID of the parent Account.
+          example: "a2c1b3d4-e5f6-7890-abcd-ef1234567890"
         amount:
           allOf:
             - $ref: "#/components/schemas/DecimalString"
@@ -2174,109 +2696,194 @@ components:
             and was deliberately never imported, so this counter is
             honest about being a coarse proxy. Do not treat it as more
             precise than that.
+
+
+            **Manual-override limitation:** a manually decreased stage can be
+            overwritten upward by the next scheduler run, because the scheduler
+            only ever advances (`target.stage > creance.relanceStage`) and
+            never reverts. A manually increased stage is permanent.
           example: 1
         relanceStageUpdatedAt:
           type: [string, "null"]
           format: date-time
           description: >
-            Set only when `relanceStage` actually advances — never touched
-            on a scheduler run that produces no change, so a no-op daily
-            run leaves this column alone.
+            Set when `relanceStage` is advanced by the scheduler or manually
+            overridden. Not touched on a no-op scheduler run.
           example: "2026-08-16T00:05:12.000Z"
-        commercialCode:
-          type: [string, "null"]
-          description: Commercial — internal rep/agent code for this account.
-          example: "COMM001"
-        csGroup:
+        reference:
           type: [string, "null"]
           description: >
-            Cs_Group as imported. Used for name resolution and persisted for
-            traceability.
-          example: "ORG"
-        accountActiveDate:
-          type: [string, "null"]
-          format: date
-          description: Cust_Active_Date — per-account activation date.
-          example: "2026-01-15"
-        accountSnapshotDeactDate:
-          type: [string, "null"]
-          format: date
-          description: >
-            Cust_Deact_Date — snapshot/export date, not a true per-account
-            deactivation date. Display/traceability only.
-          example: "2026-08-09"
-        totalFactureRaw:
-          type: [string, "null"]
-          description: >
-            Tot_Facture — raw reference total from the billing export.
-            Display/traceability only; `amount` remains the owed total.
-          example: "150000.00"
-        totalFactureDp:
-          type: [string, "null"]
-          description: Tot_Facture_Dp — raw billing reference value.
-          example: "0.00"
-        totalFactureCo:
-          type: [string, "null"]
-          description: Tot_Facture_Co — raw billing reference value.
-          example: "0.00"
-        paidInvoiceCount:
-          type: [integer, "null"]
-          description: Nbre_Facture_Payer — number of paid invoices.
-          example: 2
-        totalGcRaw:
-          type: [string, "null"]
-          description: >
-            total_gc — display/traceability only. Derived as
-            `amount + engagedAmount` on the reference data; not used for
-            business math.
-          example: "155000.00"
-        referenceBL:
-          type: [string, "null"]
-          description: references BL — opaque raw text.
+            references BL — opaque raw text from the source. This is NOT a
+            business key: it is not unique, not used for import matching, and
+            not used for any lookup. The real identifier of a Créance is its
+            own `id`; the import natural key is `Account.custcode`.
           example: "BL-2026-0001"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:20:02.563Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-10T08:39:14.000Z"
       required:
-        [id, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
+        [id, accountId, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
+
+    CreanceSummary:
+      type: object
+      description: >
+        The REDUCED créance projection returned inside `ClientDetail.creances`
+        (GET /clients/{id}). The raw billing reference columns (`relanceStage`,
+        `relanceStageUpdatedAt`, `reference`) and `createdAt`/`updatedAt` are
+        NOT included here. `amount` and `engagedAmount` are serialized with
+        `.toFixed(2)` on this endpoint. Each item carries `accountId` and the
+        account `custcode` so the flattened list can be mapped to the
+        `accounts[]` section.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "80e93bab-c110-4e3b-ac18-ad2b499f38bf"
+        accountId:
+          type: string
+          format: uuid
+          description: UUID of the parent Account.
+          example: "a2c1b3d4-e5f6-7890-abcd-ef1234567890"
+        custcode:
+          type: string
+          description: Account custcode (from the parent Account).
+          example: "1.10025478"
+        amount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          description: Total owed (Tot_Facture_In), toFixed(2) on this endpoint.
+          example: "145230.50"
+        unpaidInvoiceCount:
+          type: integer
+          description: Nbre_Facture_Impayer.
+          example: 4
+        engagedAmount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          description: montant_eng, toFixed(2) on this endpoint.
+          example: "5000.00"
+        cardNum:
+          type: [string, "null"]
+          example: "213661000001"
+        blacklistReason:
+          type: [string, "null"]
+          example: null
+        status:
+          type: string
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          example: PENDING
+        assignedUserId:
+          type: [string, "null"]
+          format: uuid
+          example: "1107b912-331c-4319-8c28-e987ef0234b9"
+        lastSyncedAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:20:02.563Z"
+      required: [id, accountId, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
+
+    CreanceListItem:
+      type: object
+      description: >
+        The créance projection returned by `GET /creances`,
+        `GET /creances/{id}`, `PATCH /creances/{id}` (status/blacklist), and
+        `PATCH /creances/{id}/relance-stage`. The raw billing reference
+        columns are NOT returned; `amount` and `engagedAmount` serialize via
+        `Decimal.toJSON()` (variable precision, see `DecimalString`). The
+        `account` embed includes `id` and `custcode`; the `client` reference
+        is nested under `account` (matching the actual entity graph).
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "80e93bab-c110-4e3b-ac18-ad2b499f38bf"
+        assignedUserId:
+          type: [string, "null"]
+          format: uuid
+          example: "1107b912-331c-4319-8c28-e987ef0234b9"
+        amount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          description: Total owed (Tot_Facture_In).
+          example: "145230.5"
+        unpaidInvoiceCount:
+          type: integer
+          example: 4
+        engagedAmount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          example: "5000"
+        cardNum:
+          type: [string, "null"]
+          example: "213661000001"
+        blacklistReason:
+          type: [string, "null"]
+          example: null
+        status:
+          type: string
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          example: PENDING
+        lastSyncedAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:20:02.563Z"
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-09T15:20:02.563Z"
+        updatedAt:
+          type: string
+          format: date-time
+          example: "2026-08-10T08:39:14.000Z"
+        account:
+          $ref: "#/components/schemas/CreanceAccountRef"
+      required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt, createdAt, updatedAt, account]
 
     CreanceFull:
       allOf:
         - $ref: "#/components/schemas/Creance"
         - type: object
           description: >
-            The full créance row as returned by GET /creances and
-            PATCH /creances/{id}/assign — same as `Creance` plus the fields
-            the client-detail projection omits. GET /creances rows
-            additionally embed a minimal `client` reference (see
-            `CreanceClientRef`); PATCH /creances/{id}/assign does not.
-          properties:
-            clientId:
-              type: string
-              format: uuid
-              description: The client this créance belongs to.
-              example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
-            client:
-              $ref: "#/components/schemas/CreanceClientRef"
-            createdAt:
-              type: string
-              format: date-time
-              example: "2026-08-09T15:20:02.563Z"
-            updatedAt:
-              type: string
-              format: date-time
-              example: "2026-08-10T08:39:14.000Z"
-          required: [clientId, createdAt, updatedAt]
+            The FULL créance entity (every column on the `creances` table) as
+            returned by `PATCH /creances/{id}/assign`. This is the raw entity
+            saved by TypeORM with no `select` clause, so it includes all
+            columns (`relanceStage`, `relanceStageUpdatedAt`, `reference`,
+            `createdAt`, `updatedAt`, etc.). It does NOT embed an `account` or
+            `client` reference. `amount`/`engagedAmount` serialize via
+            `Decimal.toJSON()` (variable precision, see `DecimalString`).
+
+    CreanceAccountRef:
+      type: object
+      description: >
+        Minimal account reference embedded on each créance list/detail item.
+        `custcode` is included so the créance list can show the UI's
+        "COMPTE" column. The nested `client` reference is for group headers
+        (Stripe expand-style), mirroring the entity graph
+        (Creance → Account → Client).
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "a2c1b3d4-e5f6-7890-abcd-ef1234567890"
+        custcode:
+          type: string
+          example: "1.10025478"
+        client:
+          $ref: "#/components/schemas/CreanceClientRef"
+      required: [id, custcode, client]
 
     CreanceClientRef:
       type: object
       description: >
         Deliberately minimal embedded client reference — just enough for a
-        frontend group header when grouping créances by client (Stripe
-        expand-style), so the frontend never needs a follow-up
-        GET /clients/{id} per row. Not a substitute for the full client
-        detail: no wilaya, address, registryNumber, or computed totals.
-        `displayName` resolution: INDIVIDUAL → "lastName firstName";
-        ORGANIZATION with a resolved Cs_Group → organizationName (never
-        contactName); unresolved ORGANIZATION (HYBRID/TEST fallback) →
-        both raw name fields joined.
+        frontend group header. Nested under `CreanceAccountRef`, so consumers
+        read `creance.account.client.displayName`. Not a substitute for the
+        full client detail.
       properties:
         id:
           type: string
@@ -2346,12 +2953,27 @@ components:
                 SUM of this client's créance amounts below — always equals
                 the sum of the `creances[].amount` values.
               example: "176121.25"
+            accounts:
+              type: array
+              description: >
+                The UI's "Comptes" section: one summary row per account
+                visible to the caller. Each row shows the custcode, the number
+                of créances under that account, the account total, and the
+                derived rollup status. This is NOT redundant with the
+                `creances[]` list below — both are displayed on the same page.
+              items:
+                $ref: "#/components/schemas/ClientAccountSummary"
             creances:
               type: array
-              description: Every créance of this client, individually.
+              description: >
+                The UI's "Toutes les créances" section: a flattened list of
+                every créance of this client visible to the caller, as a
+                reduced projection (see `CreanceSummary`). Each item carries
+                `accountId` and the account `custcode` so the UI can map it to
+                the "Comptes" section. This is intentional, not redundant.
               items:
-                $ref: "#/components/schemas/Creance"
-          required: [computedTotal, creances]
+                $ref: "#/components/schemas/CreanceSummary"
+          required: [computedTotal, accounts, creances]
 
     BillingImportResult:
       type: object
@@ -2369,18 +2991,38 @@ components:
           example: 1
         clientsCreated:
           type: integer
+          description: New Client rows created during this run.
           example: 4
+        accountsCreated:
+          type: integer
+          description: New Account rows created during this run.
+          example: 5
+        accountsUpdated:
+          type: integer
+          description: Existing Account rows whose billing fields were refreshed.
+          example: 0
         creancesCreated:
           type: integer
+          description: New Creance rows created under new accounts.
           example: 5
         creancesUpdated:
           type: integer
           description: >
-            Existing créances (matched by custcode) whose billing fields were
-            refreshed — their status and client link are never touched.
+            Existing Creance rows whose billing-owned fields were refreshed
+            — their status, assigned collector, and relance stage are never
+            touched.
+          example: 0
+        multiCreanceAccountsFound:
+          type: integer
+          description: >
+            Number of accounts that had more than one créance when an import
+            row matched them. This is a defensive case and should normally be
+            0; a nonzero value means the account somehow gained extra créances
+            outside the normal import flow and is worth investigating.
           example: 0
       required:
-        [recordsProcessed, recordsSkipped, clientsCreated, creancesCreated, creancesUpdated]
+        [recordsProcessed, recordsSkipped, clientsCreated, accountsCreated,
+         accountsUpdated, creancesCreated, creancesUpdated, multiCreanceAccountsFound]
 
     RelanceRunSummary:
       type: object
@@ -2472,6 +3114,22 @@ components:
           maxLength: 500
           description: Reason for blacklisting, or null to clear it.
           example: "Disputed amount"
+
+    SetRelanceStageRequest:
+      type: object
+      description: >
+        Manual relance-stage override. `relanceStage` is bounded by the
+        highest stage currently defined in `RELANCE_STAGES` (3 today). The
+        current stages are 1 (SMS, 7 days), 2 (EMAIL, 30 days), 3
+        (CALL_DUE, 60 days); 0 means "no reminder due yet."
+      properties:
+        relanceStage:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: Target relance stage.
+          example: 2
+      required: [relanceStage]
 
     CreateInteractionRequest:
       type: object

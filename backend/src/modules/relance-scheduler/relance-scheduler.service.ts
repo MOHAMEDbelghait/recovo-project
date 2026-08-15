@@ -58,14 +58,17 @@ export const runRelanceCheck = async (
   now: Date = new Date(),
 ): Promise<RelanceRunSummary> => {
   // No point staging reminders on a resolved/escalated case.
+  // custcode lives on the joined Account now (not a direct Creance column),
+  // so it's loaded via the account relation for the per-row log payload below.
   const creances = await creanceRepo().find({
     where: { status: Not(In([...RELANCE_EXCLUDED_STATUSES])) },
+    relations: { account: true },
     select: {
       id: true,
-      custcode: true,
       status: true,
       relanceStage: true,
       createdAt: true,
+      account: { id: true, custcode: true },
     },
   });
 
@@ -125,7 +128,7 @@ export const runRelanceCheck = async (
       summary.failed += 1;
       logger.warn("Relance scheduler: créance skipped after an error", {
         creanceId: creance.id,
-        custcode: creance.custcode,
+        custcode: creance.account?.custcode ?? null,
         reason: err instanceof Error ? err.message : String(err),
       });
     }

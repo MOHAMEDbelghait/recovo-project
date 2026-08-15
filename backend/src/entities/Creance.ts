@@ -10,7 +10,7 @@ import {
   UpdateDateColumn,
 } from "typeorm";
 import { Decimal } from "decimal.js";
-import { Client } from "./Client.js";
+import { Account } from "./Account.js";
 import { User } from "./User.js";
 import { decimalTransformer } from "../utils/decimalTransformer.js";
 
@@ -41,11 +41,11 @@ export class Creance {
 
   @Index()
   @Column({ type: "varchar2", length: 36 })
-  clientId!: string;
+  accountId!: string;
 
-  @ManyToOne(() => Client, { onDelete: "CASCADE" })
-  @JoinColumn({ name: "clientId" })
-  client!: Client;
+  @ManyToOne(() => Account, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "accountId" })
+  account!: Account;
 
   // Drives the per-user access boundary: services must filter every read/write
   // on this entity by assignedUserId = req.user!.userId (rule 7).
@@ -56,12 +56,6 @@ export class Creance {
   @ManyToOne(() => User, { onDelete: "SET NULL", nullable: true })
   @JoinColumn({ name: "assignedUserId" })
   assignedUser!: User | null;
-
-  // The real-world reference number from the billing export — there is no
-  // separate invoice number in this data source. Also the natural key the
-  // import upserts on, making re-imports idempotent (rule 17).
-  @Column({ type: "varchar2", length: 128, unique: true })
-  custcode!: string;
 
   // Tot_Facture_In
   @Column({
@@ -120,58 +114,19 @@ export class Creance {
   @Column({ type: "timestamp", nullable: true })
   relanceStageUpdatedAt!: Date | null;
 
-  // Commercial — internal rep/agent code for this account.
-  @Column({ type: "varchar2", length: 64, nullable: true })
-  commercialCode!: string | null;
-
-  // Cs_Group — previously used transiently in the import to resolve org name vs
-  // contact name, then discarded. Now also persisted for traceability.
-  // The import resolution logic itself is unchanged; this is an additive store.
-  @Column({ type: "varchar2", length: 64, nullable: true })
-  csGroup!: string | null;
-
-  // Cust_Active_Date — per-account activation date, genuinely varies per row.
-  @Column({ type: "date", nullable: true })
-  accountActiveDate!: Date | null;
-
-  // Cust_Deact_Date — stored raw as requested, but this value was identical
-  // across ALL 848 rows of the reference export (a snapshot/export date, not a
-  // true per-account deactivation date). MUST NOT be used in any business logic.
-  // The relance-scheduler aging calculation is anchored on Creance.createdAt
-  // and must remain so — do not "fix" it to use this field.
-  @Column({ type: "date", nullable: true })
-  accountSnapshotDeactDate!: Date | null;
-
-  // Tot_Facture — raw reference total from the billing export. Display/traceability
-  // only. Creance.amount continues to be driven by Tot_Facture_In exclusively.
-  @Column({ type: "decimal", precision: 12, scale: 2, transformer: decimalTransformer, nullable: true })
-  totalFactureRaw!: Decimal | null;
-
-  // Tot_Facture_Dp — raw billing reference value.
-  @Column({ type: "decimal", precision: 12, scale: 2, transformer: decimalTransformer, nullable: true })
-  totalFactureDp!: Decimal | null;
-
-  // Tot_Facture_Co — raw billing reference value. Known to be 0 in every row of
-  // the reference export, but stored as-is per each import row regardless.
-  @Column({ type: "decimal", precision: 12, scale: 2, transformer: decimalTransformer, nullable: true })
-  totalFactureCo!: Decimal | null;
-
-  // Nbre_Facture_Payer — number of paid invoices, raw billing reference.
-  @Column({ type: "number", nullable: true })
-  paidInvoiceCount!: number | null;
-
-  // total_gc — DISPLAY/REFERENCE ONLY. This value is fully derived:
-  // total_gc = Tot_Facture_In + montant_eng (exact match on all reference rows).
-  // It is NOT independent data. computedTotal and all business math derive
-  // values independently and must NEVER read from this column.
-  @Column({ type: "decimal", precision: 12, scale: 2, transformer: decimalTransformer, nullable: true })
-  totalGcRaw!: Decimal | null;
-
-  // references BL — opaque raw text. No sample data was available at scope time;
-  // actual format/meaning is unconfirmed. Stored as-is; revisit if real imports
-  // reveal a structured format that warrants parsing or typing differently.
+  // references BL — opaque raw text from the source's "references BL" field.
+  // No sample data was available at scope time; actual format/meaning is
+  // unconfirmed. Stored as-is; revisit if real imports reveal a structured
+  // format that warrants parsing or typing differently.
+  //
+  // IMPORTANT: this column is NOT a business key. It is not unique, not
+  // indexed for lookup, and must NEVER be used for import matching, identity,
+  // or any uniqueness check — display/traceability only. A field named
+  // "reference" is easy to mistake for a natural key; do not. The real
+  // identifier of a Creance is its DB-generated UUID `id`, and the natural
+  // key the import upserts on lives on Account.custcode, not here.
   @Column({ type: "varchar2", length: 500, nullable: true })
-  referenceBL!: string | null;
+  reference!: string | null;
 
   @CreateDateColumn({ type: "timestamp" })
   createdAt!: Date;

@@ -23,6 +23,10 @@ export const AUDIT_ACTIONS = {
   // "would have sent via {channel}", nothing is actually transmitted (no
   // SMS/email/voice provider is wired up in this pass).
   RELANCE_STAGE_ADVANCED: "RELANCE_STAGE_ADVANCED",
+  // Written by the manual override endpoint. Deliberately a different action
+  // from RELANCE_STAGE_ADVANCED so the audit trail can distinguish a human
+  // override from the scheduler at a glance.
+  RELANCE_STAGE_MANUALLY_SET: "RELANCE_STAGE_MANUALLY_SET",
 
   INTERACTION_LOGGED: "INTERACTION_LOGGED",
 

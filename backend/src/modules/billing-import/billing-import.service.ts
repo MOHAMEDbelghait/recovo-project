@@ -1,6 +1,7 @@
 import { Decimal } from "decimal.js";
 import type { EntityManager } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
+import { Account } from "../../entities/Account.js";
 import { BillingSyncLog } from "../../entities/BillingSyncLog.js";
 import type { BillingSyncStatus } from "../../entities/BillingSyncLog.js";
 import { Client } from "../../entities/Client.js";
@@ -58,19 +59,34 @@ const buildClientFields = (row: ParsedBillingRow): Partial<Client> => {
   return { ...base, nameField1: row.nomCompte, nameField2: row.prenomCompte };
 };
 
+const buildAccountFields = (row: ParsedBillingRow): Partial<Account> => ({
+  commercialCode: row.commercialCode,
+  csGroup: row.csGroup,
+  accountActiveDate: row.accountActiveDate,
+  accountSnapshotDeactDate: row.accountSnapshotDeactDate,
+  totalFactureRaw: row.totalFactureRaw,
+  totalFactureDp: row.totalFactureDp,
+  totalFactureCo: row.totalFactureCo,
+  paidInvoiceCount: row.paidInvoiceCount,
+  totalGcRaw: row.totalGcRaw,
+});
+
 type RowCounters = {
   clientsCreated: number;
+  accountsCreated: number;
+  accountsUpdated: number;
   creancesCreated: number;
   creancesUpdated: number;
+  multiCreanceAccountsFound: number;
 };
 
 /**
- * Upserts one row. Runs inside a transaction because a new créance and its
- * (possibly new) client are a multi-table write (rule 15).
+ * Upserts one row. Runs inside a transaction because an account/client is a
+ * multi-table write (rule 15). Idempotency is keyed on Account.custcode.
  *
- * Existing créances (matched by custcode) only get their billing-owned fields
- * refreshed — status and clientId are collector-owned state and are never
- * touched here.
+ * Existing créances (looked up under the matched account) only get their
+ * billing-owned fields refreshed — status, assignedUserId, relanceStage and
+ * relanceStageUpdatedAt are collector-owned and are never touched here.
  */
 const importRow = async (
   manager: EntityManager,
@@ -78,45 +94,70 @@ const importRow = async (
   registryCache: Map<string, string>,
   counters: RowCounters,
 ): Promise<void> => {
+  const accountRepo = manager.getRepository(Account);
   const creanceRepo = manager.getRepository(Creance);
   const clientRepo = manager.getRepository(Client);
 
   if (row.totFactureIn === null) {
     throw new Error(`Row ${row.rowNumber}: ${SOURCE_COLUMNS.totFactureIn} is empty`);
   }
+  if (row.custcode === null) {
+    throw new Error(`Row ${row.rowNumber}: ${SOURCE_COLUMNS.custcode} is empty`);
+  }
 
-  const billingFields = {
+  const accountRawFields = buildAccountFields(row);
+
+  const creanceFields = {
     amount: row.totFactureIn,
     unpaidInvoiceCount: row.nbreFactureImpayer!,
     engagedAmount: row.montantEng ?? new Decimal(0),
     cardNum: row.cardNum,
     blacklistReason: row.reasonBlacklist,
     lastSyncedAt: new Date(),
-    // Raw billing columns — billing-owned, updated on every re-import:
-    commercialCode: row.commercialCode,
-    csGroup: row.csGroup,
-    accountActiveDate: row.accountActiveDate,
-    accountSnapshotDeactDate: row.accountSnapshotDeactDate,
-    totalFactureRaw: row.totalFactureRaw,
-    totalFactureDp: row.totalFactureDp,
-    totalFactureCo: row.totalFactureCo,
-    paidInvoiceCount: row.paidInvoiceCount,
-    totalGcRaw: row.totalGcRaw,
-    referenceBL: row.referenceBL,
   };
 
-  const existing = await creanceRepo.findOne({
-    where: { custcode: row.custcode! },
+  const existingAccount = await accountRepo.findOne({
+    where: { custcode: row.custcode },
     select: { id: true },
   });
 
-  if (existing) {
-    await creanceRepo.update({ id: existing.id }, billingFields);
-    counters.creancesUpdated += 1;
+  if (existingAccount) {
+    await accountRepo.update({ id: existingAccount.id }, accountRawFields);
+    counters.accountsUpdated += 1;
+
+    const creances = await creanceRepo.find({
+      where: { accountId: existingAccount.id },
+      select: { id: true, createdAt: true },
+      order: { createdAt: "DESC" },
+    });
+
+    if (creances.length === 0) {
+      await creanceRepo.save(
+        creanceRepo.create({
+          ...creanceFields,
+          accountId: existingAccount.id,
+          status: "PENDING",
+          reference: row.referenceBL,
+        }),
+      );
+      counters.creancesCreated += 1;
+    } else if (creances.length === 1) {
+      await creanceRepo.update({ id: creances[0].id }, creanceFields);
+      counters.creancesUpdated += 1;
+    } else {
+      logger.warn(
+        `Billing import row ${row.rowNumber}: account ${existingAccount.id} has ${creances.length} creances; updating only the most recently created`,
+        { accountId: existingAccount.id, count: creances.length },
+      );
+      counters.multiCreanceAccountsFound += 1;
+      await creanceRepo.update({ id: creances[0].id }, creanceFields);
+      counters.creancesUpdated += 1;
+    }
+
     return;
   }
 
-  // Only new créances need a client resolved — resolving before the custcode
+  // Only new accounts need a client resolved — resolving before the custcode
   // check would create a duplicate standalone client on every re-import.
   const type = resolveClientType(row.csType);
   let clientId: string | null = null;
@@ -148,12 +189,21 @@ const importRow = async (
     registryCache.set(row.numRegistre, clientId);
   }
 
+  const newAccount = await accountRepo.save(
+    accountRepo.create({
+      clientId,
+      custcode: row.custcode,
+      ...accountRawFields,
+    }),
+  );
+  counters.accountsCreated += 1;
+
   await creanceRepo.save(
     creanceRepo.create({
-      ...billingFields,
-      custcode: row.custcode!,
-      clientId,
+      ...creanceFields,
+      accountId: newAccount.id,
       status: "PENDING",
+      reference: row.referenceBL,
     }),
   );
   counters.creancesCreated += 1;
@@ -224,8 +274,11 @@ const importFile = async (
 
   const counters: RowCounters = {
     clientsCreated: 0,
+    accountsCreated: 0,
+    accountsUpdated: 0,
     creancesCreated: 0,
     creancesUpdated: 0,
+    multiCreanceAccountsFound: 0,
   };
   // registryNumber -> clientId, so multi-account orgs resolve without
   // re-querying, and rows within one run can't miss their own client lookup.
@@ -281,8 +334,11 @@ const importFile = async (
     recordsProcessed,
     recordsSkipped,
     clientsCreated: counters.clientsCreated,
+    accountsCreated: counters.accountsCreated,
+    accountsUpdated: counters.accountsUpdated,
     creancesCreated: counters.creancesCreated,
     creancesUpdated: counters.creancesUpdated,
+    multiCreanceAccountsFound: counters.multiCreanceAccountsFound,
   };
 
   fireAudit(

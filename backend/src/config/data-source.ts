@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { DataSource } from "typeorm";
 import { env } from "./env.js";
+import { Account } from "../entities/Account.js";
 import { AuditLog } from "../entities/AuditLog.js";
 import { BillingSyncLog } from "../entities/BillingSyncLog.js";
 import { Client } from "../entities/Client.js";
@@ -27,6 +28,6 @@ export const AppDataSource = new DataSource({
   synchronize: env.NODE_ENV === "development",
   logging: env.NODE_ENV === "development" ? ["error", "warn", "schema"] : ["error"],
 
-  entities: [User, Client, Creance, Document, Interaction, BillingSyncLog, AuditLog, UserPreference],
+  entities: [User, Client, Account, Creance, Document, Interaction, BillingSyncLog, AuditLog, UserPreference],
   migrations: ["src/migrations/*.ts"],
 });

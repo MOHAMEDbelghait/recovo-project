@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RELANCE_STAGES } from "../../constants/relance.js";
 import { CLIENT_TYPE } from "../../entities/Client.js";
 import { CREANCE_STATUS, type Creance } from "../../entities/Creance.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
@@ -41,6 +42,14 @@ export const UpdateCreanceSchema = z.object({
 
 export type UpdateCreanceInput = z.infer<typeof UpdateCreanceSchema>;
 
+const MAX_RELANCE_STAGE = Math.max(...RELANCE_STAGES.map((stage) => stage.stage));
+
+export const SetRelanceStageSchema = z.object({
+  relanceStage: z.number().int().min(0).max(MAX_RELANCE_STAGE),
+});
+
+export type SetRelanceStageInput = z.infer<typeof SetRelanceStageSchema>;
+
 export const ExportCreancesQuerySchema = ListCreancesQuerySchema.extend({
   format: z.enum(["csv", "xlsx"]),
 });
@@ -56,8 +65,47 @@ export interface CreanceClientRef {
   displayName: string;
 }
 
-export type CreanceListItem = Omit<Creance, "client" | "assignedUser"> & {
+/**
+ * Minimal account reference embedded on each créance list/detail item.
+ *
+ * `custcode` is included so the créance list/detail views can show the UI's
+ * "COMPTE" column/link without a second round trip. Just id + custcode — not
+ * the account's full raw billing fields (those live on GET /accounts/:id).
+ *
+ * DESIGN CHOICE (noted for prompt 5's OpenAPI documentation): the client
+ * reference is nested UNDER the account (`account.client`), mirroring the
+ * actual entity graph (Creance → Account → Client) rather than flattened
+ * alongside the account. This keeps the response shape honest about the
+ * 3-tier model and means a future account-without-client edge case wouldn't
+ * need a shape change. Consumers read `creance.account.custcode` for the
+ * "COMPTE" column and `creance.account.client.displayName` for the group
+ * header.
+ */
+export interface CreanceAccountRef {
+  id: string;
+  custcode: string;
   client: CreanceClientRef;
+}
+
+/**
+ * A créance as returned by the list/detail endpoints.
+ *
+ * `client` is no longer a direct Creance relation (it's nested under `account`
+ * after the 3-tier restructure), so the old `Omit<Creance, "client" | ...>`
+ * is replaced with an explicit pick of Creance's own fields plus the embedded
+ * `account` reference (which itself embeds the client reference).
+ *
+ * `amount` and `engagedAmount` are serialized as fixed-point strings (rule 19
+ * — decimal columns come back as Decimal instances via the transformer and are
+ * stringified to avoid floating-point precision loss in the JSON response).
+ */
+export type CreanceListItem = Omit<
+  Creance,
+  "account" | "assignedUser" | "amount" | "engagedAmount"
+> & {
+  amount: string;
+  engagedAmount: string;
+  account: CreanceAccountRef;
 };
 
 export interface PaginatedCreances {

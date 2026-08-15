@@ -33,12 +33,41 @@ export type ClientSummary = {
   updatedAt: Date;
   /** SUM of the client's créance amounts, serialized as a fixed-point string. */
   computedTotal: string;
-  /** COUNT of the client's créances. */
+  /** COUNT of the client's distinct accounts (one per custcode). */
   accountCount: number;
 };
 
+/**
+ * One account under a client, in the client detail's `accounts[]` summary.
+ *
+ * `creanceCount` and `total` are computed from the account's créances at query
+ * time (never stored — same rationale as `computedTotal`). `status` is the
+ * account rollup status derived from its créances' statuses via
+ * `ACCOUNT_ROLLUP_STATUS_PRIORITY` — see that constant for the (currently
+ * unconfirmed) priority assumption. `null` only when the account has no
+ * créances, which doesn't occur for accounts that exist by construction.
+ */
+export type ClientAccountSummary = {
+  id: string;
+  custcode: string;
+  creanceCount: number;
+  /** SUM of this account's créance amounts, serialized as a fixed-point string. */
+  total: string;
+  /** Derived rollup status — see ACCOUNT_ROLLUP_STATUS_PRIORITY. */
+  status: CreanceStatus | null;
+};
+
+/**
+ * One créance in the client detail's flattened `creances[]` list.
+ *
+ * Shape is unchanged from before the Account restructure, except `custcode` is
+ * now sourced from the créance's account (it used to be a direct Creance
+ * column) and `accountId` is added so the flattened view can show which
+ * account each créance belongs to (the UI's "COMPTE" column).
+ */
 export type ClientCreanceItem = {
   id: string;
+  accountId: string;
   custcode: string;
   amount: string;
   unpaidInvoiceCount: number;
@@ -50,7 +79,16 @@ export type ClientCreanceItem = {
   lastSyncedAt: Date;
 };
 
+/**
+ * Client detail now carries BOTH an `accounts[]` summary (the UI's "Comptes"
+ * section) AND a flattened `creances[]` list (the UI's "Toutes les créances"
+ * section). Both views are used on the same page — this is not redundant.
+ *
+ * `computedTotal` stays exactly as before: SUM across ALL of the client's
+ * créances (via all its accounts), computed at query time, never cached.
+ */
 export type ClientDetail = Omit<ClientSummary, "accountCount"> & {
+  accounts: ClientAccountSummary[];
   creances: ClientCreanceItem[];
 };
 

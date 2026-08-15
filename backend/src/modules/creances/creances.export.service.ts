@@ -7,9 +7,15 @@ import type { CreanceListItem, ExportCreancesQuery } from "./creances.types.js";
 
 const EXPORT_BATCH_LIMIT = 500;
 
+/**
+ * Column descriptor for the CSV/XLSX export. `custcode` and `clientDisplayName`
+ * are not direct fields on `CreanceListItem` anymore — they're reached through
+ * the embedded `account` (custcode) and `account.client` (displayName) — so
+ * they're handled as synthetic keys resolved in `resolveCell`.
+ */
 type CsvColumn =
-  | { key: "clientDisplayName"; label: string }
-  | { key: keyof CreanceListItem; label: string };
+  | { key: "custcode" | "clientDisplayName"; label: string }
+  | { key: Exclude<keyof CreanceListItem, "account">; label: string };
 
 const CSV_COLUMNS: CsvColumn[] = [
   { key: "custcode", label: "Custcode" },
@@ -32,18 +38,27 @@ const escapeCsv = (value: unknown): string => {
   return needsQuotes ? `"${escaped}"` : escaped;
 };
 
-const formatCell = (item: CreanceListItem, col: CsvColumn): unknown => {
-  if (col.key === "clientDisplayName") return item.client.displayName;
-  const value = item[col.key];
+/**
+ * Resolves a column value for one créance row. `custcode` and
+ * `clientDisplayName` are pulled from the embedded account/client (they used
+ * to be direct Creance columns / a direct client relation). `amount` and
+ * `engagedAmount` are already fixed-point strings on `CreanceListItem` (the
+ * service serializes them), so no decimal coercion is needed here.
+ */
+const resolveCell = (item: CreanceListItem, col: CsvColumn): unknown => {
+  if (col.key === "custcode") return item.account.custcode;
+  if (col.key === "clientDisplayName") return item.account.client.displayName;
+  return item[col.key];
+};
+
+const formatCsvCell = (item: CreanceListItem, col: CsvColumn): unknown => {
+  const value = resolveCell(item, col);
   if (value instanceof Date) return value.toISOString();
-  if (value && typeof value === "object" && "toFixed" in value) {
-    return (value as { toFixed: (n: number) => string }).toFixed(2);
-  }
   return value;
 };
 
 const buildCsvRow = (item: CreanceListItem): string =>
-  CSV_COLUMNS.map((col) => escapeCsv(formatCell(item, col))).join(",") + "\n";
+  CSV_COLUMNS.map((col) => escapeCsv(formatCsvCell(item, col))).join(",") + "\n";
 
 const writeCsv = async (
   user: UserContext,
@@ -96,12 +111,13 @@ const writeXlsx = async (
     if (items.length === 0) break;
 
     for (const item of items) {
+      // amount/engagedAmount are strings on CreanceListItem; parse to a number
+      // so Excel stores them as numeric cells, not text.
       const values = CSV_COLUMNS.map((col) => {
-        if (col.key === "clientDisplayName") return item.client.displayName;
-        const value = item[col.key];
+        const value = resolveCell(item, col);
         if (value instanceof Date) return value;
-        if (value && typeof value === "object" && "toNumber" in value) {
-          return (value as { toNumber: () => number }).toNumber();
+        if (col.key === "amount" || col.key === "engagedAmount") {
+          return value === null || value === undefined ? null : Number(value);
         }
         return value as unknown;
       });

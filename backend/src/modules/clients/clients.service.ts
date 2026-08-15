@@ -1,11 +1,15 @@
 import { Decimal } from "decimal.js";
 import type { SelectQueryBuilder } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
+import { Account } from "../../entities/Account.js";
 import { Client } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
+import { computeAccountRollupStatus } from "../../constants/accountRollupStatus.js";
 import { AppError } from "../../utils/AppError.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import type {
+  ClientAccountSummary,
+  ClientCreanceItem,
   ClientDetail,
   ClientSortField,
   ClientSummary,
@@ -14,6 +18,7 @@ import type {
 } from "./clients.types.js";
 
 const clientRepo = () => AppDataSource.getRepository(Client);
+const accountRepo = () => AppDataSource.getRepository(Account);
 const creanceRepo = () => AppDataSource.getRepository(Creance);
 
 /**
@@ -64,6 +69,11 @@ const sortExpression = (sortBy: ClientSortField): string => {
  * Client has no assignedUserId of its own — visibility is derived from its
  * créances: a client is in scope for USER iff at least one of its créances is assigned
  * to the requesting user. ADMIN and SUPER_USER bypass this scoping check.
+ *
+ * The créance→client link is now two hops (Creance.accountId → Account.clientId)
+ * after the Account entity was introduced, so the EXISTS subquery joins through
+ * accounts rather than reading a direct creances.clientId column (which no
+ * longer exists — referencing it throws ORA-00904 at runtime).
  */
 const scopeToAssignedUser = <T extends object>(
   qb: SelectQueryBuilder<T>,
@@ -75,7 +85,8 @@ const scopeToAssignedUser = <T extends object>(
         .subQuery()
         .select("1")
         .from(Creance, "assigned")
-        .where("assigned.clientId = client.id")
+        .innerJoin(Account, "assignedAccount", "assignedAccount.id = assigned.accountId")
+        .where("assignedAccount.clientId = client.id")
         .andWhere("assigned.assignedUserId = :userId")
         .getQuery();
       return `EXISTS ${exists}`;
@@ -106,9 +117,13 @@ const list = async (
 
   const rowsQb = baseQb
     .clone()
-    .innerJoin(Creance, "cr", "cr.clientId = client.id")
+    // Creance no longer joins Client directly — reach it via Account
+    // (Creance.accountId → Account.clientId). Same two-hop pattern as
+    // scopeToAssignedUser above.
+    .innerJoin(Account, "acc", "acc.clientId = client.id")
+    .innerJoin(Creance, "cr", "cr.accountId = acc.id")
     .select("SUM(cr.amount)", "computedTotal")
-    .addSelect("COUNT(cr.id)", "accountCount")
+    .addSelect("COUNT(DISTINCT acc.id)", "accountCount")
     .orderBy(sortExpression(sortField), sortDir)
     // Stable tiebreaker so paginated results don't shift across pages when
     // multiple rows share the same sort value.
@@ -141,29 +156,47 @@ const list = async (
 };
 
 /**
- * Detail view: the client plus its créances.
- * ADMIN / SUPER_USER see every créance and can view clients with 0 assigned créances.
- * USER is scoped strictly to créances assigned to their userId and gets 404 if out of scope.
+ * Detail view: the client plus BOTH an `accounts[]` summary (UI "Comptes"
+ * section) AND a flattened `creances[]` list (UI "Toutes les créances"
+ * section). Both views are used on the same page — this is not redundant.
+ *
+ * Scoping (unchanged from before the Account restructure in behavior, just
+ * re-pointed through the new join):
+ * - ADMIN / SUPER_USER see every account + every créance, including accounts
+ *   with 0 créances (which don't occur by construction but are handled).
+ * - USER is scoped strictly to créances assigned to their userId. The client
+ *   is visible iff at least one of its créances is assigned (404, not 403,
+ *   otherwise — same pattern used everywhere else in this project). The
+ *   `accounts[]` summary for a USER is derived from their assigned créances
+ *   only, so unassigned accounts/totals never leak to a scoped caller.
+ *
+ * `computedTotal` stays exactly as before: SUM across ALL of the client's
+ * créances visible to the caller (all of them for ADMIN/SUPER_USER, assigned
+ * ones for USER), computed at query time, never cached.
  */
 const getById = async (user: UserContext, clientId: string): Promise<ClientDetail> => {
   const bypassScope = shouldBypassAssignmentScope(user.role);
-  const creanceWhere = bypassScope
-    ? { clientId }
-    : { clientId, assignedUserId: user.userId };
 
-  const [assignedCreance, client, creances] = await Promise.all([
-    bypassScope
-      ? Promise.resolve(null)
-      : creanceRepo().findOne({
-          where: { clientId, assignedUserId: user.userId },
-          select: { id: true },
-        }),
+  // One round trip: client + (ADMIN only) all accounts skeleton + scoped créances.
+  // For USER, accounts[] is derived from scoped créances only, so we don't
+  // load the all-accounts skeleton — that would surface account custcodes the
+  // caller has no assigned créance on (a scoping leak).
+  const [client, allAccounts, scopedCreances] = await Promise.all([
     clientRepo().findOne({ where: { id: clientId } }),
+    bypassScope
+      ? accountRepo().find({
+          where: { clientId },
+          select: { id: true, custcode: true },
+          order: { custcode: "ASC" },
+        })
+      : Promise.resolve<Account[]>([]),
     creanceRepo().find({
-      where: creanceWhere,
+      where: bypassScope
+        ? { account: { clientId } }
+        : { account: { clientId }, assignedUserId: user.userId },
+      relations: { account: true },
       select: {
         id: true,
-        custcode: true,
         amount: true,
         unpaidInvoiceCount: true,
         engagedAmount: true,
@@ -172,18 +205,83 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
         status: true,
         assignedUserId: true,
         lastSyncedAt: true,
+        createdAt: true,
+        account: { id: true, custcode: true },
       },
-      order: { custcode: "ASC" },
+      order: { account: { custcode: "ASC" }, createdAt: "DESC" },
     }),
   ]);
 
-  if (!client || (!bypassScope && !assignedCreance)) {
+  if (!client) {
+    throw new AppError("Client not found", 404);
+  }
+  // USER visibility: must have ≥1 assigned créance on this client.
+  if (!bypassScope && scopedCreances.length === 0) {
     throw new AppError("Client not found", 404);
   }
 
-  const computedTotal = creances
+  // Group scoped créances by account to compute per-account summaries.
+  const creancesByAccount = new Map<
+    string,
+    { custcode: string; creances: typeof scopedCreances }
+  >();
+  for (const creance of scopedCreances) {
+    const accId = creance.account.id;
+    let entry = creancesByAccount.get(accId);
+    if (!entry) {
+      entry = { custcode: creance.account.custcode, creances: [] };
+      creancesByAccount.set(accId, entry);
+    }
+    entry.creances.push(creance);
+  }
+
+  // accounts[]: for ADMIN, start from the full account skeleton (so accounts
+  // with 0 créances still appear); for USER, only accounts with assigned
+  // créances. Both paths then enrich from the grouped créances.
+  const accountRows = bypassScope
+    ? allAccounts.map((acc) => ({
+        id: acc.id,
+        custcode: acc.custcode,
+        creances: creancesByAccount.get(acc.id)?.creances ?? [],
+      }))
+    : Array.from(creancesByAccount.entries()).map(([id, entry]) => ({
+        id,
+        custcode: entry.custcode,
+        creances: entry.creances,
+      }));
+
+  const accounts: ClientAccountSummary[] = accountRows
+    .map(({ id, custcode, creances }) => ({
+      id,
+      custcode,
+      creanceCount: creances.length,
+      total: creances
+        .reduce((sum, c) => sum.plus(c.amount), new Decimal(0))
+        .toFixed(2),
+      status: computeAccountRollupStatus(creances.map((c) => c.status)),
+    }))
+    // Stable order by custcode — matches the creances[] ordering below.
+    .sort((a, b) => a.custcode.localeCompare(b.custcode));
+
+  // Client-level computedTotal: SUM across ALL scoped créances (unchanged
+  // behavior — all for ADMIN/SUPER_USER, assigned for USER).
+  const computedTotal = scopedCreances
     .reduce((sum, creance) => sum.plus(creance.amount), new Decimal(0))
     .toFixed(2);
+
+  const creances: ClientCreanceItem[] = scopedCreances.map((creance) => ({
+    id: creance.id,
+    accountId: creance.account.id,
+    custcode: creance.account.custcode,
+    amount: creance.amount.toFixed(2),
+    unpaidInvoiceCount: creance.unpaidInvoiceCount,
+    engagedAmount: creance.engagedAmount.toFixed(2),
+    cardNum: creance.cardNum,
+    blacklistReason: creance.blacklistReason,
+    status: creance.status,
+    assignedUserId: creance.assignedUserId,
+    lastSyncedAt: creance.lastSyncedAt,
+  }));
 
   return {
     id: client.id,
@@ -200,18 +298,8 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     createdAt: client.createdAt,
     updatedAt: client.updatedAt,
     computedTotal,
-    creances: creances.map((creance) => ({
-      id: creance.id,
-      custcode: creance.custcode,
-      amount: creance.amount.toFixed(2),
-      unpaidInvoiceCount: creance.unpaidInvoiceCount,
-      engagedAmount: creance.engagedAmount.toFixed(2),
-      cardNum: creance.cardNum,
-      blacklistReason: creance.blacklistReason,
-      status: creance.status,
-      assignedUserId: creance.assignedUserId,
-      lastSyncedAt: creance.lastSyncedAt,
-    })),
+    accounts,
+    creances,
   };
 };
 

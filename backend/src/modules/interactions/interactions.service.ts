@@ -60,10 +60,12 @@ const create = async (
   const hasAccess = await CreancesService.canAccessCreance(user, creanceId);
   if (!hasAccess) throw new AppError("Créance not found", 404);
 
-  // Load creance to get clientId and current status (needed for side-effect decision).
+  // Load creance to get clientId (now reached via the account relation, not a
+  // direct Creance column) and current status (needed for side-effect decision).
   const creance = await creanceRepo().findOne({
     where: { id: creanceId },
-    select: { id: true, clientId: true, status: true },
+    relations: { account: true },
+    select: { id: true, status: true, account: { id: true, clientId: true } },
   });
   if (!creance) throw new AppError("Créance not found", 404);
 
@@ -86,7 +88,7 @@ const create = async (
     const saved = await manager.getRepository(Interaction).save(
       manager.getRepository(Interaction).create({
         creanceId,
-        clientId: creance.clientId,
+        clientId: creance.account.clientId,
         type: dto.type,
         notes: dto.notes,
         promisedAmount,

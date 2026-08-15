@@ -13,10 +13,11 @@ const router = Router();
 router.use(protect, requireRole(UserRole.SUPER_USER));
 
 /**
- * Idempotency (rule 17): natural uniqueness on Creance.custcode — re-uploading
- * the same export updates existing créances in place (never their status or
- * client link) instead of creating duplicates, so a retried or double-clicked
- * upload is harmless.
+ * Idempotency (rule 17): natural uniqueness on Account.custcode — re-uploading
+ * the same export updates existing accounts and their billing-owned créance
+ * fields (never status, assigned collector, relanceStage, or client link)
+ * instead of creating duplicates, so a retried or double-clicked upload is
+ * harmless.
  */
 router.post("/", acceptBillingFile, importBillingFile);
 

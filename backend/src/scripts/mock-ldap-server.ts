@@ -7,7 +7,7 @@ const SUFFIX = "dc=corp,dc=local";
 const mockUsers: Record<string, string> = {
   admin: "Mohamed123!",
   mohamed: "1452",
-  johndoe: "Password123!",
+  mounib: "123!",
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

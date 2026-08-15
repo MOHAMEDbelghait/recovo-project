@@ -37,8 +37,11 @@ export type BillingImportSummary = {
   recordsProcessed: number;
   recordsSkipped: number;
   clientsCreated: number;
+  accountsCreated: number;
+  accountsUpdated: number;
   creancesCreated: number;
   creancesUpdated: number;
+  multiCreanceAccountsFound: number;
 };
 
 /**
