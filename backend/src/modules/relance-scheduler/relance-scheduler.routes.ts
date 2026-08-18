@@ -12,7 +12,7 @@ router.use(protect, requireRole(UserRole.ADMIN, UserRole.SUPER_USER));
 
 /**
  * Idempotency (rule 17): runRelanceCheck only writes on genuine forward
- * movement of relanceStage — calling it twice in a row with no time
+ * movement of relanceStepIndex — calling it twice in a row with no time
  * passing is a no-op the second time (no re-advance, no double audit
  * entry). Safe to retry.
  */

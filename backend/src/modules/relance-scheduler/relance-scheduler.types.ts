@@ -1,11 +1,22 @@
-import type { RelanceChannel } from "../../constants/relance.js";
+import type { ActorType, RelanceActionLabel, TrackId } from "../../constants/relance.js";
+
+/** Short key for each track in the API response's byTrack breakdown. */
+export type TrackLetter = "A" | "B" | "C" | "D";
+
+export interface RelanceTrackCounts {
+  /** Créances resolved onto this track and considered during the run. */
+  checked: number;
+  /** Créances on this track whose relanceStepIndex moved forward. */
+  advanced: number;
+}
 
 /**
- * Per-stage breakdown of how many créances advanced to that stage during
- * one scheduler run. Stage keys are stringified numbers (1, 2, 3) so the
- * shape is JSON-friendly for the API response.
+ * Per-track breakdown of how many créances were checked/advanced during one
+ * scheduler run. Replaces the old byStage breakdown — step numbers mean
+ * different things on different tracks, so a step-keyed breakdown no longer
+ * makes sense.
  */
-export type RelanceStageBreakdown = Record<string, number>;
+export type RelanceTrackBreakdown = Record<TrackLetter, RelanceTrackCounts>;
 
 /**
  * Summary returned by runRelanceCheck — same "show real numbers, not just a
@@ -14,12 +25,12 @@ export type RelanceStageBreakdown = Record<string, number>;
 export interface RelanceRunSummary {
   /** Créances actually considered (excluded statuses filtered out). */
   checked: number;
-  /** Créances whose relanceStage moved forward. */
+  /** Créances whose relanceStepIndex moved forward. */
   advanced: number;
   /** Créances that threw an error and were skipped (rule 15 bulk pattern). */
   failed: number;
-  /** How many of the `advanced` count landed on each stage. */
-  byStage: RelanceStageBreakdown;
+  /** Per-track checked/advanced totals. */
+  byTrack: RelanceTrackBreakdown;
 }
 
 /**
@@ -35,9 +46,11 @@ export interface RelanceActor {
 }
 
 export interface RelanceAuditPayload {
-  fromStage: number;
-  toStage: number;
-  channel: RelanceChannel;
+  track: TrackId;
+  fromStepIndex: number;
+  toStepIndex: number;
+  actionLabel: RelanceActionLabel;
+  actor: ActorType;
   daysSinceCreation: number;
   // The whole point of this audit entry: it stands in for the actual send
   // step until a real provider is wired up. The string "would have sent" is

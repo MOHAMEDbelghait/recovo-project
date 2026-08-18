@@ -5,8 +5,8 @@ info:
     API for authentication, user (whitelist) management, billing-export
     import, assignment-scoped client/account/créance reads, créance
     (re)assignment, créance document upload/download backed by
-    SeaweedFS, relance-stage scheduling based on aging, créance
-    status/blacklist updates, manual relance-stage override, interactions,
+    SeaweedFS, relance-track scheduling based on aging, créance
+    status/blacklist updates, manual relance-step override, interactions,
     audit logs, and user preferences.
     This document covers only the modules actually implemented in the
     codebase today.
@@ -41,7 +41,9 @@ info:
       case.
 
     See `Account` and `Creance` schemas for the unconfirmed account
-    rollup-status priority and the relance scheduler limitations.
+    rollup-status priority. See the `Relance Scheduler` tag description
+    for the full relance track model (track selection, the four step
+    tables, and the Track C unreachability limitation).
   version: "2.0.0"
 servers:
   - url: /api
@@ -71,11 +73,11 @@ tags:
     description: >
       Assignment-scoped créance listing, export, SUPER_USER-level
       (re)assignment, SUPER_USER-level status/blacklist updates, and
-      ADMIN/SUPER_USER manual relance-stage override. Listing is not
+      ADMIN/SUPER_USER manual relance-step override. Listing is not
       role-gated — ADMIN/SUPER_USER see every créance and may filter by
       assignee, while USER only ever sees créances assigned to them.
       Assignment and status/blacklist edits are gated to SUPER_USER only
-      (ADMIN cannot assign or edit status); the relance-stage override is
+      (ADMIN cannot assign or edit status); the relance-step override is
       gated to ADMIN or SUPER_USER.
   - name: Documents
     description: >
@@ -98,12 +100,137 @@ tags:
       and the detail endpoint returns the full entry including payload.
   - name: Relance Scheduler
     description: >
-      Daily scheduled job that advances a `relanceStage` counter on each
-      active créance based on days since `createdAt`. Actual SMS/email
-      sending is explicitly out of scope for this pass — the audit log
-      entry IS the "send" step (its payload literally says "would have
-      sent via {channel}"). Admin-only manual trigger endpoint for testing
+      Daily scheduled job that advances a `relanceStepIndex` counter on
+      each active créance based on days since `createdAt`, within
+      whichever of four relance **tracks** currently applies to that
+      créance. Actual SMS/email/letter/call sending is explicitly out of
+      scope for this pass — every step is a tracked, audited "would have
+      happened" stub; the audit log entry IS the "send" step (its payload
+      literally says "would have sent via {actor}"). ADMIN/SUPER_USER-only
+      manual trigger endpoint (`POST /relance-scheduler/run`) for testing
       without waiting for the cron schedule.
+
+
+      ### Track selection
+
+      Track selection replaces the old universal `RELANCE_STAGES` model
+      (a single 0-3 scale shared by every créance). There is no such
+      universal scale anymore. Track selection is by **amount alone** —
+      never by whether the client is an individual or an organization —
+      except for the Track C vs. Track D split, which additionally checks
+      whether the owning `Account` has a `phone` on file:
+
+
+      1. amount >= 200,000 DZD → **Track A**
+      2. 30,000 DZD <= amount < 200,000 DZD → **Track B**
+      3. amount < 30,000 DZD AND `Account.phone` is set → **Track C**
+      4. amount < 30,000 DZD AND `Account.phone` is null → **Track D**
+
+
+      Track selection is recomputed **fresh on every scheduler run** (and
+      on every manual override), never cached on the créance. A créance
+      can move between tracks over its lifetime — e.g. a partial payment
+      drops its amount below 30,000, or a collector adds a phone number to
+      the account. `relanceStepIndex` carries **no meaning across a track
+      change**: two créances both at `relanceStepIndex` 2 could be at
+      completely different points in completely different sequences, and a
+      créance that crosses tracks does not preserve any notion of
+      "equivalent progress" in its new track — the scheduler simply
+      compares the new track's steps against the existing index using the
+      same "advance only if greater" rule.
+
+
+      **⚠️ Known, deliberate, temporary limitation — Track C is presently
+      unreachable in practice.** Nothing in the system currently populates
+      `Account.phone` (see the `Account` schema) — there is no billing
+      import support for it and no edit endpoint yet, pending a future IT
+      data source. As a result, every créance under 30,000 DZD currently
+      resolves to Track D, regardless of whether the real customer
+      actually has a phone on file. This is not a bug: Track C's step
+      table below is real and implemented, but it will not be exercised —
+      and its audit entries will not appear — until phone numbers start
+      being populated.
+
+
+      ### The four tracks
+
+      Each track is an ordered list of steps. `stepIndex` is the step's
+      position within that track only (not comparable across tracks).
+      `daysSinceCreation` is the age threshold (in days since
+      `Creance.createdAt`) at which the step becomes due — this is a known
+      approximation of "days overdue," not a precise figure, since
+      `Cust_Deact_Date` (a constant snapshot date across every imported
+      row) is never used for aging. `actor` is a fixed label for who is
+      responsible for the step — **not** a real `User` account; none of
+      these actors have logins or endpoint access. Transcribed directly
+      from `constants/relance.ts`.
+
+
+      **Track A** — amount >= 200,000 DZD
+
+      | stepIndex | daysSinceCreation | actionLabel | actor |
+      |---|---|---|---|
+      | 0 | 1 | COLLECT_DATA_DES | BDC |
+      | 1 | 3 | REMINDER_MAIL_CALL | BDC |
+      | 2 | 30 | REMINDER_LETTER | ANEP |
+      | 3 | 45 | REMINDER_MAIL_CALL_2 | BDC |
+      | 4 | 60 | INITIATE_AMICABLE_RECOVERY | COLLECTION_AGENCY |
+      | 5 | 120 | REMINDER_LETTER_2 | COLLECTION_AGENCY |
+      | 6 | 140 | NOTICE_SERVED_BY_BAILIFF | BDC |
+      | 7 | 150 | LEGAL_ACTION | LAWYER |
+
+
+      **Track B** — 30,000 DZD <= amount < 200,000 DZD
+
+      | stepIndex | daysSinceCreation | actionLabel | actor |
+      |---|---|---|---|
+      | 0 | 1 | COLLECT_DATA_DES | BDC |
+      | 1 | 3 | REMINDER_MAIL_CALL | BDC |
+      | 2 | 15 | REMINDER_MAIL_CALL_2 | BDC |
+      | 3 | 30 | REMINDER_LETTER | ANEP |
+      | 4 | 45 | INITIATE_AMICABLE_RECOVERY | COLLECTION_AGENCY |
+      | 5 | 150 | REMINDER_LETTER_2 | ANEP |
+
+
+      **Track C** — amount < 30,000 DZD, `Account.phone` set (⚠️ currently
+      unreachable — see above)
+
+      | stepIndex | daysSinceCreation | actionLabel | actor |
+      |---|---|---|---|
+      | 0 | 1 | COLLECT_DATA_DES | BDC |
+      | 1 | 3 | REMINDER_SMS | BDC |
+      | 2 | 15 | REMINDER_SMS_2 | BDC |
+      | 3 | 30 | REMINDER_LETTER | ALGERIE_POSTE |
+      | 4 | 45 | INITIATE_AMICABLE_RECOVERY | COLLECTION_AGENCY |
+      | 5 | 150 | REMINDER_LETTER_2 | ALGERIE_POSTE |
+
+
+      **Track D** — amount < 30,000 DZD, `Account.phone` null (today, this
+      is every sub-30,000 créance)
+
+      | stepIndex | daysSinceCreation | actionLabel | actor |
+      |---|---|---|---|
+      | 0 | 1 | COLLECT_DATA_DES | BDC |
+      | 1 | 60 | REMINDER_LETTER | ALGERIE_POSTE |
+      | 2 | 120 | REFRESH_CONTACT_LIST | BDC |
+      | 3 | 150 | REMINDER_LETTER_1 | ALGERIE_POSTE |
+
+
+      ### Actors
+
+      `BDC`, `ANEP`, `ALGERIE_POSTE`, `COLLECTION_AGENCY`, `LAWYER` are
+      fixed track-only labels describing which party is responsible for a
+      step. They are **not** real `User` accounts — no endpoint grants
+      them access to anything, and they cannot log in.
+
+
+      ### Nothing is actually sent
+
+      No SMS, email, letter, or call is dispatched by any of this. Every
+      step is a tracked, audited "would have happened" stub — the audit
+      entry's payload literally says "would have sent via {actor} …
+      nothing transmitted." This is unchanged from before this
+      restructuring.
 
 security:
   - bearerAuth: []
@@ -603,8 +730,10 @@ paths:
         - Accounts are matched by `custcode`. Existing accounts get their
           billing reference fields refreshed. The most recently created
           créance under that account gets its billing-owned fields refreshed.
-          Collector-owned fields (`status`, `assignedUserId`, `relanceStage`)
-          and the client link are **never** overwritten.
+          Collector-owned fields (`status`, `assignedUserId`,
+          `relanceStepIndex`) and the client link are **never** overwritten.
+          `Account.phone` and `Client.email` are also never touched by
+          import — see the `Account`/`Client` schemas.
 
         - A defensive self-heal exists for accounts that somehow have more
           than one créance: only the most recently created créance is updated,
@@ -692,7 +821,7 @@ paths:
   /relance-scheduler/run:
     post:
       tags: [Relance Scheduler]
-      summary: Manually trigger a relance-stage sweep
+      summary: Manually trigger a relance-track sweep
       description: >
         Runs the same `runRelanceCheck` the daily cron job runs, on demand.
         For testing without waiting for a real day to pass or for the cron
@@ -701,12 +830,18 @@ paths:
         triggers.
 
 
+        Each créance's track (A/B/C/D) is resolved fresh on this run from
+        its current amount and `Account.phone` — see the `Relance
+        Scheduler` tag description for the full track model, the four
+        step tables, and the Track C unreachability limitation.
+
+
         Aging is anchored on `Creance.createdAt` — "days since we started
         tracking this case," NOT true days since the invoice became
         overdue. `Cust_Deact_Date` is a constant snapshot date across
         every row of the source file and was deliberately never imported,
-        so this is a known approximation. Do not treat `relanceStage` as
-        more precise than that.
+        so this is a known approximation. Do not treat `relanceStepIndex`
+        as more precise than that.
 
 
         Créances whose `status` is `PAID`, `DISPUTED`, `LEGAL`, or
@@ -715,17 +850,15 @@ paths:
 
 
         **Idempotency (rule 17):** only genuine forward movement of
-        `relanceStage` writes anything. Calling this twice in a row with
-        no time passing is a no-op the second time — no re-advance, no
-        double audit entry. Safe to retry.
+        `relanceStepIndex` writes anything, per créance. Calling this
+        twice in a row with no time passing is a no-op the second time —
+        no re-advance, no double audit entry. Safe to retry.
 
 
-        **The audit entry IS the "send" step for now.** No SMS/email/voice
-        provider is wired up in this pass; the audit payload literally
-        says "would have sent via {channel} … nothing transmitted" so the
-        audit trail is unambiguous. `CALL_DUE` (stage 3) is not an
-        automated send at all — it means "a collector should call,"
-        surfaced via the audit log / créance state, never auto-dialed.
+        **The audit entry IS the "send" step for now.** No SMS/email/
+        letter/call provider is wired up in this pass; the audit payload
+        literally says "would have sent via {actor} … nothing
+        transmitted" so the audit trail is unambiguous.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1398,29 +1531,44 @@ paths:
                     message: "Target user not found"
                     requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
-  /creances/{id}/relance-stage:
+  /creances/{id}/relance-step:
     patch:
       tags: [Créances]
-      summary: Manually override a créance's relance stage
+      summary: Manually override a créance's relance step
       description: >
-        Sets `relanceStage` and `relanceStageUpdatedAt` for a single créance,
-        bypassing the aging-based scheduler for one write. Gated to ADMIN or
-        SUPER_USER. A request that does not change the current stage is
-        rejected as a no-op (`400`).
+        Sets `relanceStepIndex` and `relanceStepUpdatedAt` for a single
+        créance, bypassing the aging-based scheduler for one write. Gated
+        to ADMIN or SUPER_USER. A request that does not change the current
+        step index is rejected as a no-op (`400`).
 
 
-        The `relanceStage` body value is bounded by the highest stage defined
-        in `RELANCE_STAGES` (currently 3). Stage 0 means "no reminder due yet";
-        1 = SMS (7 days), 2 = EMAIL (30 days), 3 = CALL_DUE (60 days).
+        **The valid range depends on the créance's currently applicable
+        track** (see the `Relance Scheduler` tag description for the full
+        track model): the créance's track is resolved fresh from its
+        current amount and `Account.phone` at request time, and
+        `relanceStepIndex` must be between 0 and that track's highest
+        `stepIndex` (7 for Track A, 5 for Track B or C, 3 for Track D). A
+        value above that bound is rejected with `400` and an error message
+        naming the resolved track, e.g. "relanceStepIndex must be between
+        0 and 3 for this créance's current track (TRACK_D)".
 
 
-        **Important limitation:** this does NOT reset the aging anchor.
-        `Creance.createdAt` is unchanged, so the next scheduler run will
-        recompute the same days-since-creation stage and, if that computed
-        stage is higher than the manually set value, will silently overwrite
-        it back upward. Setting a stage that is higher than the computed one
-        sticks permanently, because the scheduler only ever advances
-        (`target.stage > creance.relanceStage`) and never reverts.
+        **Important limitations:**
+
+        - This does NOT reset the aging anchor. `Creance.createdAt` is
+          unchanged, so the next scheduler run will recompute the same
+          days-since-creation step and, if that computed step is higher
+          than the manually set value, will silently overwrite it back
+          upward. Setting a step that is higher than the computed one
+          sticks permanently, because the scheduler only ever advances
+          (`target.stepIndex > creance.relanceStepIndex`) and never
+          reverts.
+
+        - The track itself can change between when this is set and when
+          the scheduler next checks it (e.g. a re-import changes the
+          amount, or a phone number is added). `relanceStepIndex` carries
+          no meaning across a track change — a value that was valid on the
+          old track may not correspond to any real step on the new one.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1431,10 +1579,10 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SetRelanceStageRequest"
+              $ref: "#/components/schemas/SetRelanceStepRequest"
       responses:
         "200":
-          description: Relance stage updated.
+          description: Relance step updated.
           content:
             application/json:
               schema:
@@ -1447,8 +1595,9 @@ paths:
                     $ref: "#/components/schemas/CreanceListItem"
         "400":
           description: >
-            Validation failure — missing/invalid `relanceStage` value, or the
-            requested value equals the current stage (no-op).
+            Validation failure — missing/invalid `relanceStepIndex` value
+            (including a value above the current track's highest step),
+            or the requested value equals the current step index (no-op).
           content:
             application/json:
               schema:
@@ -2314,6 +2463,17 @@ components:
         `LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > PAID`.
         This priority is an assumption, NOT a confirmed business rule, and
         may change.
+
+
+        **`phone` — not populated by anything today.** It exists for a
+        planned future data source that is not yet connected: today's
+        billing import has no phone column to import, and there is
+        currently no edit endpoint for `Account` records. Every account's
+        `phone` is `null` today. This field is also what the relance
+        scheduler reads to decide Track C vs. Track D — see the `Relance
+        Scheduler` tag description, including the note that Track C is
+        presently unreachable as a direct consequence of `phone` never
+        being set.
       properties:
         id:
           type: string
@@ -2377,6 +2537,16 @@ components:
             total_gc — DISPLAY/REFERENCE ONLY. Derived on the reference data;
             not used for business math.
           example: "155000.00"
+        phone:
+          type: [string, "null"]
+          description: >
+            Contact phone number. NOT populated by today's billing import
+            or any edit endpoint — every account's `phone` is `null`
+            today. Exists for a planned future data source; see the
+            schema description above. A non-null, non-empty value is what
+            "has contact" means for relance track selection (Track C vs.
+            Track D).
+          example: null
         createdAt:
           type: string
           format: date-time
@@ -2388,7 +2558,8 @@ components:
       required:
         [id, clientId, custcode, commercialCode, csGroup, accountActiveDate,
          accountSnapshotDeactDate, totalFactureRaw, totalFactureDp,
-         totalFactureCo, paidInvoiceCount, totalGcRaw, createdAt, updatedAt]
+         totalFactureCo, paidInvoiceCount, totalGcRaw, phone, createdAt,
+         updatedAt]
 
     Client:
       type: object
@@ -2416,6 +2587,16 @@ components:
         by any read endpoint — `GET /clients` and `GET /clients/{id}` both
         omit it from their projections, so it never appears in API responses.
         It is intentionally absent from this response schema.
+
+
+        **`email` — not populated by anything today.** It exists for a
+        planned future data source that is not yet connected: today's
+        billing import has no email column to import, and there is
+        currently no edit endpoint for `Client` records. Every client's
+        `email` is `null` today. Unlike `Account.phone`, it is not
+        currently read by any business logic (relance track selection is
+        driven by `Account.phone` only) — it was captured now per explicit
+        request rather than added piecemeal later.
       properties:
         id:
           type: string
@@ -2455,6 +2636,13 @@ components:
         address:
           type: [string, "null"]
           example: "12 Rue Didouche Mourad, Alger Centre"
+        email:
+          type: [string, "null"]
+          description: >
+            NOT populated by today's billing import or any edit endpoint —
+            every client's `email` is `null` today. See the schema
+            description above.
+          example: null
         createdAt:
           type: string
           format: date-time
@@ -2679,14 +2867,27 @@ components:
           format: date-time
           description: Last time a billing import touched this row.
           example: "2026-08-09T15:20:02.563Z"
-        relanceStage:
+        relanceStepIndex:
           type: integer
           minimum: 0
           default: 0
           description: >
-            Relance (reminder) stage driven by the relance-scheduler job.
-            0 = no reminder due yet; 1 = SMS threshold (7 days); 2 = EMAIL
-            threshold (30 days); 3 = CALL_DUE threshold (60 days).
+            Position within whichever relance **track** currently applies
+            to this créance, driven by the relance-scheduler job. Default
+            0 = no step reached yet.
+
+
+            **This is NOT a universal 0-3 scale** like the old
+            `relanceStage` field it replaced. Its meaning depends entirely
+            on which of the four tracks (A/B/C/D) currently applies to
+            this créance — resolved fresh from the créance's amount and
+            `Account.phone`, never cached. Two créances both at
+            `relanceStepIndex` 2 could be at completely different points
+            in completely different sequences. See the `Relance
+            Scheduler` tag description for the full track model (track
+            selection rules, the four step tables, and the Track C
+            unreachability limitation) — do not read this field in
+            isolation from that.
 
 
             **Known approximation:** aging is anchored on `createdAt` —
@@ -2698,17 +2899,27 @@ components:
             precise than that.
 
 
-            **Manual-override limitation:** a manually decreased stage can be
-            overwritten upward by the next scheduler run, because the scheduler
-            only ever advances (`target.stage > creance.relanceStage`) and
-            never reverts. A manually increased stage is permanent.
+            **Not comparable across a track change:** if a créance's
+            amount (or its account's phone) changes such that it resolves
+            to a different track, `relanceStepIndex` does not carry any
+            notion of "equivalent progress" into the new track — the
+            scheduler simply compares the new track's steps against the
+            existing index using the same "advance only if greater" rule.
+
+
+            **Manual-override limitation:** a manually decreased step index
+            can be overwritten upward by the next scheduler run, because
+            the scheduler only ever advances
+            (`target.stepIndex > creance.relanceStepIndex`) and never
+            reverts. A manually increased step index is permanent (unless
+            it also then falls out of range for a newly-resolved track).
           example: 1
-        relanceStageUpdatedAt:
+        relanceStepUpdatedAt:
           type: [string, "null"]
           format: date-time
           description: >
-            Set when `relanceStage` is advanced by the scheduler or manually
-            overridden. Not touched on a no-op scheduler run.
+            Set when `relanceStepIndex` is advanced by the scheduler or
+            manually overridden. Not touched on a no-op scheduler run.
           example: "2026-08-16T00:05:12.000Z"
         reference:
           type: [string, "null"]
@@ -2733,9 +2944,9 @@ components:
       type: object
       description: >
         The REDUCED créance projection returned inside `ClientDetail.creances`
-        (GET /clients/{id}). The raw billing reference columns (`relanceStage`,
-        `relanceStageUpdatedAt`, `reference`) and `createdAt`/`updatedAt` are
-        NOT included here. `amount` and `engagedAmount` are serialized with
+        (GET /clients/{id}). The raw billing reference columns
+        (`relanceStepIndex`, `relanceStepUpdatedAt`, `reference`) and
+        `createdAt`/`updatedAt` are NOT included here. `amount` and `engagedAmount` are serialized with
         `.toFixed(2)` on this endpoint. Each item carries `accountId` and the
         account `custcode` so the flattened list can be mapped to the
         `accounts[]` section.
@@ -2792,7 +3003,7 @@ components:
       description: >
         The créance projection returned by `GET /creances`,
         `GET /creances/{id}`, `PATCH /creances/{id}` (status/blacklist), and
-        `PATCH /creances/{id}/relance-stage`. The raw billing reference
+        `PATCH /creances/{id}/relance-step`. The raw billing reference
         columns are NOT returned; `amount` and `engagedAmount` serialize via
         `Decimal.toJSON()` (variable precision, see `DecimalString`). The
         `account` embed includes `id` and `custcode`; the `client` reference
@@ -2852,7 +3063,7 @@ components:
             The FULL créance entity (every column on the `creances` table) as
             returned by `PATCH /creances/{id}/assign`. This is the raw entity
             saved by TypeORM with no `select` clause, so it includes all
-            columns (`relanceStage`, `relanceStageUpdatedAt`, `reference`,
+            columns (`relanceStepIndex`, `relanceStepUpdatedAt`, `reference`,
             `createdAt`, `updatedAt`, etc.). It does NOT embed an `account` or
             `client` reference. `amount`/`engagedAmount` serialize via
             `Decimal.toJSON()` (variable precision, see `DecimalString`).
@@ -3024,22 +3235,44 @@ components:
         [recordsProcessed, recordsSkipped, clientsCreated, accountsCreated,
          accountsUpdated, creancesCreated, creancesUpdated, multiCreanceAccountsFound]
 
+    RelanceTrackCounts:
+      type: object
+      description: >
+        Checked/advanced counters for one track within a single relance-
+        scheduler run.
+      properties:
+        checked:
+          type: integer
+          description: Créances resolved onto this track and considered during the run.
+          example: 12
+        advanced:
+          type: integer
+          description: Créances on this track whose `relanceStepIndex` moved forward.
+          example: 2
+      required: [checked, advanced]
+
     RelanceRunSummary:
       type: object
       description: >
         Counters describing what one relance-scheduler sweep actually did.
         Same "show real numbers, not just a success flag" pattern as
-        `BillingImportResult`.
+        `BillingImportResult`. Replaces the old `byStage` breakdown — step
+        numbers mean different things on different tracks (see the
+        `Relance Scheduler` tag description), so a step-keyed breakdown no
+        longer makes sense; `byTrack` is keyed by track letter instead.
       properties:
         checked:
           type: integer
           description: >
             Créances actually considered (excluded statuses — PAID,
             DISPUTED, LEGAL, UNRECOVERED — filtered out before counting).
+            Equal to the sum of `byTrack.*.checked`.
           example: 42
         advanced:
           type: integer
-          description: Créances whose `relanceStage` moved forward.
+          description: >
+            Créances whose `relanceStepIndex` moved forward, across all
+            tracks. Equal to the sum of `byTrack.*.advanced`.
           example: 3
         failed:
           type: integer
@@ -3047,32 +3280,28 @@ components:
             Créances that threw an error and were skipped — one failure
             doesn't abort the whole run (rule 15 bulk pattern, same as
             billing-import). Failures are logged server-side with the
-            créance id.
+            créance id. Not broken out by track.
           example: 0
-        byStage:
+        byTrack:
           type: object
           description: >
-            How many of the `advanced` count landed on each stage. Stage
-            keys are stringified numbers ("1", "2", "3"). Stages with
-            zero advances are still present with value 0 so the shape is
-            stable across runs.
+            Per-track checked/advanced totals. All four keys are always
+            present, even for a track with zero créances this run, so the
+            shape is stable across runs. Track C will typically show
+            `checked: 0` today, since it is presently unreachable (every
+            sub-30,000 créance without a phone on file resolves to Track D
+            instead — see the `Relance Scheduler` tag description).
           properties:
-            "1":
-              type: integer
-              description: Advanced to stage 1 (SMS, 7-day threshold).
-              example: 2
-            "2":
-              type: integer
-              description: Advanced to stage 2 (EMAIL, 30-day threshold).
-              example: 1
-            "3":
-              type: integer
-              description: >
-                Advanced to stage 3 (CALL_DUE, 60-day threshold). Not an
-                automated send — means "a collector should call."
-              example: 0
-          required: ["1", "2", "3"]
-      required: [checked, advanced, failed, byStage]
+            A:
+              $ref: "#/components/schemas/RelanceTrackCounts"
+            B:
+              $ref: "#/components/schemas/RelanceTrackCounts"
+            C:
+              $ref: "#/components/schemas/RelanceTrackCounts"
+            D:
+              $ref: "#/components/schemas/RelanceTrackCounts"
+          required: [A, B, C, D]
+      required: [checked, advanced, failed, byTrack]
 
     MeUser:
       type: object
@@ -3115,21 +3344,25 @@ components:
           description: Reason for blacklisting, or null to clear it.
           example: "Disputed amount"
 
-    SetRelanceStageRequest:
+    SetRelanceStepRequest:
       type: object
       description: >
-        Manual relance-stage override. `relanceStage` is bounded by the
-        highest stage currently defined in `RELANCE_STAGES` (3 today). The
-        current stages are 1 (SMS, 7 days), 2 (EMAIL, 30 days), 3
-        (CALL_DUE, 60 days); 0 means "no reminder due yet."
+        Manual relance-step override. Only `minimum: 0` is enforced at the
+        schema level — there is no fixed upper bound, because the valid
+        range depends on which relance track (A/B/C/D) currently applies
+        to the target créance (Track A has 8 steps, Track B and C have 6,
+        Track D has 4). The service resolves the créance's current track
+        (from its amount and `Account.phone`) and validates the upper
+        bound against it at request time; see
+        `PATCH /creances/{id}/relance-step` and the `Relance Scheduler`
+        tag description for the full track model.
       properties:
-        relanceStage:
+        relanceStepIndex:
           type: integer
           minimum: 0
-          maximum: 3
-          description: Target relance stage.
+          description: Target step index within the créance's current track.
           example: 2
-      required: [relanceStage]
+      required: [relanceStepIndex]
 
     CreateInteractionRequest:
       type: object

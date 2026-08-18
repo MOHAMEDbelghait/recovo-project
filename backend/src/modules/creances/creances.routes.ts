@@ -14,7 +14,7 @@ import {
   CreanceIdParamsSchema,
   ExportCreancesQuerySchema,
   ListCreancesQuerySchema,
-  SetRelanceStageSchema,
+  SetRelanceStepSchema,
   UpdateCreanceSchema,
 } from "./creances.types.js";
 
@@ -48,15 +48,15 @@ router.patch(
   CreancesController.assign,
 );
 
-// PATCH /api/creances/:id/relance-stage — manual relance override
+// PATCH /api/creances/:id/relance-step — manual relance override
 // Gated to ADMIN or SUPER_USER because it bypasses the scheduler's normal
 // aging-based progression. Out-of-scope créances return 404 via canAccessCreance.
 router.patch(
-  "/:id/relance-stage",
+  "/:id/relance-step",
   requireRole(UserRole.ADMIN, UserRole.SUPER_USER),
   validateParams(CreanceIdParamsSchema),
-  validate(SetRelanceStageSchema),
-  CreancesController.setRelanceStage,
+  validate(SetRelanceStepSchema),
+  CreancesController.setRelanceStep,
 );
 
 // GET /api/creances/:id

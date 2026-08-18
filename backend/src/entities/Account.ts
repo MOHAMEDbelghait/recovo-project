@@ -48,6 +48,12 @@ export class Account {
   @Column({ type: "varchar2", length: 64, nullable: true })
   commercialCode!: string | null;
 
+  // Contact phone number. Not populated by today's billing import — added so
+  // collectors can capture it later. This is what "has contact" means for
+  // relance track selection (Track C vs Track D): a non-null, non-empty value.
+  @Column({ type: "varchar2", length: 32, nullable: true })
+  phone!: string | null;
+
   // Cs_Group — previously used transiently in the import to resolve org name vs
   // contact name, then discarded. Now also persisted for traceability.
   // The import resolution logic itself is unchanged; this is an additive store.

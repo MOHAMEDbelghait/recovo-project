@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { RELANCE_STAGES } from "../../constants/relance.js";
 import { CLIENT_TYPE } from "../../entities/Client.js";
 import { CREANCE_STATUS, type Creance } from "../../entities/Creance.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
@@ -42,13 +41,15 @@ export const UpdateCreanceSchema = z.object({
 
 export type UpdateCreanceInput = z.infer<typeof UpdateCreanceSchema>;
 
-const MAX_RELANCE_STAGE = Math.max(...RELANCE_STAGES.map((stage) => stage.stage));
-
-export const SetRelanceStageSchema = z.object({
-  relanceStage: z.number().int().min(0).max(MAX_RELANCE_STAGE),
+// No fixed upper bound here — the valid range depends on which track
+// currently applies to the target créance (Track A has 8 steps, Track D has
+// 4), which can only be resolved once the créance itself is loaded. The
+// service validates the upper bound against the créance's current track.
+export const SetRelanceStepSchema = z.object({
+  relanceStepIndex: z.number().int().min(0),
 });
 
-export type SetRelanceStageInput = z.infer<typeof SetRelanceStageSchema>;
+export type SetRelanceStepInput = z.infer<typeof SetRelanceStepSchema>;
 
 export const ExportCreancesQuerySchema = ListCreancesQuerySchema.extend({
   format: z.enum(["csv", "xlsx"]),

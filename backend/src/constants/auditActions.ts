@@ -18,15 +18,15 @@ export const AUDIT_ACTIONS = {
   CREANCE_CREATED: "CREANCE_CREATED",
   CREANCE_STATUS_CHANGED: "CREANCE_STATUS_CHANGED",
   CREANCE_REASSIGNED: "CREANCE_REASSIGNED",
-  // Written by the relance scheduler when a créance's relanceStage moves
+  // Written by the relance scheduler when a créance's relanceStepIndex moves
   // forward. The audit entry IS the "send" step for now — its payload says
-  // "would have sent via {channel}", nothing is actually transmitted (no
+  // "would have sent via {actor}", nothing is actually transmitted (no
   // SMS/email/voice provider is wired up in this pass).
-  RELANCE_STAGE_ADVANCED: "RELANCE_STAGE_ADVANCED",
+  RELANCE_STEP_ADVANCED: "RELANCE_STEP_ADVANCED",
   // Written by the manual override endpoint. Deliberately a different action
-  // from RELANCE_STAGE_ADVANCED so the audit trail can distinguish a human
+  // from RELANCE_STEP_ADVANCED so the audit trail can distinguish a human
   // override from the scheduler at a glance.
-  RELANCE_STAGE_MANUALLY_SET: "RELANCE_STAGE_MANUALLY_SET",
+  RELANCE_STEP_MANUALLY_SET: "RELANCE_STEP_MANUALLY_SET",
 
   INTERACTION_LOGGED: "INTERACTION_LOGGED",
 

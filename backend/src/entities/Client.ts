@@ -66,6 +66,12 @@ export class Client {
   @Column({ type: "varchar2", length: 500, nullable: true })
   address!: string | null;
 
+  // Not currently used by any business logic (relance track selection is
+  // driven by Account.phone only) — captured now per explicit request rather
+  // than added piecemeal later. Not populated by today's billing import.
+  @Column({ type: "varchar2", length: 255, nullable: true })
+  email!: string | null;
+
   // Birthdate — populated for INDIVIDUAL clients only.
   // NOTICE: This is sensitive personal data (PII). No masking or access-
   // restriction requirement has been specified at this time, so it is stored

@@ -2,6 +2,7 @@ import { IsNull, MoreThanOrEqual, type FindOptionsOrder, type FindOptionsWhere }
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
+import { RELANCE_TRACKS, selectTrack } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { User } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
@@ -289,20 +290,27 @@ const assign = async (
 };
 
 /**
- * Manual relance-stage override. This deliberately bypasses the aging-based
+ * Manual relanceStepIndex override. This deliberately bypasses the aging-based
  * scheduler for a single write, but it does NOT reset the aging anchor:
  * Creance.createdAt is unchanged, so the next scheduler run will recompute the
- * same days-since-creation stage and, if that computed stage is higher than the
- * manually set value, will silently overwrite it back upward. Setting a stage
+ * same days-since-creation step and, if that computed step is higher than the
+ * manually set value, will silently overwrite it back upward. Setting a step
  * that is higher than the computed one sticks permanently, because the scheduler
- * only ever advances (`target.stage > creance.relanceStage`) and never reverts.
- * A true "restart the sequence" feature would need an aging-anchor reset, which
- * is out of scope here.
+ * only ever advances (`target.stepIndex > creance.relanceStepIndex`) and never
+ * reverts. A true "restart the sequence" feature would need an aging-anchor
+ * reset, which is out of scope here.
+ *
+ * Added nuance vs. the old single-stage model: the valid range itself is
+ * track-dependent (Track A has 8 steps, Track D has 4) and is resolved fresh
+ * from the créance's CURRENT amount/phone. If the track changes between when
+ * this is manually set and when the scheduler next checks it, the value that
+ * was valid at write time may no longer correspond to a real step on the new
+ * track — same "no cross-track continuity" simplification the scheduler uses.
  */
-const setRelanceStage = async (
+const setRelanceStep = async (
   actingUser: UserContext,
   creanceId: string,
-  newStage: number,
+  newStepIndex: number,
 ): Promise<CreanceListItem> => {
   const canAccess = await canAccessCreance(actingUser, creanceId);
   if (!canAccess) {
@@ -311,33 +319,49 @@ const setRelanceStage = async (
 
   const creance = await creanceRepo().findOne({
     where: { id: creanceId },
-    select: { id: true, relanceStage: true },
+    relations: { account: true },
+    select: {
+      id: true,
+      amount: true,
+      relanceStepIndex: true,
+      account: { id: true, phone: true },
+    },
   });
   if (!creance) {
     throw new AppError("Créance not found", 404);
   }
 
-  const oldStage = creance.relanceStage;
+  const track = selectTrack(creance.amount, Boolean(creance.account.phone));
+  const maxStepIndex = RELANCE_TRACKS[track].length - 1;
+
+  if (newStepIndex > maxStepIndex) {
+    throw new AppError(
+      `relanceStepIndex must be between 0 and ${maxStepIndex} for this créance's current track (${track})`,
+      400,
+    );
+  }
+
+  const oldStepIndex = creance.relanceStepIndex;
 
   // Rule 27 — empty/no-op update guard.
-  if (newStage === oldStage) {
+  if (newStepIndex === oldStepIndex) {
     throw new AppError("No changes provided", 400);
   }
 
-  // Move relanceStage and its companion timestamp together, exactly as the
-  // scheduler does — these two fields are never written independently.
+  // Move relanceStepIndex and its companion timestamp together, exactly as
+  // the scheduler does — these two fields are never written independently.
   await creanceRepo().update(
     { id: creanceId },
-    { relanceStage: newStage, relanceStageUpdatedAt: new Date() },
+    { relanceStepIndex: newStepIndex, relanceStepUpdatedAt: new Date() },
   );
 
   audit({
     userId: actingUser.userId,
     username: actingUser.username,
-    action: AUDIT_ACTIONS.RELANCE_STAGE_MANUALLY_SET,
+    action: AUDIT_ACTIONS.RELANCE_STEP_MANUALLY_SET,
     entity: "CREANCE",
     entityId: creanceId,
-    payload: { oldStage, newStage },
+    payload: { oldStepIndex, newStepIndex, track },
   }).catch(() => {});
 
   return getById(actingUser, creanceId);
@@ -367,7 +391,7 @@ export const CreancesService = {
   getById,
   update,
   assign,
-  setRelanceStage,
+  setRelanceStep,
   canAccessCreance,
 };
 

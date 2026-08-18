@@ -85,8 +85,10 @@ type RowCounters = {
  * multi-table write (rule 15). Idempotency is keyed on Account.custcode.
  *
  * Existing créances (looked up under the matched account) only get their
- * billing-owned fields refreshed — status, assignedUserId, relanceStage and
- * relanceStageUpdatedAt are collector-owned and are never touched here.
+ * billing-owned fields refreshed — status, assignedUserId, relanceStepIndex
+ * and relanceStepUpdatedAt are collector-owned and are never touched here.
+ * Account.phone and Client.email are also never touched here — neither
+ * exists in the current billing file format.
  */
 const importRow = async (
   manager: EntityManager,

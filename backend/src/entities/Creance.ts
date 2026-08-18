@@ -98,21 +98,25 @@ export class Creance {
   @Column({ type: "timestamp" })
   lastSyncedAt!: Date;
 
-  // Relance (reminder) stage driven by the relance-scheduler job. Anchored on
-  // createdAt — "days since we started tracking this case," NOT true days since
-  // the invoice became overdue (Cust_Deact_Date is a constant snapshot date
+  // Position within whichever relance track currently applies (see
+  // constants/relance.ts — track is selected fresh every time it's evaluated,
+  // from amount + Account.phone, never cached). Anchored on createdAt —
+  // "days since we started tracking this case," NOT true days since the
+  // invoice became overdue (Cust_Deact_Date is a constant snapshot date
   // across every source row and was deliberately never imported). Known
   // approximation; do not treat it as more precise than that anywhere.
-  // Default 0 = no reminder due yet. Advanced only on a real forward move by
-  // the scheduler; untouched on runs that produce no change (rule 17).
+  // Default 0 = no step reached yet. NOT comparable across a track change
+  // (e.g. a re-import moving the créance from Track B to Track A) — a
+  // deliberate simplification, not a bug; a créance that crosses tracks does
+  // not preserve any notion of "equivalent progress" in the new track.
   @Column({ type: "int", default: 0 })
-  relanceStage!: number;
+  relanceStepIndex!: number;
 
-  // Set only when relanceStage actually advances — never touched on a scheduler
-  // run that produces no change, so a "no-op" daily run leaves this column
-  // alone (unlike @UpdateDateColumn, which would bump on any save).
+  // Set only when relanceStepIndex actually advances — never touched on a
+  // scheduler run that produces no change, so a "no-op" daily run leaves this
+  // column alone (unlike @UpdateDateColumn, which would bump on any save).
   @Column({ type: "timestamp", nullable: true })
-  relanceStageUpdatedAt!: Date | null;
+  relanceStepUpdatedAt!: Date | null;
 
   // references BL — opaque raw text from the source's "references BL" field.
   // No sample data was available at scope time; actual format/meaning is
