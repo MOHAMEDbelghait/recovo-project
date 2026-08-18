@@ -79,6 +79,13 @@ tags:
       Assignment and status/blacklist edits are gated to SUPER_USER only
       (ADMIN cannot assign or edit status); the relance-step override is
       gated to ADMIN or SUPER_USER.
+
+
+      Each list row also carries `resolvedTrackId` (which of the four
+      relance tracks currently applies — see the `Relance Tracks`/`Relance
+      Scheduler` tags), and the detail endpoint additionally embeds a full
+      `relanceProgress` timeline so a UI can render it without a second
+      round-trip to `GET /relance-tracks`.
   - name: Documents
     description: >
       Documents attached to a créance (one créance, many documents). File
@@ -98,6 +105,20 @@ tags:
       Append-only audit trail written by backend actions. ADMIN-only read
       access; the list endpoint omits the payload to keep responses small,
       and the detail endpoint returns the full entry including payload.
+  - name: Relance Tracks
+    description: >
+      Read-only reference data for rendering a relance timeline UI. Any
+      authenticated user may call `GET /relance-tracks` — it returns the
+      same static `RELANCE_TRACKS` step definitions documented under the
+      `Relance Scheduler` tag below (the four track tables, actors, and the
+      Track C unreachability limitation all apply identically here), with
+      no créance-specific data. Intended to be fetched once by the
+      frontend and cached indefinitely rather than re-fetched per créance
+      view. `GET /creances` and `GET /creances/{id}` add the per-créance
+      pieces on top of this (`resolvedTrackId` and, on the detail endpoint,
+      the full `relanceProgress` timeline) so a client only needs this
+      endpoint plus one créance read to render the full picture — no
+      second round-trip.
   - name: Relance Scheduler
     description: >
       Daily scheduled job that advances a `relanceStepIndex` counter on
@@ -891,6 +912,39 @@ paths:
                 message: "You do not have permission to perform this action"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
+  /relance-tracks:
+    get:
+      tags: [Relance Tracks]
+      summary: List all four relance tracks' full step definitions
+      description: >
+        Pure static reference data, straight from `RELANCE_TRACKS`
+        (`constants/relance.ts`) — see the `Relance Scheduler` tag
+        description for the full step tables, actor labels, and the Track
+        C unreachability limitation. Any authenticated user may call this
+        — no role gate, no créance-specific info. Meant to be fetched once
+        and cached indefinitely by the frontend, not re-fetched per
+        créance view.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: All four tracks, in a fixed A/B/C/D order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RelanceTrackResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /clients:
     get:
       tags: [Clients]
@@ -1103,7 +1157,11 @@ paths:
         every role. Supports optional sorting by `amount`, `lastSyncedAt`,
         `custcode` (the account custcode), or `createdAt`; defaults to
         `createdAt desc` when `sortBy` is omitted. Each item embeds the
-        account (`id` + `custcode`) and the client nested under the account.
+        account (`id` + `custcode`) and the client nested under the account,
+        plus `resolvedTrackId` — the track (A/B/C/D) resolved fresh from the
+        créance's current amount and `Account.phone` on every read (never
+        cached). Just the id, not the full step array — fetch the step
+        definitions once from `GET /relance-tracks`.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1314,9 +1372,13 @@ paths:
       summary: Get one créance
       description: >
         Returns a single créance, including the embedded `account`
-        (`id` + `custcode`) and the client nested under `account`.
-        Assignment-scoped: a USER not assigned to this créance gets the same
-        404 as for a nonexistent id.
+        (`id` + `custcode`) and the client nested under `account`, plus a
+        self-contained `relanceProgress` timeline (current track, per-step
+        completed/current flags, and — when there's a next step — how far
+        along the créance is toward it, time-wise). No second round-trip
+        to `GET /relance-tracks` is needed to render it. Assignment-scoped:
+        a USER not assigned to this créance gets the same 404 as for a
+        nonexistent id.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1324,7 +1386,7 @@ paths:
         - $ref: "#/components/parameters/CreanceId"
       responses:
         "200":
-          description: The requested créance.
+          description: The requested créance, with its relanceProgress timeline.
           content:
             application/json:
               schema:
@@ -1334,7 +1396,7 @@ paths:
                     type: boolean
                     example: true
                   data:
-                    $ref: "#/components/schemas/CreanceListItem"
+                    $ref: "#/components/schemas/CreanceDetail"
         "400":
           description: The `id` path param is not a valid UUID.
           content:
@@ -1381,7 +1443,10 @@ paths:
               $ref: "#/components/schemas/UpdateCreanceRequest"
       responses:
         "200":
-          description: Créance updated.
+          description: >
+            Créance updated. Returns the same detail shape as
+            `GET /creances/{id}` (including `relanceProgress`), fetched
+            fresh after the write.
           content:
             application/json:
               schema:
@@ -1391,7 +1456,7 @@ paths:
                     type: boolean
                     example: true
                   data:
-                    $ref: "#/components/schemas/CreanceListItem"
+                    $ref: "#/components/schemas/CreanceDetail"
         "400":
           description: >
             Validation failure — empty body, invalid `status` enum value,
@@ -1582,7 +1647,10 @@ paths:
               $ref: "#/components/schemas/SetRelanceStepRequest"
       responses:
         "200":
-          description: Relance step updated.
+          description: >
+            Relance step updated. Returns the same detail shape as
+            `GET /creances/{id}` (including `relanceProgress`, recomputed
+            against the new step index), fetched fresh after the write.
           content:
             application/json:
               schema:
@@ -1592,7 +1660,7 @@ paths:
                     type: boolean
                     example: true
                   data:
-                    $ref: "#/components/schemas/CreanceListItem"
+                    $ref: "#/components/schemas/CreanceDetail"
         "400":
           description: >
             Validation failure — missing/invalid `relanceStepIndex` value
@@ -3001,7 +3069,8 @@ components:
     CreanceListItem:
       type: object
       description: >
-        The créance projection returned by `GET /creances`,
+        The créance projection returned by `GET /creances`, and the base
+        shape embedded (with `relanceProgress` added) in `CreanceDetail` for
         `GET /creances/{id}`, `PATCH /creances/{id}` (status/blacklist), and
         `PATCH /creances/{id}/relance-step`. The raw billing reference
         columns are NOT returned; `amount` and `engagedAmount` serialize via
@@ -3043,6 +3112,14 @@ components:
           type: string
           format: date-time
           example: "2026-08-09T15:20:02.563Z"
+        resolvedTrackId:
+          allOf:
+            - $ref: "#/components/schemas/RelanceTrackId"
+          description: >
+            Resolved fresh via `selectTrack(amount, Account.phone)` on
+            every read — never cached (see the `Relance Scheduler` tag
+            description). Just the track id, not the full step array; look
+            those up once via `GET /relance-tracks`.
         createdAt:
           type: string
           format: date-time
@@ -3053,7 +3130,166 @@ components:
           example: "2026-08-10T08:39:14.000Z"
         account:
           $ref: "#/components/schemas/CreanceAccountRef"
-      required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt, createdAt, updatedAt, account]
+      required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt, resolvedTrackId, createdAt, updatedAt, account]
+
+    CreanceDetail:
+      allOf:
+        - $ref: "#/components/schemas/CreanceListItem"
+        - type: object
+          description: >
+            The créance detail projection returned by `GET /creances/{id}`,
+            `PATCH /creances/{id}`, and `PATCH /creances/{id}/relance-step`
+            — everything `CreanceListItem` has, plus a self-contained
+            `relanceProgress` timeline so a UI can render it without a
+            second round-trip to `GET /relance-tracks`.
+          properties:
+            relanceProgress:
+              $ref: "#/components/schemas/RelanceProgress"
+          required: [relanceProgress]
+
+    RelanceTrackId:
+      type: string
+      description: >
+        Which of the four relance tracks currently applies. See the
+        `Relance Scheduler` tag description for the amount/phone thresholds
+        and full step tables.
+      enum: [TRACK_A, TRACK_B, TRACK_C, TRACK_D]
+      example: TRACK_D
+
+    RelanceActionLabel:
+      type: string
+      description: The action a relance track step represents.
+      enum:
+        - COLLECT_DATA_DES
+        - REMINDER_MAIL_CALL
+        - REMINDER_MAIL_CALL_2
+        - REMINDER_LETTER
+        - REMINDER_LETTER_1
+        - REMINDER_LETTER_2
+        - REMINDER_SMS
+        - REMINDER_SMS_2
+        - INITIATE_AMICABLE_RECOVERY
+        - REFRESH_CONTACT_LIST
+        - NOTICE_SERVED_BY_BAILIFF
+        - LEGAL_ACTION
+
+    RelanceActor:
+      type: string
+      description: >
+        Fixed track-only label for who is responsible for a step. Not a
+        real `User` account — none of these actors have logins or endpoint
+        access.
+      enum: [BDC, ANEP, ALGERIE_POSTE, COLLECTION_AGENCY, LAWYER]
+
+    RelanceTrackStep:
+      type: object
+      description: >
+        One step in a relance track's ordered sequence, straight from
+        `RELANCE_TRACKS` (`constants/relance.ts`).
+      properties:
+        stepIndex:
+          type: integer
+          description: Position within this track only — not comparable across tracks.
+          example: 1
+        daysSinceCreation:
+          type: integer
+          description: >
+            Age threshold, in days since `Creance.createdAt`, at which this
+            step becomes due. A known approximation of "days overdue," not
+            a precise figure (see the `Relance Scheduler` tag description).
+          example: 60
+        actionLabel:
+          $ref: "#/components/schemas/RelanceActionLabel"
+        actor:
+          $ref: "#/components/schemas/RelanceActor"
+      required: [stepIndex, daysSinceCreation, actionLabel, actor]
+
+    RelanceTrackResponse:
+      type: object
+      description: >
+        One track's full, static step definition, as returned by
+        `GET /relance-tracks`.
+      properties:
+        trackId:
+          $ref: "#/components/schemas/RelanceTrackId"
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/RelanceTrackStep"
+      required: [trackId, steps]
+
+    RelanceProgressStepItem:
+      allOf:
+        - $ref: "#/components/schemas/RelanceTrackStep"
+        - type: object
+          description: One timeline step, with the créance's progress flags added.
+          properties:
+            completed:
+              type: boolean
+              description: "`true` when `stepIndex <= currentStepIndex`."
+              example: true
+            isCurrent:
+              type: boolean
+              description: "`true` when `stepIndex === currentStepIndex`."
+              example: false
+          required: [completed, isCurrent]
+
+    RelanceProgressNextStep:
+      allOf:
+        - $ref: "#/components/schemas/RelanceTrackStep"
+        - type: object
+          description: >
+            The step the créance is progressing toward, plus how far along
+            it is time-wise.
+          properties:
+            daysRemaining:
+              type: integer
+              description: "`max(nextStep.daysSinceCreation - daysSinceCreation, 0)`."
+              example: 30
+            progressPercent:
+              type: number
+              description: >
+                0-100. `elapsedDays / intervalDays * 100`, where
+                `intervalDays = nextStep.daysSinceCreation -
+                currentStep.daysSinceCreation` and `elapsedDays =
+                daysSinceCreation - currentStep.daysSinceCreation` (clamped
+                to >= 0 defensively). Clamped to the 0-100 range.
+              example: 50
+          required: [daysRemaining, progressPercent]
+
+    RelanceProgress:
+      type: object
+      description: >
+        Self-contained relance timeline for one créance, embedded on
+        `CreanceDetail` (`GET /creances/{id}`).
+      properties:
+        trackId:
+          $ref: "#/components/schemas/RelanceTrackId"
+        daysSinceCreation:
+          type: integer
+          description: Days since `Creance.createdAt`, floored (see `daysSince`).
+          example: 90
+        currentStepIndex:
+          type: integer
+          description: The créance's `relanceStepIndex`.
+          example: 1
+        steps:
+          type: array
+          description: Every step on the current track, in order, with progress flags.
+          items:
+            $ref: "#/components/schemas/RelanceProgressStepItem"
+        nextStep:
+          allOf:
+            - $ref: "#/components/schemas/RelanceProgressNextStep"
+          nullable: true
+          description: >
+            `null` when `currentStepIndex` is already the track's last
+            step — nothing further to progress toward within this track —
+            or when `currentStepIndex` doesn't correspond to any real step
+            on the current track (e.g. carried over from a different track
+            with more steps; `relanceStepIndex` carries no meaning across a
+            track change). Never throws or produces `NaN` in either case.
+      required: [trackId, daysSinceCreation, currentStepIndex, steps, nextStep]
 
     CreanceFull:
       allOf:

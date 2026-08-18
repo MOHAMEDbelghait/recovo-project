@@ -2,14 +2,16 @@ import { IsNull, MoreThanOrEqual, type FindOptionsOrder, type FindOptionsWhere }
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import { RELANCE_TRACKS, selectTrack } from "../../constants/relance.js";
+import { RELANCE_TRACKS, selectTrack, type TrackId } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { User } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
-import type { CreanceSortField, CreanceListItem, ListCreancesQuery, PaginatedCreances, UpdateCreanceInput } from "./creances.types.js";
+import { daysSince } from "../relance-scheduler/relance-scheduler.helpers.js";
+import { buildRelanceProgress } from "./creances.relanceProgress.js";
+import type { CreanceSortField, CreanceDetail, CreanceListItem, ListCreancesQuery, PaginatedCreances, UpdateCreanceInput } from "./creances.types.js";
 
 const creanceRepo = () => AppDataSource.getRepository(Creance);
 const userRepo = () => AppDataSource.getRepository(User);
@@ -18,11 +20,15 @@ const userRepo = () => AppDataSource.getRepository(User);
  * Fields selected on the embedded account + its nested client for every
  * créance list/detail query. Defined once so list and getById can't drift on
  * which client name fields they load (rule 11 — only what's needed to resolve
- * a display name, not the whole Client).
+ * a display name, not the whole Client). `phone` is included (but never
+ * embedded in the response) because both the list's resolvedTrackId and the
+ * detail's relanceProgress need it for selectTrack — reusing this same join
+ * instead of adding a second query (rule 11).
  */
 const ACCOUNT_CLIENT_SELECT = {
   id: true,
   custcode: true,
+  phone: true,
   client: {
     id: true,
     type: true,
@@ -34,6 +40,13 @@ const ACCOUNT_CLIENT_SELECT = {
     nameField2: true,
   },
 } as const;
+
+/**
+ * Track selection is purely amount + Account.phone, recomputed fresh every
+ * time (never cached — see constants/relance.ts).
+ */
+const resolveCreanceTrack = (creance: Creance): TrackId =>
+  selectTrack(creance.amount, Boolean(creance.account.phone));
 
 const buildListWhere = (
   requestingUser: UserContext,
@@ -102,12 +115,16 @@ const buildListOrder = (
  * fixed-point strings here (rule 19) so the JSON response never carries a
  * float.
  */
-const toListItem = (creance: Creance): CreanceListItem => {
+const toListItem = (
+  creance: Creance,
+  track: TrackId = resolveCreanceTrack(creance),
+): CreanceListItem => {
   const { account, amount, engagedAmount, ...rest } = creance;
   return {
     ...rest,
     amount: amount.toFixed(2),
     engagedAmount: engagedAmount.toFixed(2),
+    resolvedTrackId: track,
     account: {
       id: account.id,
       custcode: account.custcode,
@@ -116,6 +133,25 @@ const toListItem = (creance: Creance): CreanceListItem => {
         displayName: resolveClientDisplayName(account.client),
       },
     },
+  };
+};
+
+/**
+ * Detail projection for GET /creances/:id — everything toListItem returns,
+ * plus the full relanceProgress timeline, self-contained so the frontend
+ * never needs a second round-trip to GET /relance-tracks to render it.
+ */
+const toDetailItem = (creance: Creance, now: Date = new Date()): CreanceDetail => {
+  const track = resolveCreanceTrack(creance);
+  const relanceProgress = buildRelanceProgress(
+    track,
+    creance.relanceStepIndex,
+    daysSince(creance.createdAt, now),
+  );
+
+  return {
+    ...toListItem(creance, track),
+    relanceProgress,
   };
 };
 
@@ -154,7 +190,7 @@ const list = async (
     take: limit,
   });
 
-  const items = rows.map(toListItem);
+  const items = rows.map((row) => toListItem(row));
 
   return { items, page, limit, total };
 };
@@ -162,7 +198,7 @@ const list = async (
 const getById = async (
   requestingUser: UserContext,
   creanceId: string,
-): Promise<CreanceListItem> => {
+): Promise<CreanceDetail> => {
   const canAccess = await canAccessCreance(requestingUser, creanceId);
   if (!canAccess) {
     throw new AppError("Créance not found", 404);
@@ -181,6 +217,7 @@ const getById = async (
       blacklistReason: true,
       status: true,
       lastSyncedAt: true,
+      relanceStepIndex: true,
       createdAt: true,
       updatedAt: true,
       account: ACCOUNT_CLIENT_SELECT,
@@ -191,14 +228,14 @@ const getById = async (
     throw new AppError("Créance not found", 404);
   }
 
-  return toListItem(creance);
+  return toDetailItem(creance);
 };
 
 const update = async (
   actingUser: UserContext,
   creanceId: string,
   dto: UpdateCreanceInput,
-): Promise<CreanceListItem> => {
+): Promise<CreanceDetail> => {
   const canAccess = await canAccessCreance(actingUser, creanceId);
   if (!canAccess) {
     throw new AppError("Créance not found", 404);
@@ -311,7 +348,7 @@ const setRelanceStep = async (
   actingUser: UserContext,
   creanceId: string,
   newStepIndex: number,
-): Promise<CreanceListItem> => {
+): Promise<CreanceDetail> => {
   const canAccess = await canAccessCreance(actingUser, creanceId);
   if (!canAccess) {
     throw new AppError("Créance not found", 404);

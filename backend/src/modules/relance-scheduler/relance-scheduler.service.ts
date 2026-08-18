@@ -5,7 +5,7 @@ import { RELANCE_EXCLUDED_STATUSES, selectTrack } from "../../constants/relance.
 import { Creance } from "../../entities/Creance.js";
 import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
-import { computeTargetStep, TRACK_ID_TO_LETTER } from "./relance-scheduler.helpers.js";
+import { computeTargetStep, daysSince, TRACK_ID_TO_LETTER } from "./relance-scheduler.helpers.js";
 import type {
   RelanceActor,
   RelanceAuditPayload,
@@ -14,11 +14,6 @@ import type {
 } from "./relance-scheduler.types.js";
 
 const creanceRepo = () => AppDataSource.getRepository(Creance);
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
-const daysSince = (createdAt: Date, now: Date): number =>
-  Math.floor((now.getTime() - createdAt.getTime()) / MS_PER_DAY);
 
 const emptyTrackBreakdown = (): RelanceTrackBreakdown => ({
   A: { checked: 0, advanced: 0 },

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CLIENT_TYPE } from "../../entities/Client.js";
 import { CREANCE_STATUS, type Creance } from "../../entities/Creance.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
+import type { ActorType, RelanceActionLabel, TrackId } from "../../constants/relance.js";
 
 export const CREANCE_SORT_FIELDS = ["amount", "lastSyncedAt", "custcode", "createdAt"] as const;
 export type CreanceSortField = (typeof CREANCE_SORT_FIELDS)[number];
@@ -106,6 +107,12 @@ export type CreanceListItem = Omit<
 > & {
   amount: string;
   engagedAmount: string;
+  // Resolved fresh via selectTrack(amount, account.phone) on every read —
+  // never cached (see constants/relance.ts) — just the TrackId, not the
+  // full step array. A client fetches the full step definitions once from
+  // GET /relance-tracks and looks this id up there (rule 32/list-embed
+  // pattern — don't repeat the full track shape on every paginated row).
+  resolvedTrackId: TrackId;
   account: CreanceAccountRef;
 };
 
@@ -115,3 +122,49 @@ export interface PaginatedCreances {
   limit: number;
   total: number;
 }
+
+/** One track step as rendered in a créance's timeline, with progress flags. */
+export interface RelanceProgressStepItem {
+  stepIndex: number;
+  daysSinceCreation: number;
+  actionLabel: RelanceActionLabel;
+  actor: ActorType;
+  completed: boolean;
+  isCurrent: boolean;
+}
+
+/**
+ * The step the créance is progressing toward, plus how far along it is
+ * time-wise. Absent (`null`) when currentStepIndex is already the track's
+ * last step — nothing further to progress toward within this track.
+ */
+export interface RelanceProgressNextStep {
+  stepIndex: number;
+  daysSinceCreation: number;
+  actionLabel: RelanceActionLabel;
+  actor: ActorType;
+  daysRemaining: number;
+  progressPercent: number;
+}
+
+/**
+ * Self-contained relance timeline data for one créance — everything a
+ * timeline UI needs, embedded on the detail response so no second
+ * round-trip to GET /relance-tracks is required to render it.
+ */
+export interface RelanceProgress {
+  trackId: TrackId;
+  daysSinceCreation: number;
+  currentStepIndex: number;
+  steps: RelanceProgressStepItem[];
+  nextStep: RelanceProgressNextStep | null;
+}
+
+/**
+ * The detail response for GET /creances/:id — CreanceListItem plus the full
+ * relanceProgress timeline. Not used for the list endpoint (rule 32 —
+ * list rows stay lightweight; only the detail view embeds the full track).
+ */
+export type CreanceDetail = CreanceListItem & {
+  relanceProgress: RelanceProgress;
+};
