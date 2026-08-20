@@ -55,16 +55,18 @@ const InteractionIcon = ({ type }: { type: InteractionType }) => type === "CALL"
 export function InteractionsPanel({ creanceId }: { creanceId: string }) {
   const { t } = useLocale();
   const queryClient = useQueryClient();
+  const currentCreance = queryClient.getQueryData<CreanceDetail>(["creance", creanceId]);
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<InteractionType>("CALL");
   const [notes, setNotes] = useState("");
   const [hasPromise, setHasPromise] = useState(false);
   const [promisedAmount, setPromisedAmount] = useState("");
   const [promisedDate, setPromisedDate] = useState("");
+  const promiseChangesStatus = currentCreance?.status === "PENDING" || currentCreance?.status === "IN_PROGRESS";
   const query = useQuery({ queryKey: ["interactions", creanceId], queryFn: () => listInteractions(creanceId) });
   const mutation = useMutation({
     mutationFn: () => createInteraction(creanceId, { type, notes: notes.trim(), ...(hasPromise ? { promisedAmount, promisedDate } : {}) }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["interactions", creanceId] }); refreshDossier(queryClient, creanceId); setOpen(false); setNotes(""); setHasPromise(false); setPromisedAmount(""); setPromisedDate(""); toast.success(t("workflow.interactionAdded")); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["interactions", creanceId] }); refreshDossier(queryClient, creanceId); setOpen(false); setNotes(""); setHasPromise(false); setPromisedAmount(""); setPromisedDate(""); toast.success(hasPromise ? t(promiseChangesStatus ? "workflow.interactionAddedWithPromise" : "workflow.interactionAddedPromiseNoStatus") : t("workflow.interactionAdded")); },
     onError: (error) => toast.error(error instanceof Error ? error.message : t("workflow.interactionFailed")),
   });
   const valid = notes.trim().length > 0 && (!hasPromise || (Number(promisedAmount) > 0 && Boolean(promisedDate)));
