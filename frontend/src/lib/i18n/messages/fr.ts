@@ -40,8 +40,7 @@ export const fr: Messages = {
     notifications: "Notifications",
   },
   roles: {
-    ADMIN: "Super Admin",
-    SUPER_USER: "Admin",
+    ADMIN: "Admin",
     USER: "Utilisateur",
   },
   status: {
@@ -194,6 +193,9 @@ export const fr: Messages = {
     bulkAssignFailed: "Impossible d’assigner les créances sélectionnées.",
     assigning: "Assignation...",
     clearSelection: "Effacer la sélection",
+    activeUsers: "Utilisateurs actifs",
+    noActiveUsers: "Aucun utilisateur actif disponible.",
+    usersLoadFailed: "Impossible de charger les utilisateurs actifs.",
   },
   workflow: {
     assign: "Assigner", assignTitle: "Assigner la créance", assignDescription: "Saisissez l’UUID d’un utilisateur actif.", userUuid: "UUID utilisateur", editStatus: "Modifier le statut", editStatusTitle: "Modifier le statut", promiseStatusHint: "Une promesse de paiement doit être enregistrée depuis une interaction.", blacklistReason: "Motif de liste noire (facultatif)", recoveryStep: "Étape de relance", recoveryStepDescription: "{track} · choisissez une étape valide.", step: "Étape {step} · J+{days}", statusUpdated: "Statut mis à jour.", assignmentUpdated: "Créance réassignée.", stepUpdated: "Étape de relance mise à jour.", updateFailed: "Échec de la mise à jour.", assignmentFailed: "Échec de l’assignation.", interactionHistory: "Historique des interactions", addInteraction: "Ajouter une interaction", addInteractionDescription: "Enregistrez un contact réel avec le client.", notes: "Notes de l’interaction", paymentPromise: "Promesse de paiement", promisedAmount: "Montant DZD", interactionAdded: "Interaction ajoutée.", interactionAddedWithPromise: "Interaction et promesse de paiement enregistrées. Le statut est passé à Promesse.", interactionAddedPromiseNoStatus: "Interaction et promesse de paiement enregistrées. Le statut actuel n’a pas été modifié.", interactionFailed: "Échec de l’ajout de l’interaction.", interactionsLoadFailed: "Impossible de charger les interactions.", noInteractions: "Aucune interaction enregistrée.", notesRequired: "Les notes sont obligatoires.", promiseFieldsRequired: "Saisissez un montant positif et une date prévue.", promiseStatusChangeHint: "Cette promesse fera passer le dossier au statut Promesse.", promiseNoStatusChangeHint: "La promesse sera enregistrée, mais le statut actuel du dossier ne changera pas.", promisedAmountLabel: "Montant promis", promisedDateLabel: "Date de paiement promise", paymentPromiseDetails: "Promesse de paiement", charactersRemaining: "{count} caractères restants", saving: "Enregistrement...", call: "Appel", email: "E-mail", sms: "SMS", visit: "Visite",

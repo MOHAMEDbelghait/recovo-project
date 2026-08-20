@@ -1,8 +1,7 @@
 import { UserRole } from "@/types/user";
 
 /**
- * The backend's UserRole enum values don't match the product's role names — this mapping is
- * load-bearing (see PORTAL_CONTEXT.md). It now lives in the `roles` key of each locale's message
+ * Role labels live in the `roles` key of each locale's message
  * dictionary (lib/i18n/messages/*.ts), read via `t(roleKey(role))` (lib/i18n/role-label.ts).
  * Never hardcode a role label anywhere else.
  */
@@ -22,13 +21,13 @@ export type PortalAction =
   | "UPLOAD_DOCUMENT";
 
 const PERMISSIONS: Record<PortalAction, UserRole[]> = {
-  VIEW_CLIENTS: [UserRole.ADMIN, UserRole.SUPER_USER, UserRole.USER],
-  VIEW_DASHBOARD: [UserRole.ADMIN, UserRole.SUPER_USER, UserRole.USER],
-  IMPORT_EXCEL: [UserRole.ADMIN, UserRole.SUPER_USER],
-  EXPORT: [UserRole.ADMIN, UserRole.SUPER_USER, UserRole.USER],
-  EDIT_CREANCE: [UserRole.ADMIN, UserRole.SUPER_USER],
+  VIEW_CLIENTS: [UserRole.ADMIN, UserRole.USER],
+  VIEW_DASHBOARD: [UserRole.ADMIN, UserRole.USER],
+  IMPORT_EXCEL: [UserRole.ADMIN],
+  EXPORT: [UserRole.ADMIN, UserRole.USER],
+  EDIT_CREANCE: [UserRole.ADMIN],
   MANAGE_USERS: [UserRole.ADMIN],
-  UPLOAD_DOCUMENT: [UserRole.ADMIN, UserRole.SUPER_USER, UserRole.USER],
+  UPLOAD_DOCUMENT: [UserRole.ADMIN, UserRole.USER],
 };
 
 /**
@@ -40,5 +39,5 @@ export const can = (role: UserRole | undefined, action: PortalAction): boolean =
   return PERMISSIONS[action].includes(role);
 };
 
-/** ADMIN and SUPER_USER bypass assignment scoping server-side (see queryScoping.ts) — used for UI copy only. */
+/** ADMIN bypasses assignment scoping server-side (see queryScoping.ts) — used for UI copy only. */
 export const isScopedToAssignments = (role: UserRole | undefined): boolean => role === UserRole.USER;

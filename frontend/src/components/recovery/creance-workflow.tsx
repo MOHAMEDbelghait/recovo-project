@@ -39,9 +39,9 @@ export function CreanceActions({ creance }: { creance: CreanceDetail }) {
   const statusMutation = useMutation({ mutationFn: () => updateCreance(creance.id, { status, blacklistReason: blacklistReason || null }), onSuccess: () => { refreshDossier(queryClient, creance.id); setStatusOpen(false); toast.success(t("workflow.statusUpdated")); }, onError: (error) => toast.error(error instanceof Error ? error.message : t("workflow.updateFailed")) });
   const assignmentMutation = useMutation({ mutationFn: () => assignCreance(creance.id, assignedUserId.trim()), onSuccess: () => { refreshDossier(queryClient, creance.id); setAssignmentOpen(false); toast.success(t("workflow.assignmentUpdated")); }, onError: (error) => toast.error(error instanceof Error ? error.message : t("workflow.assignmentFailed")) });
   const stepMutation = useMutation({ mutationFn: () => setRelanceStep(creance.id, Number(step)), onSuccess: () => { refreshDossier(queryClient, creance.id); setStepOpen(false); toast.success(t("workflow.stepUpdated")); }, onError: (error) => toast.error(error instanceof Error ? error.message : t("workflow.updateFailed")) });
-  const canChangeStatus = user?.role === UserRole.SUPER_USER;
-  const canAssign = user?.role === UserRole.SUPER_USER;
-  const canChangeStep = user?.role === UserRole.ADMIN || user?.role === UserRole.SUPER_USER;
+  const canChangeStatus = user?.role === UserRole.ADMIN;
+  const canAssign = user?.role === UserRole.ADMIN;
+  const canChangeStep = user?.role === UserRole.ADMIN;
 
   return <div className="flex flex-wrap gap-2">
     {canAssign && <Dialog open={assignmentOpen} onOpenChange={setAssignmentOpen}><DialogTrigger asChild><Button variant="outline"><UserRound className="size-4" />{t("workflow.assign")}</Button></DialogTrigger><DialogContent><DialogHeader><DialogTitle>{t("workflow.assignTitle")}</DialogTitle><DialogDescription>{t("workflow.assignDescription")}</DialogDescription></DialogHeader><Input value={assignedUserId} onChange={(event) => setAssignedUserId(event.target.value)} placeholder={t("workflow.userUuid")} /><DialogFooter><Button onClick={() => assignmentMutation.mutate()} disabled={!assignedUserId.trim() || assignmentMutation.isPending}>{t("common.confirm")}</Button></DialogFooter></DialogContent></Dialog>}
