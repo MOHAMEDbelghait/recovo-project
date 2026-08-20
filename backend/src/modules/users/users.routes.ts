@@ -8,22 +8,12 @@ import {
 import {
   CreateUserSchema,
   ListUsersQuerySchema,
-  UpdateUserPreferencesSchema,
   UpdateUserSchema,
 } from "./users.types.js";
 import * as UsersController from "./users.controller.js";
 import { UserRole } from "../../entities/User.js";
 
 export const usersRoutes = Router();
-
-// Self-service preference endpoints — any authenticated user can manage their own.
-usersRoutes.get("/me/preferences", protect, UsersController.getPreferences);
-usersRoutes.patch(
-  "/me/preferences",
-  protect,
-  validate(UpdateUserPreferencesSchema),
-  UsersController.setPreferences,
-);
 
 usersRoutes.use(protect, requireRole(UserRole.ADMIN));
 

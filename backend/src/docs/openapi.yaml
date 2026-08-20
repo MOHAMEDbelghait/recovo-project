@@ -7,7 +7,7 @@ info:
     (re)assignment, créance document upload/download backed by
     SeaweedFS, relance-track scheduling based on aging, créance
     status/blacklist updates, manual relance-step override, interactions,
-    audit logs, and user preferences.
+    and audit logs.
     This document covers only the modules actually implemented in the
     codebase today.
 
@@ -52,7 +52,7 @@ tags:
   - name: Auth
     description: Login/logout against Active Directory (or its mock/fake equivalents), scoped to a local user whitelist.
   - name: Users
-    description: Admin-only management of the local user whitelist, plus self-service preferences for the authenticated user.
+    description: Admin-only management of the local user whitelist.
   - name: Billing Import
     description: >
       Admin-only upload of the manually exported billing .xlsx file. Replaces
@@ -660,69 +660,6 @@ paths:
                 status: error
                 message: "User not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
-
-  /users/me/preferences:
-    get:
-      tags: [Users]
-      summary: Get the current user's preferences
-      description: >
-        Returns the stored UI preferences JSON blob for the authenticated
-        user. Users who have not stored any preferences yet receive an
-        empty object.
-      security:
-        - bearerAuth: []
-        - cookieAuth: []
-      responses:
-        "200":
-          description: User preferences.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  data:
-                    $ref: "#/components/schemas/UserPreferences"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-    patch:
-      tags: [Users]
-      summary: Update the current user's preferences
-      description: >
-        Stores an arbitrary JSON object for the authenticated user. The
-        backend does not validate the contents; the frontend owns the schema.
-      security:
-        - bearerAuth: []
-        - cookieAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/UserPreferences"
-      responses:
-        "200":
-          description: Preferences stored.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  data:
-                    $ref: "#/components/schemas/UserPreferences"
-        "400":
-          description: The body is not a valid JSON object.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
 
   /billing-imports:
     post:
@@ -3702,14 +3639,6 @@ components:
         role:
           $ref: "#/components/schemas/UserRole"
       required: [id, username, role]
-
-    UserPreferences:
-      type: object
-      description: >
-        Opaque JSON blob of user UI preferences. The backend treats this as
-        a pass-through and does not validate the contents.
-      additionalProperties: true
-      example: {}
 
     WriteOffReason:
       type: string

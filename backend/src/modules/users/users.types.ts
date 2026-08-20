@@ -20,9 +20,6 @@ export const ListUsersQuerySchema = pageSizeSchema.extend({
   order: z.enum(["asc", "desc"]).optional(),
 });
 
-export const UpdateUserPreferencesSchema = z.object({}).passthrough();
-
 export type CreateUserDto = z.infer<typeof CreateUserSchema>;
 export type UpdateUserDto = z.infer<typeof UpdateUserSchema>;
 export type ListUsersQuery = z.infer<typeof ListUsersQuerySchema>;
-export type UpdateUserPreferencesDto = z.infer<typeof UpdateUserPreferencesSchema>;

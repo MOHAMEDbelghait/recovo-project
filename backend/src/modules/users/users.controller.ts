@@ -2,8 +2,7 @@ import type { Response } from "express";
 import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { sendPaginated } from "../../utils/pagination.js";
 import * as UsersService from "./users.service.js";
-import { UsersPreferencesService } from "./users.preferences.service.js";
-import type { ListUsersQuery, UpdateUserPreferencesDto } from "./users.types.js";
+import type { ListUsersQuery } from "./users.types.js";
 import { audit } from "../../utils/auditLogger.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 
@@ -63,15 +62,4 @@ export const deactivate = async (req: AuthRequest, res: Response) => {
   }).catch(() => {});
 
   res.status(200).json({ success: true, data: user });
-};
-
-export const getPreferences = async (req: AuthRequest, res: Response) => {
-  const data = await UsersPreferencesService.getPreferences(req.user!.userId);
-  res.status(200).json({ success: true, data });
-};
-
-export const setPreferences = async (req: AuthRequest, res: Response) => {
-  const dto = req.body as UpdateUserPreferencesDto;
-  const data = await UsersPreferencesService.setPreferences(req.user!.userId, dto);
-  res.status(200).json({ success: true, data });
 };
