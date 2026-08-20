@@ -38,6 +38,7 @@ export const ImportExcelDialog = () => {
         }),
       );
       queryClient.invalidateQueries({ queryKey: ["creances"] });
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["client"] });
       setOpen(false);
       setFile(null);

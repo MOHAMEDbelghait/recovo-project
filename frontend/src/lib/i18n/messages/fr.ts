@@ -21,6 +21,7 @@ export const fr: Messages = {
     expandMenu: "Développer le menu",
     dashboard: "Tableau de bord",
     clientDetails: "Fiches clients",
+    creances: "Créances",
     users: "Utilisateurs",
   },
   topbar: {
@@ -41,6 +42,12 @@ export const fr: Messages = {
     LEGAL: "Contentieux",
   },
   clients: {
+    title: "Clients",
+    results: "{count} résultats",
+    receivables: "Créances",
+    totalOwed: "Total dû",
+    since: "Depuis",
+    summary: "{count} clients · {total} total dû",
     searchPlaceholder: "Rechercher custcode, nom, wilaya...",
     colorsOn: "Couleurs : ON",
     colorsOff: "Couleurs : OFF",

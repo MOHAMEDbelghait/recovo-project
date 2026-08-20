@@ -18,21 +18,32 @@ export interface ClientSummary {
   /** SUM of the client's créance amounts, as a fixed-point decimal string. */
   computedTotal: string;
   accountCount: number;
+  creanceCount: number;
+}
+
+export interface ClientAccountSummary {
+  id: string;
+  custcode: string;
+  creanceCount: number;
+  total: string;
+  status: import("@/types/creance").CreanceStatus | null;
 }
 
 export interface ClientCreanceItem {
   id: string;
+  accountId: string;
   custcode: string;
   amount: string;
   unpaidInvoiceCount: number;
   engagedAmount: string;
   cardNum: string | null;
   blacklistReason: string | null;
-  status: string;
+  status: import("@/types/creance").CreanceStatus;
   assignedUserId: string | null;
   lastSyncedAt: string;
 }
 
-export type ClientDetail = Omit<ClientSummary, "accountCount"> & {
+export type ClientDetail = Omit<ClientSummary, "accountCount" | "creanceCount"> & {
+  accounts: ClientAccountSummary[];
   creances: ClientCreanceItem[];
 };

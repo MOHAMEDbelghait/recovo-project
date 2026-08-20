@@ -21,6 +21,7 @@ export const ar: Messages = {
     expandMenu: "توسيع القائمة",
     dashboard: "لوحة التحكم",
     clientDetails: "بيانات العملاء",
+    creances: "الديون",
     users: "المستخدمون",
   },
   topbar: {
@@ -41,6 +42,12 @@ export const ar: Messages = {
     LEGAL: "إجراء قانوني",
   },
   clients: {
+    title: "العملاء",
+    results: "{count} نتيجة",
+    receivables: "الديون",
+    totalOwed: "إجمالي المستحق",
+    since: "منذ",
+    summary: "{count} عميل · إجمالي المستحق {total}",
     searchPlaceholder: "البحث برقم الحساب أو الاسم أو الولاية...",
     colorsOn: "الألوان: مفعّلة",
     colorsOff: "الألوان: معطّلة",

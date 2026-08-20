@@ -1,4 +1,5 @@
-import { apiClient, unwrap } from "@/lib/api/client";
+import { apiClient, unwrap, unwrapPaginated } from "@/lib/api/client";
+import type { Paginated } from "@/types/api";
 import type { CreanceDocument } from "@/types/document";
 
 export const uploadCreanceDocument = async (creanceId: string, file: File): Promise<CreanceDocument> => {
@@ -8,6 +9,11 @@ export const uploadCreanceDocument = async (creanceId: string, file: File): Prom
     headers: { "Content-Type": "multipart/form-data" },
   });
   return unwrap<CreanceDocument>(response);
+};
+
+export const listCreanceDocuments = async (creanceId: string): Promise<Paginated<CreanceDocument>> => {
+  const response = await apiClient.get(`/creances/${creanceId}/documents`, { params: { page: 1, limit: 100 } });
+  return unwrapPaginated<CreanceDocument>(response);
 };
 
 /** Builds a direct download URL — the backend streams the file with proper headers. */

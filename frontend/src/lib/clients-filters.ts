@@ -26,7 +26,7 @@ export const DEFAULT_FILTERS: ClientsFilters = {
 export const applyFilters = (rows: ClientTableRow[], filters: ClientsFilters): ClientTableRow[] => {
   const search = filters.search.trim().toLowerCase();
 
-  return rows.filter(({ creance, client }) => {
+  return rows.filter(({ creance, client, account }) => {
     if (filters.wilaya && client?.wilaya !== filters.wilaya) return false;
     if (filters.type && client?.type !== filters.type) return false;
     if (filters.unpaid === "HAS" && creance.unpaidInvoiceCount <= 0) return false;
@@ -35,7 +35,7 @@ export const applyFilters = (rows: ClientTableRow[], filters: ClientsFilters): C
 
     if (search) {
       const [nom, prenom] = resolveNamePair(client);
-      const haystack = [creance.custcode, nom, prenom, client?.wilaya ?? ""].join(" ").toLowerCase();
+      const haystack = [account.custcode, nom, prenom, client.wilaya ?? ""].join(" ").toLowerCase();
       if (!haystack.includes(search)) return false;
     }
 

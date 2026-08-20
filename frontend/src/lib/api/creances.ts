@@ -1,7 +1,6 @@
 import { apiClient, unwrapPaginated, unwrap } from "@/lib/api/client";
-import { callPendingEndpoint } from "@/lib/api/pending-endpoints";
 import type { ListQuery, Paginated } from "@/types/api";
-import type { CreanceFull, CreanceStatus } from "@/types/creance";
+import type { CreanceDetail, CreanceFull, CreanceStatus, RelanceTrack } from "@/types/creance";
 
 export interface ListCreancesQuery extends ListQuery {
   sortBy?: "amount" | "lastSyncedAt" | "custcode" | "createdAt";
@@ -17,18 +16,32 @@ export const listCreances = async (query: ListCreancesQuery = {}): Promise<Pagin
   return unwrapPaginated<CreanceFull>(response);
 };
 
-/**
- * PATCH /api/creances/:id does not exist on the backend yet (backend-suggestions.md #2) — this
- * call is expected to 404 until it's built. Callers should use PendingBackendError to show a
- * specific message rather than a generic failure toast.
- */
+export const getCreance = async (id: string): Promise<CreanceDetail> => {
+  const response = await apiClient.get(`/creances/${id}`);
+  return unwrap<CreanceDetail>(response);
+};
+
+export const listRelanceTracks = async (): Promise<RelanceTrack[]> => {
+  const response = await apiClient.get("/relance-tracks");
+  return unwrap<RelanceTrack[]>(response);
+};
+
+export const setRelanceStep = async (id: string, relanceStepIndex: number): Promise<CreanceDetail> => {
+  const response = await apiClient.patch(`/creances/${id}/relance-step`, { relanceStepIndex });
+  return unwrap<CreanceDetail>(response);
+};
+
 export interface UpdateCreanceInput {
   status?: CreanceStatus;
   blacklistReason?: string | null;
 }
 
-export const updateCreance = (id: string, input: UpdateCreanceInput): Promise<CreanceFull> =>
-  callPendingEndpoint("EDIT_CREANCE", async () => {
-    const response = await apiClient.patch(`/creances/${id}`, input);
-    return unwrap<CreanceFull>(response);
-  });
+export const updateCreance = async (id: string, input: UpdateCreanceInput): Promise<CreanceDetail> => {
+  const response = await apiClient.patch(`/creances/${id}`, input);
+  return unwrap<CreanceDetail>(response);
+};
+
+export const assignCreance = async (id: string, assignedUserId: string): Promise<CreanceFull> => {
+  const response = await apiClient.patch(`/creances/${id}/assign`, { assignedUserId });
+  return unwrap<CreanceFull>(response);
+};
