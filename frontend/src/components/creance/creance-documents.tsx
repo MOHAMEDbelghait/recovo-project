@@ -1,26 +1,31 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Download, FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { creanceDocumentDownloadUrl, uploadCreanceDocument } from "@/lib/api/documents";
+import { creanceDocumentDownloadUrl, listCreanceDocuments, uploadCreanceDocument } from "@/lib/api/documents";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
 import type { CreanceDocument } from "@/types/document";
 
 export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
   const { t } = useLocale();
-  const [sessionDocuments, setSessionDocuments] = useState<CreanceDocument[]>([]);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
+  const documentsQuery = useQuery({
+    queryKey: ["creance-documents", creanceId],
+    queryFn: () => listCreanceDocuments(creanceId),
+  });
+  const documents: CreanceDocument[] = documentsQuery.data?.items ?? [];
 
   const mutation = useMutation({
     mutationFn: (file: File) => uploadCreanceDocument(creanceId, file),
     onSuccess: (doc) => {
-      setSessionDocuments((prev) => [doc, ...prev]);
+      queryClient.invalidateQueries({ queryKey: ["creance-documents", creanceId] });
       toast.success(t("creanceDocuments.uploadedToast", { filename: doc.originalFilename }));
       if (inputRef.current) inputRef.current.value = "";
     },
@@ -29,10 +34,6 @@ export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
 
   return (
     <div className="space-y-4">
-      <Alert>
-        <AlertDescription>{t("creanceDocuments.sessionOnlyNotice")}</AlertDescription>
-      </Alert>
-
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -53,11 +54,13 @@ export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
         {mutation.isPending && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
       </div>
 
-      {sessionDocuments.length === 0 ? (
+      {documentsQuery.isLoading ? (
+        <p className="text-sm text-muted-foreground">Chargement des documents…</p>
+      ) : documents.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("creanceDocuments.noDocsYet")}</p>
       ) : (
         <ul className="space-y-2">
-          {sessionDocuments.map((doc) => (
+          {documents.map((doc) => (
             <li key={doc.id} className="flex items-center justify-between rounded-md border p-2 text-sm">
               <span className="flex items-center gap-2 truncate">
                 <FileText className="size-4 shrink-0 text-muted-foreground" />

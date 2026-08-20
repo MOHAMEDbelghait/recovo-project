@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronLeft, ChevronRight, LayoutGrid, ShieldUser, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, LayoutGrid, ShieldUser, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/lib/auth/session-context";
 import { can } from "@/lib/auth/permissions";
@@ -15,6 +15,7 @@ const SIDEBAR_COLLAPSED_KEY = "portal:sidebarCollapsed";
 const NAV_ITEMS = [
   { href: "/dashboard", labelKey: "nav.dashboard" as MessageKey, icon: LayoutGrid, action: "VIEW_DASHBOARD" as const },
   { href: "/clients", labelKey: "nav.clientDetails" as MessageKey, icon: Users, action: "VIEW_CLIENTS" as const },
+  { href: "/creances", labelKey: "nav.creances" as MessageKey, icon: FileText, action: "VIEW_CLIENTS" as const },
   { href: "/admin/users", labelKey: "nav.users" as MessageKey, icon: ShieldUser, action: "MANAGE_USERS" as const },
 ];
 

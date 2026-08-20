@@ -3,9 +3,8 @@
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { formatAmount } from "@/lib/format";
+import { formatAmount, formatDate } from "@/lib/format";
 import { resolveNamePair } from "@/lib/client-name";
 import { en } from "@/lib/i18n/messages/en";
 import { createTranslator, type Translator } from "@/lib/i18n/t";
@@ -16,11 +15,7 @@ import type { ClientTableRow } from "@/types/clients-table";
  * and DEFAULT_COLUMN_SIZES below — so which locale's translator it wraps doesn't matter. */
 const staticT = createTranslator(en);
 
-/** Cell renderer for columns with no backing backend field yet — see backend/backend-suggestions.md #7. */
-const Placeholder = () => <span className="text-muted-foreground">—</span>;
-
 const NameCell = ({ row, index }: { row: ClientTableRow; index: 0 | 1 }) => {
-  if (!row.client) return <Skeleton className="h-4 w-24" />;
   return <span className={index === 0 ? "font-semibold" : undefined}>{resolveNamePair(row.client)[index]}</span>;
 };
 
@@ -41,7 +36,7 @@ const colorClass = (variant: "good" | "bad" | "neutral", enabled: boolean) => {
 export const buildClientColumns = (colorsEnabled: boolean, t: Translator = staticT): LegacyColumnDef<ClientTableRow>[] => [
   {
     id: "custcode",
-    accessorFn: (row) => row.creance.custcode,
+    accessorFn: (row) => row.account.custcode,
     header: "custcode",
     size: 130,
     cell: ({ row }) => (
@@ -50,10 +45,10 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
       // créance for that client. Deep-linkable/refresh-safe as a result; see the detail page for
       // how the specific créance row is picked out of that response.
       <Link
-        href={`/clients/${row.original.creance.clientId}?creance=${row.original.creance.id}`}
+        href={`/accounts/${row.original.account.id}`}
         className="font-semibold text-red-600 hover:underline"
       >
-        {row.original.creance.custcode}
+        {row.original.account.custcode}
       </Link>
     ),
   },
@@ -73,13 +68,13 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
     id: "wilaya",
     header: "wilaya",
     size: 140,
-    cell: ({ row }) => row.original.client?.wilaya ?? (row.original.client === undefined ? <Skeleton className="h-4 w-16" /> : "—"),
+    cell: ({ row }) => row.original.client.wilaya ?? "—",
   },
   {
     id: "adress",
     header: "Adress",
     size: 220,
-    cell: ({ row }) => row.original.client?.address ?? (row.original.client === undefined ? <Skeleton className="h-4 w-32" /> : "—"),
+    cell: ({ row }) => row.original.client.address ?? "—",
   },
   {
     id: "csType",
@@ -87,8 +82,6 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
     size: 130,
     cell: ({ row }) => {
       const client = row.original.client;
-      if (client === undefined) return <Skeleton className="h-4 w-16" />;
-      if (!client) return <Placeholder />;
       return (
         <span className="font-semibold">
           {client.type === "INDIVIDUAL" ? t("clients.individual") : t("clients.organization")}
@@ -96,8 +89,8 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
       );
     },
   },
-  { id: "custActiveDate", header: "Cust_Active_Date", size: 140, cell: Placeholder },
-  { id: "custDeactDate", header: "Cust_Deact_Date", size: 140, cell: Placeholder },
+  { id: "custActiveDate", header: "Cust_Active_Date", size: 140, cell: ({ row }) => formatDate(row.original.account.accountActiveDate) },
+  { id: "custDeactDate", header: "Cust_Deact_Date", size: 140, cell: ({ row }) => formatDate(row.original.account.accountSnapshotDeactDate) },
   {
     id: "cardNum",
     header: "Card_Num",
@@ -110,11 +103,10 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
     size: 150,
     cell: ({ row }) => {
       const client = row.original.client;
-      if (client === undefined) return <Skeleton className="h-4 w-16" />;
-      if (!client?.registryNumber) return "—";
+      if (!client.registryNumber) return "—";
       return (
         <Link
-          href={`/clients/${row.original.creance.clientId}?creance=${row.original.creance.id}`}
+          href={`/clients/${client.id}`}
           className="font-semibold text-red-600 hover:underline"
         >
           {client.registryNumber}
@@ -122,10 +114,10 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
       );
     },
   },
-  { id: "csGroup", header: "Cs_Group", size: 110, cell: Placeholder },
-  { id: "birthdate", header: "Birthdate", size: 120, cell: Placeholder },
-  { id: "commercial", header: "Commercial", size: 120, cell: Placeholder },
-  { id: "totFacture", header: "Tot_Facture", size: 130, cell: Placeholder },
+  { id: "csGroup", header: "Cs_Group", size: 110, cell: ({ row }) => row.original.account.csGroup ?? "—" },
+  { id: "birthdate", header: "Birthdate", size: 120, cell: ({ row }) => formatDate(row.original.client.birthdate) },
+  { id: "commercial", header: "Commercial", size: 120, cell: ({ row }) => row.original.account.commercialCode ?? "—" },
+  { id: "totFacture", header: "Tot_Facture", size: 130, cell: ({ row }) => formatAmount(row.original.account.totalFactureRaw) },
   {
     id: "totFactureIn",
     accessorFn: (row) => Number(row.creance.amount),
@@ -133,9 +125,9 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
     size: 140,
     cell: ({ row }) => <span className="font-medium">{formatAmount(row.original.creance.amount)}</span>,
   },
-  { id: "totFactureDp", header: "Tot_Facture_Dp", size: 130, cell: Placeholder },
-  { id: "totFactureCo", header: "Tot_Facture_Co", size: 130, cell: Placeholder },
-  { id: "nbreFacturePayer", header: "Nbre_Facture_Payer", size: 150, cell: Placeholder },
+  { id: "totFactureDp", header: "Tot_Facture_Dp", size: 130, cell: ({ row }) => formatAmount(row.original.account.totalFactureDp) },
+  { id: "totFactureCo", header: "Tot_Facture_Co", size: 130, cell: ({ row }) => formatAmount(row.original.account.totalFactureCo) },
+  { id: "nbreFacturePayer", header: "Nbre_Facture_Payer", size: 150, cell: ({ row }) => row.original.account.paidInvoiceCount ?? "—" },
   {
     id: "nbreFactureImpayer",
     accessorFn: (row) => row.creance.unpaidInvoiceCount,
@@ -156,7 +148,7 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
     size: 130,
     cell: ({ row }) => formatAmount(row.original.creance.engagedAmount),
   },
-  { id: "totalGc", header: "total_gc", size: 110, cell: Placeholder },
+  { id: "totalGc", header: "total_gc", size: 110, cell: ({ row }) => formatAmount(row.original.account.totalGcRaw) },
   {
     id: "reasonBlacklist",
     accessorFn: (row) => row.creance.blacklistReason ?? "",
@@ -172,7 +164,7 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
       );
     },
   },
-  { id: "referencesBl", header: "references BL", size: 140, cell: Placeholder },
+  { id: "referencesBl", header: "references BL", size: 140, cell: ({ row }) => row.original.creance.reference ?? "—" },
   {
     id: "status",
     accessorFn: (row) => row.creance.status,

@@ -1,5 +1,4 @@
-import type { CreanceFull } from "@/types/creance";
-import type { ClientDetail } from "@/types/client";
+import type { CreanceAccountRef, CreanceClientRef, CreanceFull } from "@/types/creance";
 
 /**
  * One row of the /clients table: a créance, backfilled with its client's fields (see
@@ -11,17 +10,6 @@ import type { ClientDetail } from "@/types/client";
  */
 export interface ClientTableRow {
   creance: CreanceFull;
-  client: ClientDetail | undefined; // undefined while the per-client backfill query is still loading
-  // Spreadsheet columns with no backend field at all (all always null in V1 — kept typed for the column-picker).
-  custActiveDate: null;
-  custDeactDate: null;
-  birthdate: null;
-  commercial: null;
-  totFacture: null;
-  totFactureDp: null;
-  totFactureCo: null;
-  nbreFacturePayer: null;
-  totalGc: null;
-  referencesBl: null;
-  csGroup: null;
+  client: CreanceClientRef;
+  account: CreanceAccountRef;
 }

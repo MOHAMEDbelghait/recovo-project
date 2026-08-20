@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { cn } from "@/lib/utils";
 
 /**
@@ -12,5 +13,14 @@ export const BrandLogo = ({ className }: { className?: string }) => (
     <span className="text-lg font-bold tracking-tight text-red-600">
       recovo<span className="align-super text-[0.5em]">°</span>
     </span>
+    <span aria-hidden className="mx-1 h-6 w-px bg-border" />
+    <Image
+      src="/ooredoo-new-logo.svg"
+      alt="Ooredoo"
+      width={36}
+      height={36}
+      priority
+      className="size-9 object-contain"
+    />
   </div>
 );

@@ -1,0 +1,36 @@
+import type { ClientType } from "@/types/client";
+import type { CreanceStatus } from "@/types/creance";
+
+export interface AccountCreanceItem {
+  id: string;
+  accountId: string;
+  amount: string;
+  unpaidInvoiceCount: number;
+  engagedAmount: string;
+  cardNum: string | null;
+  blacklistReason: string | null;
+  status: CreanceStatus;
+  assignedUserId: string | null;
+  lastSyncedAt: string;
+  createdAt: string;
+}
+
+export interface AccountDetail {
+  id: string;
+  custcode: string;
+  commercialCode: string | null;
+  csGroup: string | null;
+  accountActiveDate: string | null;
+  totalFactureRaw: string | null;
+  totalFactureDp: string | null;
+  totalFactureCo: string | null;
+  paidInvoiceCount: number | null;
+  totalGcRaw: string | null;
+  createdAt: string;
+  updatedAt: string;
+  computedTotal: string;
+  creanceCount: number;
+  status: CreanceStatus | null;
+  client: { id: string; type: ClientType; displayName: string };
+  creances: AccountCreanceItem[];
+}

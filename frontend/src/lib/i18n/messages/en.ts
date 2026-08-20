@@ -30,6 +30,7 @@ export const en = {
     expandMenu: "Expand menu",
     dashboard: "Dashboard",
     clientDetails: "Client Details",
+    creances: "Receivables",
     users: "Users",
   },
   topbar: {
@@ -50,6 +51,12 @@ export const en = {
     LEGAL: "Legal",
   },
   clients: {
+    title: "Clients",
+    results: "{count} results",
+    receivables: "Receivables",
+    totalOwed: "Total owed",
+    since: "Since",
+    summary: "{count} clients · {total} total owed",
     searchPlaceholder: "Search custcode, name, wilaya...",
     colorsOn: "Colors: ON",
     colorsOff: "Colors: OFF",
