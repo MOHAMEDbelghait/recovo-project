@@ -4,14 +4,16 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, ChevronDown, ChevronRight, FileText, Search, UserRound } from "lucide-react";
+import { Building2, ChevronDown, ChevronRight, Download, FileText, Search, UserRound } from "lucide-react";
 import { getAccount } from "@/lib/api/accounts";
 import { getClient } from "@/lib/api/clients";
-import { getCreance, listCreances } from "@/lib/api/creances";
+import { exportCreances, getCreance, listCreances, type CreanceExportFormat } from "@/lib/api/creances";
 import { listUsers } from "@/lib/api/users";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
 import { CreanceActions, InteractionsPanel } from "@/components/recovery/creance-workflow";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { toast } from "sonner";
 import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -72,7 +74,7 @@ const Info = ({ label, value }: { label: string; value: React.ReactNode }) => (
 
 const Loading = () => <div className="space-y-3">{[1, 2, 3, 4].map((item) => <div key={item} className="h-20 animate-pulse rounded-xl bg-muted" />)}</div>;
 const ErrorState = ({ message }: { message?: string }) => { const { t } = useLocale(); return <Card className="border-destructive/30 text-sm text-destructive">{message ?? t("recovery.loadError")}</Card>; };
-const shortId = (id: string) => `CR-${id.slice(0, 8).toUpperCase()}`;
+const shortId = (id: string) => { void id; return "—"; };
 const assignedLabel = (id: string | null, unassigned: string) => id ? `Agent ${id.slice(0, 6)}` : unassigned;
 
 const PaginationControls = ({ page, pageSize, totalPages, hasPrevious, hasNext, onPageChange, onPageSizeChange }: { page: number; pageSize: number; totalPages: number; hasPrevious: boolean; hasNext: boolean; onPageChange: (page: number) => void; onPageSizeChange: (size: number) => void }) => {
@@ -95,7 +97,7 @@ function CreanceRows({ items, expandable = false }: { items: NestedCreance[]; ex
     {items.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{t("recovery.noReceivables")}</div>}
     {items.map((item) => <div key={item.id} className="border-b last:border-0">
       <div className="grid grid-cols-[1.25fr_1fr_1fr_1fr_1fr_24px] items-center gap-3 px-4 py-3.5 hover:bg-red-50/50 dark:hover:bg-red-950/10">
-        <Link href={`/creances/${item.id}`} className="font-mono text-sm font-semibold hover:text-red-600">{shortId(item.id)}</Link>
+        <Link href={`/creances/${item.id}`} className="font-mono text-sm font-semibold hover:text-red-600">{item.reference ?? "—"}</Link>
         <span className="font-mono text-sm font-semibold">{formatAmount(item.amount)}</span>
         <StatusPill status={item.status} />
         <span className="truncate text-sm">{assignedLabel(item.assignedUserId, t("recovery.unassignedAgent"))}</span>
@@ -163,7 +165,7 @@ export function CreanceRecoveryPage() {
   if (!query.data) return <ErrorState message={query.error instanceof Error ? query.error.message : undefined} />;
   const item = query.data;
   const client = item.account?.client;
-  const dossier = item.reference || shortId(item.id);
+  const dossier = item.reference ?? "—";
   const agentName = item.assignedUserId ? usersQuery.data?.items.find((entry) => entry.id === item.assignedUserId)?.username ?? assignedLabel(item.assignedUserId, t("recovery.unassignedAgent")) : t("recovery.unassignedAgent");
   return <div className="space-y-5">
     <div className="text-sm text-muted-foreground"><Link href={client ? `/clients/${client.id}` : "/clients"} className="text-red-600">{client?.displayName ?? "Clients"}</Link><span className="mx-2">›</span>{dossier}</div>
@@ -185,6 +187,7 @@ export function CreancesRecoveryPage() {
   const [minAmount, setMinAmount] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [exporting, setExporting] = useState<CreanceExportFormat | null>(null);
   const queryParams = {
     page,
     limit: pageSize,
@@ -205,7 +208,28 @@ export function CreancesRecoveryPage() {
   const statuses: Array<CreanceStatus | "ALL"> = ["ALL", ...Object.keys(STATUS_CLASSES) as CreanceStatus[]];
   const activeFilterCount = [search.trim(), status !== "ALL", assignedUserId, unassigned, wilaya.trim(), clientType, minAmount].filter(Boolean).length;
   const clearFilters = () => { setSearch(""); setStatus("ALL"); setAssignedUserId(""); setUnassigned(false); setWilaya(""); setClientType(""); setMinAmount(""); setPage(1); };
-  return <div className="space-y-5"><div><h1 className="text-2xl font-bold">{t("recovery.receivables")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("recovery.receivablesSummary", { count: query.data.pagination.total })}</p></div>
+  const downloadExport = async (format: CreanceExportFormat) => {
+    setExporting(format);
+    try {
+      const { page: _page, limit: _limit, ...filters } = queryParams;
+      void _page; void _limit;
+      const result = await exportCreances(format, filters);
+      const url = URL.createObjectURL(result.blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = result.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      toast.success(t("recovery.exportSuccess"));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("recovery.exportFailed"));
+    } finally {
+      setExporting(null);
+    }
+  };
+  return <div className="space-y-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">{t("recovery.receivables")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("recovery.receivablesSummary", { count: query.data.pagination.total })}</p></div><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" disabled={exporting !== null}><Download className="size-4" />{exporting ? t("recovery.exporting") : t("recovery.export")}</Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => void downloadExport("csv")}>{t("recovery.exportCsv")}</DropdownMenuItem><DropdownMenuItem onSelect={() => void downloadExport("xlsx")}>{t("recovery.exportXlsx")}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
     <div className="flex flex-wrap items-center gap-3"><label className="relative block w-full max-w-sm"><Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("recovery.searchReceivables")} className="h-10 w-full rounded-lg border bg-background ps-9 pe-3 text-sm outline-none focus:border-red-500" /></label>
       <select aria-label={t("recovery.filterStatus")} value={status} onChange={(event) => { setStatus(event.target.value as CreanceStatus | "ALL"); setPage(1); }} className="h-10 rounded-lg border bg-card px-3 text-sm"><option value="ALL">{t("common.allStatuses")}</option>{(Object.keys(STATUS_CLASSES) as CreanceStatus[]).map((value) => <option key={value} value={value}>{t(`status.${value}`)}</option>)}</select>
       {user?.role === UserRole.ADMIN && <select aria-label={t("recovery.filterAgent")} value={assignedUserId} disabled={unassigned} onChange={(event) => { setAssignedUserId(event.target.value); setPage(1); }} className="h-10 rounded-lg border bg-card px-3 text-sm disabled:opacity-50"><option value="">{t("common.allAgents")}</option>{usersQuery.data?.items.map((entry) => <option key={entry.id} value={entry.id}>{entry.username}</option>)}</select>}

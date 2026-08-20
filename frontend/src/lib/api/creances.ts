@@ -19,6 +19,21 @@ export const listCreances = async (query: ListCreancesQuery = {}): Promise<Pagin
   return unwrapPaginated<CreanceFull>(response);
 };
 
+export type CreanceExportFormat = "csv" | "xlsx";
+
+export const exportCreances = async (
+  format: CreanceExportFormat,
+  query: ListCreancesQuery = {},
+): Promise<{ blob: Blob; filename: string }> => {
+  const response = await apiClient.get("/creances/export", {
+    params: { ...query, format, unassigned: query.unassigned === undefined ? undefined : String(query.unassigned) },
+    responseType: "blob",
+  });
+  const disposition = String(response.headers["content-disposition"] ?? "");
+  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? `creances.${format}`;
+  return { blob: response.data as Blob, filename };
+};
+
 export const getCreance = async (id: string): Promise<CreanceDetail> => {
   const response = await apiClient.get(`/creances/${id}`);
   return unwrap<CreanceDetail>(response);

@@ -31,6 +31,7 @@ export interface ClientAccountSummary {
 
 export interface ClientCreanceItem {
   id: string;
+  reference?: string | null;
   accountId: string;
   custcode: string;
   amount: string;
