@@ -71,14 +71,14 @@ tags:
       at least one of its créances is assigned to the caller.
   - name: Créances
     description: >
-      Assignment-scoped créance listing, export, SUPER_USER-level
-      (re)assignment, SUPER_USER-level status/blacklist updates, and
-      ADMIN/SUPER_USER manual relance-step override. Listing is not
-      role-gated — ADMIN/SUPER_USER see every créance and may filter by
+      Assignment-scoped créance listing, export, ADMIN-level
+      (re)assignment, ADMIN-level status/blacklist updates, and
+      ADMIN manual relance-step override. Listing is not
+      role-gated — ADMIN see every créance and may filter by
       assignee, while USER only ever sees créances assigned to them.
-      Assignment and status/blacklist edits are gated to SUPER_USER only
+      Assignment and status/blacklist edits are gated to ADMIN only
       (ADMIN cannot assign or edit status); the relance-step override is
-      gated to ADMIN or SUPER_USER.
+      gated to ADMIN.
 
 
       Each list row also carries `resolvedTrackId` (which of the four
@@ -93,7 +93,7 @@ tags:
       metadata record is stored in the database. Access follows the exact
       same assignment scoping as créances — a USER not assigned to the
       créance gets the same 404 as for a nonexistent créance, and
-      ADMIN/SUPER_USER bypass the check.
+      ADMIN bypass the check.
   - name: Interactions
     description: >
       Contact attempts (SMS, CALL, EMAIL, VISIT) logged against a créance.
@@ -127,7 +127,7 @@ tags:
       créance. Actual SMS/email/letter/call sending is explicitly out of
       scope for this pass — every step is a tracked, audited "would have
       happened" stub; the audit log entry IS the "send" step (its payload
-      literally says "would have sent via {actor}"). ADMIN/SUPER_USER-only
+      literally says "would have sent via {actor}"). ADMIN-only
       manual trigger endpoint (`POST /relance-scheduler/run`) for testing
       without waiting for the cron schedule.
 
@@ -730,7 +730,7 @@ paths:
       summary: Import a manually uploaded billing .xlsx export
       description: >
         Parses the uploaded billing export (single sheet, original header row)
-        and upserts clients, accounts, and créances from it. SUPER_USER only.
+        and upserts clients, accounts, and créances from it. ADMIN only.
 
 
         **Domain model enforced by the import (code-derived):** `custcode` is
@@ -846,7 +846,7 @@ paths:
       description: >
         Runs the same `runRelanceCheck` the daily cron job runs, on demand.
         For testing without waiting for a real day to pass or for the cron
-        schedule to fire. ADMIN and SUPER_USER only — this is an
+        schedule to fire. ADMIN and ADMIN only — this is an
         operational/administrative action, not something a regular USER
         triggers.
 
@@ -902,7 +902,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authenticated, but the caller is neither ADMIN nor SUPER_USER.
+          description: Authenticated, but the caller is not ADMIN.
           content:
             application/json:
               schema:
@@ -1150,7 +1150,7 @@ paths:
       summary: List créances visible to the caller
       description: >
         Paginated list of créances. **Assignment-scoped, not role-gated:**
-        ADMIN and SUPER_USER see all créances and may narrow the list with
+        ADMIN see all créances and may narrow the list with
         `assignedUserId` or `unassigned`; a USER is strictly scoped to créances
         assigned to them — any `assignedUserId`/`unassigned` filter they send
         is silently ignored, never honored. `status` filtering applies to
@@ -1197,7 +1197,7 @@ paths:
             type: string
             format: uuid
           description: >
-            Only créances assigned to this user. Honored for ADMIN/SUPER_USER
+            Only créances assigned to this user. Honored for ADMIN
             only; silently ignored for USER callers.
         - name: unassigned
           in: query
@@ -1207,7 +1207,7 @@ paths:
             enum: ["true", "false"]
           description: >
             `true` returns only créances with no assignee. Honored for
-            ADMIN/SUPER_USER only; silently ignored for USER callers. Takes
+            ADMIN only; silently ignored for USER callers. Takes
             precedence over `assignedUserId` when both are sent.
         - name: atFinalStep
           in: query
@@ -1318,7 +1318,7 @@ paths:
             type: string
             format: uuid
           description: >
-            Only créances assigned to this user. Honored for ADMIN/SUPER_USER
+            Only créances assigned to this user. Honored for ADMIN
             only; silently ignored for USER callers.
         - name: unassigned
           in: query
@@ -1328,7 +1328,7 @@ paths:
             enum: ["true", "false"]
           description: >
             `true` returns only créances with no assignee. Honored for
-            ADMIN/SUPER_USER only; silently ignored for USER callers. Takes
+            ADMIN only; silently ignored for USER callers. Takes
             precedence over `assignedUserId` when both are sent.
         - name: atFinalStep
           in: query
@@ -1451,7 +1451,7 @@ paths:
       summary: Update créance status and/or blacklist reason
       description: >
         Partial update of `status` and/or `blacklistReason`. Gated to
-        SUPER_USER only (ADMIN cannot edit). An empty body is rejected, and
+        ADMIN only (ADMIN cannot edit). An empty body is rejected, and
         setting `status` to `PROMISED` directly is forbidden — log an
         interaction with a promised amount and date instead.
 
@@ -1517,7 +1517,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authenticated, but the caller is not a SUPER_USER.
+          description: Authenticated, but the caller is not an ADMIN.
           content:
             application/json:
               schema:
@@ -1544,7 +1544,7 @@ paths:
       description: >
         Sets `assignedUserId` on the créance, which drives all read scoping
         for USER callers (créance list, client visibility, document access).
-        Gated to SUPER_USER only (ADMIN cannot assign). The target user must
+        Gated to ADMIN only (ADMIN cannot assign). The target user must
         exist and be active. Audited as CREANCE_REASSIGNED with the previous
         and new assignee.
 
@@ -1607,7 +1607,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authenticated, but the caller is not a SUPER_USER.
+          description: Authenticated, but the caller is not an ADMIN.
           content:
             application/json:
               schema:
@@ -1640,7 +1640,7 @@ paths:
       summary: Bulk assign créances to a user
       description: >
         Sets `assignedUserId` on multiple créances in a single atomic
-        operation. Gated to SUPER_USER only (ADMIN cannot assign). The
+        operation. Gated to ADMIN only (ADMIN cannot assign). The
         target user must exist and be active. All requested créances must
         exist; if any are missing the entire operation is rolled back and no
         assignments are changed.
@@ -1709,7 +1709,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authenticated, but the caller is not a SUPER_USER.
+          description: Authenticated, but the caller is not an ADMIN.
           content:
             application/json:
               schema:
@@ -1743,7 +1743,7 @@ paths:
       description: >
         Sets `relanceStepIndex` and `relanceStepUpdatedAt` for a single
         créance, bypassing the aging-based scheduler for one write. Gated
-        to ADMIN or SUPER_USER. A request that does not change the current
+        to ADMIN. A request that does not change the current
         step index is rejected as a no-op (`400`).
 
 
@@ -1817,7 +1817,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authenticated, but the caller is neither ADMIN nor SUPER_USER.
+          description: Authenticated, but the caller is not ADMIN.
           content:
             application/json:
               schema:
@@ -2054,7 +2054,7 @@ paths:
         **Scoping — 404, deliberately never 403, when out of scope:** a USER
         who is not assigned to this créance receives the same 404 as for a
         nonexistent créance id, so they cannot probe for créances outside
-        their assignment. ADMIN and SUPER_USER bypass the check.
+        their assignment. ADMIN bypass the check.
 
 
         **Idempotency (rule 17):** documents are not financial resources, so
@@ -2467,12 +2467,12 @@ components:
     Forbidden:
       description: >
         Authenticated, but the caller's role is not permitted for this
-        endpoint. The specific role gate varies by endpoint (ADMIN for user
-        management and audit logs; SUPER_USER for billing import, créance
-        assignment, and créance status/blacklist edits; ADMIN or SUPER_USER
-        for the relance scheduler manual trigger). The error message is the
-        same generic "You do not have permission to perform this action"
-        regardless of which role gate failed.
+        endpoint. ADMIN-only endpoints include user management, audit-log
+        reads, billing import, créance (re)assignment and bulk assignment,
+        créance status/blacklist edits, and the relance-scheduler manual
+        trigger. The error message is the same generic "You do not have
+        permission to perform this action" regardless of which role gate
+        failed.
       content:
         application/json:
           schema:
@@ -2498,7 +2498,7 @@ components:
   schemas:
     UserRole:
       type: string
-      enum: [ADMIN, SUPER_USER, USER]
+      enum: [ADMIN, USER]
       description: >
         Role semantics as actually enforced by the code (see
         `shouldBypassAssignmentScope` and the per-route `requireRole` gates):
@@ -2506,22 +2506,17 @@ components:
 
         - **ADMIN** — bypasses assignment-based read scoping (sees all
           clients/créances/documents). Gates user-management endpoints
-          (`/users` CRUD) and audit-log reads. CANNOT assign créances or
-          edit créance status (those are SUPER_USER-only), and CANNOT trigger
-          billing import (SUPER_USER-only).
-        - **SUPER_USER** — also bypasses assignment-based read scoping (sees
-          all clients/créances/documents). Gates créance (re)assignment,
-          créance status/blacklist edits, and billing import. Can trigger the
-          relance scheduler. Does NOT gate user management or audit logs.
+          (`/users` CRUD), audit-log reads, billing import, créance
+          (re)assignment and bulk assignment, créance status/blacklist edits,
+          and the relance-scheduler manual trigger.
         - **USER** — strictly scoped to créances assigned to them on every
           read (créance list, client visibility, document/interaction access).
           Any `assignedUserId`/`unassigned` filter they send is silently
           ignored. Cannot assign, edit status, import, or manage users.
 
 
-        ADMIN and SUPER_USER therefore share the same READ scope (both bypass
-        assignment filtering); they differ on which write/admin actions they
-        gate. USER is the only assignment-scoped role.
+        ADMIN is the only role that bypasses assignment filtering; USER is
+        the only assignment-scoped role.
       example: ADMIN
 
     User:

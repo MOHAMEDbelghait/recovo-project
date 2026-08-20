@@ -56,10 +56,10 @@ describe("Accounts module — GET /api/accounts/:id scoping (404, not 403)", () 
     role: UserRole.ADMIN,
   };
 
-  const superUser = {
+  const anotherAdmin = {
     userId: "22222222-2222-2222-2222-222222222222",
-    username: "super_user",
-    role: UserRole.SUPER_USER,
+    username: "another_admin",
+    role: UserRole.ADMIN,
   };
 
   test("USER with no assigned créance on the account gets 404, not 403", async () => {
@@ -81,14 +81,13 @@ describe("Accounts module — GET /api/accounts/:id scoping (404, not 403)", () 
     expect(result.status).toBe(null);
   });
 
-  test("SUPER_USER bypasses assignment scope — returns the account even with 0 assigned créances", async () => {
-    const result = await AccountsService.getById(superUser, "acc-1");
+  test("Another ADMIN bypasses assignment scope — returns the account even with 0 assigned créances", async () => {
+    const result = await AccountsService.getById(anotherAdmin, "acc-1");
     expect(result.id).toBe("acc-1");
   });
 
   test("shouldBypassAssignmentScope is the gate the service relies on (parity with clients/creances)", () => {
     expect(shouldBypassAssignmentScope(UserRole.USER)).toBe(false);
     expect(shouldBypassAssignmentScope(UserRole.ADMIN)).toBe(true);
-    expect(shouldBypassAssignmentScope(UserRole.SUPER_USER)).toBe(true);
   });
 });

@@ -22,10 +22,10 @@ describe("Files & Creances Integration & Access Verification Tests", () => {
     role: UserRole.USER,
   };
 
-  const superUser = {
+  const adminUser = {
     userId: "99999999-9999-9999-9999-999999999999",
-    username: "super_admin",
-    role: UserRole.SUPER_USER,
+    username: "admin_user",
+    role: UserRole.ADMIN,
   };
 
   const creanceIdAssigned = "33333333-3333-3333-3333-333333333333";
@@ -33,7 +33,7 @@ describe("Files & Creances Integration & Access Verification Tests", () => {
 
   test("canAccessCreance logic restricts USER to assigned créances", async () => {
     const mockCanAccess = async (user: typeof userAssigned, cId: string) => {
-      if (user.role === UserRole.SUPER_USER || user.role === UserRole.ADMIN) {
+      if (user.role === UserRole.ADMIN) {
         return cId === creanceIdAssigned || cId === creanceIdOther;
       }
       if (user.userId === userAssigned.userId) {
@@ -44,8 +44,8 @@ describe("Files & Creances Integration & Access Verification Tests", () => {
 
     expect(await mockCanAccess(userAssigned, creanceIdAssigned)).toBe(true);
     expect(await mockCanAccess(userUnassigned, creanceIdAssigned)).toBe(false);
-    expect(await mockCanAccess(superUser, creanceIdAssigned)).toBe(true);
-    expect(await mockCanAccess(superUser, creanceIdOther)).toBe(true);
+    expect(await mockCanAccess(adminUser, creanceIdAssigned)).toBe(true);
+    expect(await mockCanAccess(adminUser, creanceIdOther)).toBe(true);
   });
 
   test("FilesService path generation creates unique filer path under /creances/:creanceId/documents", () => {

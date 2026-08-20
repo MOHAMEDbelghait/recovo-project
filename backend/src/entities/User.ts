@@ -9,7 +9,6 @@ import {
 
 export enum UserRole {
   ADMIN = "ADMIN",
-  SUPER_USER = "SUPER_USER",
   USER = "USER",
 }
 

@@ -68,7 +68,7 @@ const sortExpression = (sortBy: ClientSortField): string => {
 /**
  * Client has no assignedUserId of its own — visibility is derived from its
  * créances: a client is in scope for USER iff at least one of its créances is assigned
- * to the requesting user. ADMIN and SUPER_USER bypass this scoping check.
+ * to the requesting user. ADMIN bypasses this scoping check.
  *
  * The créance→client link is now two hops (Creance.accountId → Account.clientId)
  * after the Account entity was introduced, so the EXISTS subquery joins through
@@ -96,7 +96,7 @@ const scopeToAssignedUser = <T extends object>(
 /**
  * The grouped total is always computed from the créance rows at query level
  * (rule 11) — never cached on Client, so it can't go stale between imports.
- * ADMIN / SUPER_USER return all clients; USER is scoped to assigned clients.
+ * ADMIN returns all clients; USER is scoped to assigned clients.
  */
 const list = async (
   user: UserContext,
@@ -162,7 +162,7 @@ const list = async (
  *
  * Scoping (unchanged from before the Account restructure in behavior, just
  * re-pointed through the new join):
- * - ADMIN / SUPER_USER see every account + every créance, including accounts
+ * - ADMIN sees every account + every créance, including accounts
  *   with 0 créances (which don't occur by construction but are handled).
  * - USER is scoped strictly to créances assigned to their userId. The client
  *   is visible iff at least one of its créances is assigned (404, not 403,
@@ -171,7 +171,7 @@ const list = async (
  *   only, so unassigned accounts/totals never leak to a scoped caller.
  *
  * `computedTotal` stays exactly as before: SUM across ALL of the client's
- * créances visible to the caller (all of them for ADMIN/SUPER_USER, assigned
+ * créances visible to the caller (all of them for ADMIN, assigned
  * ones for USER), computed at query time, never cached.
  */
 const getById = async (user: UserContext, clientId: string): Promise<ClientDetail> => {
@@ -264,7 +264,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     .sort((a, b) => a.custcode.localeCompare(b.custcode));
 
   // Client-level computedTotal: SUM across ALL scoped créances (unchanged
-  // behavior — all for ADMIN/SUPER_USER, assigned for USER).
+  // behavior — all for ADMIN, assigned for USER).
   const computedTotal = scopedCreances
     .reduce((sum, creance) => sum.plus(creance.amount), new Decimal(0))
     .toFixed(2);

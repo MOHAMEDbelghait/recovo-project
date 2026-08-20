@@ -17,7 +17,7 @@ const creanceRepo = () => AppDataSource.getRepository(Creance);
  *
  * Scoping (same pattern used everywhere else in this project — 404, not 403,
  * when out of scope): an account is visible to a USER iff at least one of its
- * créances is assigned to the caller. ADMIN and SUPER_USER bypass this check.
+ * créances is assigned to the caller. ADMIN bypasses this check.
  *
  * `computedTotal` is SUM of this account's créance amounts, computed at query
  * time, never cached. `status` is the account rollup status derived from its

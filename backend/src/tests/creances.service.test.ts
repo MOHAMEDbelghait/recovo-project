@@ -82,10 +82,10 @@ const mockCreance = (overrides: Partial<Creance> = {}): Creance => {
   return creance;
 };
 
-const superUser = {
+const adminUser = {
   userId: "90000000-0000-0000-0000-000000000001",
-  username: "superuser",
-  role: UserRole.SUPER_USER,
+  username: "adminuser",
+  role: UserRole.ADMIN,
 };
 
 describe("CreancesService — write-off behavior", () => {
@@ -131,7 +131,7 @@ describe("CreancesService — write-off behavior", () => {
       writeOffReason: "CONFIRMED_FRAUD",
     };
 
-    await CreancesService.update(superUser, existing.id, dto);
+    await CreancesService.update(adminUser, existing.id, dto);
 
     expect(saved).toHaveLength(1);
     expect(saved[0].status).toBe("WRITTEN_OFF");
@@ -158,7 +158,7 @@ describe("CreancesService — write-off behavior", () => {
     vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
 
     const dto: UpdateCreanceInput = { status: "WRITTEN_OFF", writeOffReason: "DECEASED" };
-    await CreancesService.update(superUser, existing.id, dto);
+    await CreancesService.update(adminUser, existing.id, dto);
 
     const calls = vi.mocked(audit).mock.calls;
     const actions = calls.map((call) => call[0].action);
@@ -193,7 +193,7 @@ describe("CreancesService — write-off behavior", () => {
     vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
 
     const dto: UpdateCreanceInput = { status: "IN_PROGRESS" };
-    await CreancesService.update(superUser, existing.id, dto);
+    await CreancesService.update(adminUser, existing.id, dto);
 
     expect(repo.save).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -231,7 +231,7 @@ describe("CreancesService — assignment behavior", () => {
 
     vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
 
-    await CreancesService.assign(creance.id, targetUser.id, superUser);
+    await CreancesService.assign(creance.id, targetUser.id, adminUser);
 
     expect(repo.save).toHaveBeenCalledWith(
       expect.objectContaining({ assignedUserId: targetUser.id }),
@@ -256,7 +256,7 @@ describe("CreancesService — assignment behavior", () => {
 
     vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
 
-    await expect(CreancesService.assign(creance.id, inactiveUser.id, superUser)).rejects.toThrow(
+    await expect(CreancesService.assign(creance.id, inactiveUser.id, adminUser)).rejects.toThrow(
       "User is inactive and cannot be assigned créances",
     );
   });
@@ -278,7 +278,7 @@ describe("CreancesService — assignment behavior", () => {
 
     const result = await CreancesService.bulkAssign(
       { creanceIds: [creance1.id, creance2.id], assignedUserId: targetUser.id },
-      superUser,
+      adminUser,
     );
 
     expect(result).toEqual({ requested: 2, assigned: 2 });
@@ -317,7 +317,7 @@ describe("CreancesService — assignment behavior", () => {
           creanceIds: [existingCreance.id, "00000000-0000-0000-0000-000000000002"],
           assignedUserId: targetUser.id,
         },
-        superUser,
+        adminUser,
       ),
     ).rejects.toThrow("One or more créances not found");
 
@@ -335,7 +335,7 @@ describe("CreancesService — assignment behavior", () => {
     await expect(
       CreancesService.bulkAssign(
         { creanceIds: [mockCreance().id], assignedUserId: inactiveUser.id },
-        superUser,
+        adminUser,
       ),
     ).rejects.toThrow("User is inactive and cannot be assigned créances");
 

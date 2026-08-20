@@ -77,7 +77,7 @@ export const uploadCreanceDocument = async (req: AuthRequest, res: Response) => 
     throw new AppError(`A file is required in the "${UPLOAD_FIELD_NAME}" field.`, 400);
   }
 
-  // Reuse shared scoping check: USER must be assigned to this créance; ADMIN/SUPER_USER bypass.
+  // Reuse shared scoping check: USER must be assigned to this créance; ADMIN bypasses.
   const hasAccess = await CreancesService.canAccessCreance(req.user!, creanceId);
   if (!hasAccess) {
     throw new AppError("Créance not found", 404);
@@ -121,7 +121,7 @@ export const uploadCreanceDocument = async (req: AuthRequest, res: Response) => 
 export const downloadCreanceDocument = async (req: AuthRequest, res: Response) => {
   const { creanceId, fileId } = req.params as unknown as CreanceDocumentDownloadParams;
 
-  // Reuse shared scoping check: USER must be assigned to this créance; ADMIN/SUPER_USER bypass.
+  // Reuse shared scoping check: USER must be assigned to this créance; ADMIN bypasses.
   const hasAccess = await CreancesService.canAccessCreance(req.user!, creanceId);
   if (!hasAccess) {
     throw new AppError("Créance not found", 404);

@@ -10,9 +10,8 @@ import {
 
 describe("Scoping & Creances Module Logic Tests", () => {
   describe("Role-based Query Scoping Helper", () => {
-    test("ADMIN and SUPER_USER should bypass assignment scope", () => {
+    test("ADMIN should bypass assignment scope", () => {
       expect(shouldBypassAssignmentScope(UserRole.ADMIN)).toBe(true);
-      expect(shouldBypassAssignmentScope(UserRole.SUPER_USER)).toBe(true);
     });
 
     test("USER should NOT bypass assignment scope", () => {

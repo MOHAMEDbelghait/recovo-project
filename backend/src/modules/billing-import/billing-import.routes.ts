@@ -10,7 +10,7 @@ import {
 const router = Router();
 
 // Administrative data-load action, not a collector-facing endpoint (rule 9).
-router.use(protect, requireRole(UserRole.SUPER_USER));
+router.use(protect, requireRole(UserRole.ADMIN));
 
 /**
  * Idempotency (rule 17): natural uniqueness on Account.custcode — re-uploading

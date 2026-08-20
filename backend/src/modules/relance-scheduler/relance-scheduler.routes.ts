@@ -8,7 +8,7 @@ const router = Router();
 
 // Operational/administrative action, not a collector-facing endpoint (rule 9).
 // Manual trigger for testing without waiting for the cron schedule to fire.
-router.use(protect, requireRole(UserRole.ADMIN, UserRole.SUPER_USER));
+router.use(protect, requireRole(UserRole.ADMIN));
 
 /**
  * Idempotency (rule 17): runRelanceCheck only writes on genuine forward

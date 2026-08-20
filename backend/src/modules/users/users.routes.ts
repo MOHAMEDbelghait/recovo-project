@@ -25,7 +25,7 @@ usersRoutes.patch(
   UsersController.setPreferences,
 );
 
-usersRoutes.use(protect, requireRole(UserRole.ADMIN, UserRole.SUPER_USER));
+usersRoutes.use(protect, requireRole(UserRole.ADMIN));
 
 usersRoutes.get("/", validateQuery(ListUsersQuerySchema), UsersController.list);
 usersRoutes.post("/", validate(CreateUserSchema), UsersController.create);

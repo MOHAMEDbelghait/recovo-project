@@ -40,31 +40,31 @@ router.get(
   CreancesController.exportCreances,
 );
 
-// PATCH /api/creances/assign — SUPER_USER only (ADMIN cannot assign)
+// PATCH /api/creances/assign — ADMIN only
 // Bulk assignment endpoint. Must come before /:id/assign so "assign" is not
 // treated as a créance id.
 router.patch(
   "/assign",
-  requireRole(UserRole.SUPER_USER),
+  requireRole(UserRole.ADMIN),
   validate(BulkAssignCreanceSchema),
   CreancesController.bulkAssign,
 );
 
-// PATCH /api/creances/:id/assign — SUPER_USER only (ADMIN cannot assign)
+// PATCH /api/creances/:id/assign — ADMIN only
 router.patch(
   "/:id/assign",
-  requireRole(UserRole.SUPER_USER),
+  requireRole(UserRole.ADMIN),
   validateParams(CreanceIdParamsSchema),
   validate(AssignCreanceSchema),
   CreancesController.assign,
 );
 
 // PATCH /api/creances/:id/relance-step — manual relance override
-// Gated to ADMIN or SUPER_USER because it bypasses the scheduler's normal
-// aging-based progression. Out-of-scope créances return 404 via canAccessCreance.
+// Gated to ADMIN because it bypasses the scheduler's normal aging-based
+// progression. Out-of-scope créances return 404 via canAccessCreance.
 router.patch(
   "/:id/relance-step",
-  requireRole(UserRole.ADMIN, UserRole.SUPER_USER),
+  requireRole(UserRole.ADMIN),
   validateParams(CreanceIdParamsSchema),
   validate(SetRelanceStepSchema),
   CreancesController.setRelanceStep,
@@ -77,10 +77,10 @@ router.get(
   CreancesController.getById,
 );
 
-// PATCH /api/creances/:id — edit status/blacklist reason, SUPER_USER only
+// PATCH /api/creances/:id — edit status/blacklist reason, ADMIN only
 router.patch(
   "/:id",
-  requireRole(UserRole.SUPER_USER),
+  requireRole(UserRole.ADMIN),
   validateParams(CreanceIdParamsSchema),
   validate(UpdateCreanceSchema),
   CreancesController.update,

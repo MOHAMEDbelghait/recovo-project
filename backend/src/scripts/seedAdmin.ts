@@ -9,8 +9,8 @@
  * password itself is never stored. This only works for bootstrapping your
  * OWN account, since you're the one person who actually knows it.
  *
- * After this, all further user management (creating SUPER_USER / USER
- * accounts, or additional admins) happens through the app itself via
+ * After this, all further user management (creating USER accounts or
+ * additional admins) happens through the app itself via
  * modules/users, gated to ADMIN by rbac.middleware. Those endpoints do
  * NOT re-verify against AD at creation time — the admin adding a
  * coworker's account doesn't know their password. A wrong/typo'd
