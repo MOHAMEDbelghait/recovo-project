@@ -5,6 +5,14 @@ export const fr: Messages = {
     cancel: "Annuler",
     save: "Enregistrer",
     back: "Retour",
+    loading: "Chargement…",
+    confirm: "Confirmer",
+    add: "Ajouter",
+    allStatuses: "Tous les statuts",
+    allAgents: "Tous les agents",
+    unassigned: "Non assignées",
+    results: "{count} résultat(s)",
+    pageSize: "Lignes par page",
   },
   auth: {
     signIn: "Connexion",
@@ -27,6 +35,9 @@ export const fr: Messages = {
   topbar: {
     toggleTheme: "Changer de thème",
     logOut: "Déconnexion",
+    globalSearch: "Recherche globale",
+    globalSearchPlaceholder: "Rechercher un client, une créance, une référence...",
+    notifications: "Notifications",
   },
   roles: {
     ADMIN: "Super Admin",
@@ -40,6 +51,7 @@ export const fr: Messages = {
     PAID: "Payé",
     DISPUTED: "Contesté",
     LEGAL: "Contentieux",
+    UNRECOVERED: "Irrécouvrable",
   },
   clients: {
     title: "Clients",
@@ -47,7 +59,7 @@ export const fr: Messages = {
     receivables: "Créances",
     totalOwed: "Total dû",
     since: "Depuis",
-    summary: "{count} clients · {total} total dû",
+    summary: "{count} clients",
     searchPlaceholder: "Rechercher custcode, nom, wilaya...",
     colorsOn: "Couleurs : ON",
     colorsOff: "Couleurs : OFF",
@@ -158,7 +170,7 @@ export const fr: Messages = {
     sessionOnlyNotice:
       "Seuls les documents importés pendant cette session de navigateur sont listés ci-dessous — le backend n'a pas encore d'endpoint pour lister les documents importés précédemment (voir backend-suggestions.md #14).",
     uploadFailed: "Échec de l'envoi.",
-    noDocsYet: "Aucun document envoyé pendant cette session.",
+    noDocsYet: "Aucun document envoyé.",
     uploadedToast: "{filename} envoyé",
   },
   creanceEdit: {
@@ -168,5 +180,11 @@ export const fr: Messages = {
     blacklistReasonPlaceholder: "Aucun",
     saveChanges: "Enregistrer les modifications",
     updatedToast: "Créance mise à jour.",
+  },
+  recovery: {
+    clients: "Clients", client: "Client", account: "Compte", accounts: "Comptes", receivables: "Créances", receivable: "Créance", file: "Dossier", amount: "Montant", status: "Statut", assigned: "Assigné", synced: "Synchro", totalDue: "Total dû", type: "Type", contact: "Contact", wilaya: "Wilaya", address: "Adresse", createdOn: "Créé le", organization: "Organisation", individual: "Particulier", commercialCode: "Code commercial", activation: "Activation", paidInvoices: "Factures payées", accountTitle: "Compte {custcode}", accountReceivables: "Créances du compte", allReceivables: "Toutes les créances", noReceivables: "Aucune créance.", unpaidInvoicesCount: "{count} facture(s) impayée(s)", openFile: "Ouvrir le dossier →", loadError: "Impossible de charger les données.", track: "Parcours {track}", daysSinceCreation: "{count} jours depuis la création", nextStep: "Prochaine étape :", inDays: "dans {count} jour(s)", amountDue: "Montant dû", unpaidInvoices: "Factures impayées", engagedAmount: "Montant engagé", fileInformation: "Informations du dossier", clientUuid: "UUID client", lastSync: "Dernière synchronisation", assignment: "Assignation", recoveryAgent: "Agent de recouvrement", unassignedAgent: "Non assigné", recoveryProgress: "Progression de relance", documents: "Documents", receivablesSummary: "{count} créances", searchReceivables: "Référence, client, compte...", filterStatus: "Filtrer par statut", filterAgent: "Filtrer par agent", filterWilaya: "Filtrer par wilaya", filterType: "Filtrer par type de client", minimumAmount: "Montant minimum", allTypes: "Tous les types de clients", clearFilters: "Effacer les filtres", activeFilters: "{count} filtre(s) actif(s)", noFilterMatch: "Aucune créance ne correspond aux filtres.", journey: "Parcours", actionCollectData: "Collecte des données", actionMailCall: "E-mail / appel", actionMailCall2: "Deuxième e-mail / appel", actionLetter: "Lettre de relance", actionLetter1: "Première lettre", actionLetter2: "Deuxième lettre", actionSms: "SMS", actionSms2: "Deuxième SMS", actionAmicable: "Recouvrement amiable", actionRefreshContacts: "Actualiser les contacts", actionBailiff: "Mise en demeure", actionLegal: "Action judiciaire", actorCollectionAgency: "Agence de recouvrement", actorPost: "Algérie Poste", actorLawyer: "Avocat", showDetails: "Afficher les détails",
+  },
+  workflow: {
+    assign: "Assigner", assignTitle: "Assigner la créance", assignDescription: "Saisissez l’UUID d’un utilisateur actif.", userUuid: "UUID utilisateur", editStatus: "Modifier le statut", editStatusTitle: "Modifier le statut", promiseStatusHint: "Une promesse de paiement doit être enregistrée depuis une interaction.", blacklistReason: "Motif de liste noire (facultatif)", recoveryStep: "Étape de relance", recoveryStepDescription: "{track} · choisissez une étape valide.", step: "Étape {step} · J+{days}", statusUpdated: "Statut mis à jour.", assignmentUpdated: "Créance réassignée.", stepUpdated: "Étape de relance mise à jour.", updateFailed: "Échec de la mise à jour.", assignmentFailed: "Échec de l’assignation.", interactionHistory: "Historique des interactions", addInteraction: "Ajouter une interaction", addInteractionDescription: "Enregistrez un contact réel avec le client.", notes: "Notes de l’interaction", paymentPromise: "Promesse de paiement", promisedAmount: "Montant DZD", interactionAdded: "Interaction ajoutée.", interactionFailed: "Échec de l’ajout de l’interaction.", interactionsLoadFailed: "Impossible de charger les interactions.", noInteractions: "Aucune interaction enregistrée.", call: "Appel", email: "E-mail", sms: "SMS", visit: "Visite",
   },
 };

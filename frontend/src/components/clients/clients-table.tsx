@@ -100,7 +100,7 @@ export const ClientsTable = ({ rows, colorsEnabled, prefs, setColumnOrder, setCo
     // dir="ltr" is deliberate, not a gap: the column headers (custcode, Nom_Compte, cs_type, ...)
     // are literal backend schema field names shown verbatim regardless of UI language (see
     // lib/i18n/messages/en.ts), and the sticky/pinned-column math throughout this file assumes an
-    // LTR box model — so this table stays LTR-internal even when the app locale is Arabic, the
+    // LTR box model keeps backend schema columns aligned consistently in every locale; the
     // same convention most enterprise RTL apps use for data-grid tables.
     <div dir="ltr" className="overflow-hidden rounded-md border bg-background">
       {/* border-separate + border-spacing-0: Tailwind's preflight sets border-collapse: collapse on

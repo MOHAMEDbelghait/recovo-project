@@ -16,7 +16,6 @@ import { formatAmount, formatDate } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
 
-const PAGE_SIZE = 100;
 const pillTrigger = "h-9 rounded-full border bg-background px-3.5 shadow-none";
 
 export default function ClientsPage() {
@@ -26,9 +25,11 @@ export default function ClientsPage() {
   const [type, setType] = useState<"" | "INDIVIDUAL" | "ORGANIZATION">("");
   const [unpaid, setUnpaid] = useState<"" | "HAS" | "NONE">("");
   const [minDebt, setMinDebt] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const clientsQuery = useQuery({
-    queryKey: ["clients", { page: 1, limit: PAGE_SIZE, sortBy: "computedTotal", order: "desc" }],
-    queryFn: () => listClients({ page: 1, limit: PAGE_SIZE, sortBy: "computedTotal", order: "desc" }),
+    queryKey: ["clients", { page, limit: pageSize, sortBy: "computedTotal", order: "desc" }],
+    queryFn: () => listClients({ page, limit: pageSize, sortBy: "computedTotal", order: "desc" }),
   });
 
   const clients = useMemo(() => clientsQuery.data?.items ?? [], [clientsQuery.data?.items]);
@@ -50,8 +51,7 @@ export default function ClientsPage() {
   }, [clients, minDebt, query, type, unpaid, wilaya]);
   const wilayas = useMemo(() => Array.from(new Set(clients.map((client) => client.wilaya).filter((value): value is string => Boolean(value)))).sort(), [clients]);
   const activeFilterCount = [wilaya, type, unpaid, minDebt !== null, query.trim()].filter(Boolean).length;
-  const clearFilters = () => { setQuery(""); setWilaya(""); setType(""); setUnpaid(""); setMinDebt(null); };
-  const total = clients.reduce((sum, client) => sum + Number(client.computedTotal), 0);
+  const clearFilters = () => { setQuery(""); setWilaya(""); setType(""); setUnpaid(""); setMinDebt(null); setPage(1); };
   const totalClients = clientsQuery.data?.pagination.total ?? clients.length;
 
   return (
@@ -60,7 +60,7 @@ export default function ClientsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{t("clients.title")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {t("clients.summary", { count: totalClients, total: formatAmount(String(total)) })}
+            {t("clients.summary", { count: totalClients, total: "" })}
           </p>
         </div>
         <ImportExcelDialog />
@@ -71,7 +71,7 @@ export default function ClientsPage() {
           <Search className="absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-red-600" />
           <Input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => { setQuery(event.target.value); setPage(1); }}
             placeholder={t("clients.searchPlaceholder")}
             className="h-9 rounded-full border bg-background ps-9 focus-visible:border-red-500 focus-visible:ring-red-500/15"
           />
@@ -119,6 +119,22 @@ export default function ClientsPage() {
             );
           })}
         </section>
+      )}
+      {clientsQuery.data && clientsQuery.data.pagination.total > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            {t("common.pageSize")}
+            <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }}>
+              <SelectTrigger className="h-9 w-20"><span>{pageSize}</span></SelectTrigger>
+              <SelectContent>{[10, 20, 50, 100].map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}</SelectContent>
+            </Select>
+          </label>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted-foreground">{t("clients.page", { page: clientsQuery.data.pagination.page, totalPages: clientsQuery.data.pagination.totalPages })}</span>
+            <Button variant="outline" size="sm" disabled={!clientsQuery.data.pagination.hasPrevious || clientsQuery.isFetching} onClick={() => setPage((current) => Math.max(1, current - 1))}>{t("clients.previous")}</Button>
+            <Button variant="outline" size="sm" disabled={!clientsQuery.data.pagination.hasNext || clientsQuery.isFetching} onClick={() => setPage((current) => current + 1)}>{t("clients.next")}</Button>
+          </div>
+        </div>
       )}
     </div>
   );

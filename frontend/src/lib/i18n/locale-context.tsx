@@ -5,11 +5,10 @@ import { DEFAULT_LOCALE, isRtl, type Locale } from "@/lib/i18n/config";
 import { getLocale, setLocale as persistLocale, subscribeToLocale } from "@/lib/i18n/locale-store";
 import { en } from "@/lib/i18n/messages/en";
 import { fr } from "@/lib/i18n/messages/fr";
-import { ar } from "@/lib/i18n/messages/ar";
 import { createTranslator, type Translator } from "@/lib/i18n/t";
 import type { Messages } from "@/lib/i18n/messages/en";
 
-const MESSAGES: Record<Locale, Messages> = { en, fr, ar };
+const MESSAGES: Record<Locale, Messages> = { en, fr };
 
 interface LocaleContextValue {
   locale: Locale;

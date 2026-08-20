@@ -7,6 +7,9 @@ export interface ListCreancesQuery extends ListQuery {
   status?: CreanceStatus;
   assignedUserId?: string;
   unassigned?: boolean;
+  wilaya?: string;
+  type?: "INDIVIDUAL" | "ORGANIZATION";
+  minAmount?: number;
 }
 
 export const listCreances = async (query: ListCreancesQuery = {}): Promise<Paginated<CreanceFull>> => {

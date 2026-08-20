@@ -55,7 +55,7 @@ export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
       </div>
 
       {documentsQuery.isLoading ? (
-        <p className="text-sm text-muted-foreground">Chargement des documents…</p>
+        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
       ) : documents.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("creanceDocuments.noDocsYet")}</p>
       ) : (
