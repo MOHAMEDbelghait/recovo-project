@@ -4,7 +4,12 @@ import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { sendPaginated } from "../../utils/pagination.js";
 import { CreancesService } from "./creances.service.js";
 import { CreancesExportService } from "./creances.export.service.js";
-import { AssignCreanceSchema, type UpdateCreanceInput, type SetRelanceStepInput } from "./creances.types.js";
+import {
+  AssignCreanceSchema,
+  type UpdateCreanceInput,
+  type SetRelanceStepInput,
+  type BulkAssignCreanceInput,
+} from "./creances.types.js";
 import type { ListCreancesQuery, ExportCreancesQuery } from "./creances.types.js";
 
 export const list = async (req: AuthRequest, res: Response) => {
@@ -41,6 +46,17 @@ export const assign = async (req: AuthRequest, res: Response) => {
   res.status(200).json({
     success: true,
     data: updatedCreance,
+  });
+};
+
+export const bulkAssign = async (req: AuthRequest, res: Response) => {
+  const dto = req.body as BulkAssignCreanceInput;
+
+  const result = await CreancesService.bulkAssign(dto, req.user!);
+
+  res.status(200).json({
+    success: true,
+    data: result,
   });
 };
 

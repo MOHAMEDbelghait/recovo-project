@@ -4,6 +4,7 @@ import { shouldBypassAssignmentScope } from "../utils/queryScoping.js";
 import {
   ListCreancesQuerySchema,
   AssignCreanceSchema,
+  BulkAssignCreanceSchema,
   UpdateCreanceSchema,
 } from "../modules/creances/creances.types.js";
 
@@ -48,6 +49,69 @@ describe("Scoping & Creances Module Logic Tests", () => {
       expect(() => {
         AssignCreanceSchema.parse({ assignedUserId: "invalid-uuid" });
       }).toThrow();
+    });
+  });
+
+  describe("BulkAssignCreanceSchema validation", () => {
+    const validUuid1 = "123e4567-e89b-12d3-a456-426614174001";
+    const validUuid2 = "123e4567-e89b-12d3-a456-426614174002";
+    const validUserId = "123e4567-e89b-12d3-a456-426614174003";
+
+    test("accepts valid bulk assignment request", () => {
+      const parsed = BulkAssignCreanceSchema.parse({
+        creanceIds: [validUuid1, validUuid2],
+        assignedUserId: validUserId,
+      });
+      expect(parsed.creanceIds).toEqual([validUuid1, validUuid2]);
+      expect(parsed.assignedUserId).toBe(validUserId);
+    });
+
+    test("rejects empty creanceIds array", () => {
+      expect(() =>
+        BulkAssignCreanceSchema.parse({
+          creanceIds: [],
+          assignedUserId: validUserId,
+        }),
+      ).toThrow();
+    });
+
+    test("rejects duplicate creanceIds", () => {
+      expect(() =>
+        BulkAssignCreanceSchema.parse({
+          creanceIds: [validUuid1, validUuid1],
+          assignedUserId: validUserId,
+        }),
+      ).toThrow();
+    });
+
+    test("rejects invalid UUID in creanceIds", () => {
+      expect(() =>
+        BulkAssignCreanceSchema.parse({
+          creanceIds: [validUuid1, "not-a-uuid"],
+          assignedUserId: validUserId,
+        }),
+      ).toThrow();
+    });
+
+    test("rejects invalid assignedUserId", () => {
+      expect(() =>
+        BulkAssignCreanceSchema.parse({
+          creanceIds: [validUuid1],
+          assignedUserId: "not-a-uuid",
+        }),
+      ).toThrow();
+    });
+
+    test("rejects more than 100 creanceIds", () => {
+      const manyIds = Array.from({ length: 101 }, (_, i) =>
+        `123e4567-e89b-12d3-a456-${i.toString().padStart(12, "0")}`,
+      );
+      expect(() =>
+        BulkAssignCreanceSchema.parse({
+          creanceIds: manyIds,
+          assignedUserId: validUserId,
+        }),
+      ).toThrow();
     });
   });
 

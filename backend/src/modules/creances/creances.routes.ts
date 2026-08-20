@@ -11,6 +11,7 @@ import * as CreancesController from "./creances.controller.js";
 import { interactionsRoutes } from "../interactions/interactions.routes.js";
 import {
   AssignCreanceSchema,
+  BulkAssignCreanceSchema,
   CreanceIdParamsSchema,
   ExportCreancesQuerySchema,
   ListCreancesQuerySchema,
@@ -37,6 +38,16 @@ router.get(
   "/export",
   validateQuery(ExportCreancesQuerySchema),
   CreancesController.exportCreances,
+);
+
+// PATCH /api/creances/assign — SUPER_USER only (ADMIN cannot assign)
+// Bulk assignment endpoint. Must come before /:id/assign so "assign" is not
+// treated as a créance id.
+router.patch(
+  "/assign",
+  requireRole(UserRole.SUPER_USER),
+  validate(BulkAssignCreanceSchema),
+  CreancesController.bulkAssign,
 );
 
 // PATCH /api/creances/:id/assign — SUPER_USER only (ADMIN cannot assign)

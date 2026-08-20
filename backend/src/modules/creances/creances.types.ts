@@ -33,6 +33,22 @@ export const AssignCreanceSchema = z.object({
 
 export type AssignCreanceInput = z.infer<typeof AssignCreanceSchema>;
 
+const BULK_ASSIGN_MAX_CREANCES = 100;
+
+export const BulkAssignCreanceSchema = z.object({
+  creanceIds: z
+    .array(z.string().uuid())
+    .min(1, "At least one créance ID is required")
+    .max(BULK_ASSIGN_MAX_CREANCES, `Cannot assign more than ${BULK_ASSIGN_MAX_CREANCES} créances at once`)
+    .refine(
+      (ids) => new Set(ids).size === ids.length,
+      { message: "creanceIds must not contain duplicates" },
+    ),
+  assignedUserId: z.string().uuid(),
+});
+
+export type BulkAssignCreanceInput = z.infer<typeof BulkAssignCreanceSchema>;
+
 export const CreanceIdParamsSchema = z.object({
   id: z.string().uuid(),
 });

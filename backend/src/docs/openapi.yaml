@@ -1634,6 +1634,108 @@ paths:
                     message: "Target user not found"
                     requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
+  /creances/assign:
+    patch:
+      tags: [Créances]
+      summary: Bulk assign créances to a user
+      description: >
+        Sets `assignedUserId` on multiple créances in a single atomic
+        operation. Gated to SUPER_USER only (ADMIN cannot assign). The
+        target user must exist and be active. All requested créances must
+        exist; if any are missing the entire operation is rolled back and no
+        assignments are changed.
+
+
+        Maximum 100 créance IDs per request. Duplicate IDs are rejected.
+        Audited as a single `BULK_CREANCE_REASSIGNED` event containing the
+        target user and affected créance IDs.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkAssignCreanceRequest"
+      responses:
+        "200":
+          description: All requested créances reassigned.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/BulkAssignCreanceResult"
+        "400":
+          description: >
+            Validation failure — empty `creanceIds`, duplicate IDs, more than
+            100 IDs, a non-UUID value, invalid `assignedUserId`, or the target
+            user is inactive.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                emptyCreanceIds:
+                  value:
+                    status: error
+                    message: "creanceIds: Array must contain at least 1 element(s)"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                duplicateCreanceIds:
+                  value:
+                    status: error
+                    message: "creanceIds: creanceIds must not contain duplicates"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                tooManyCreanceIds:
+                  value:
+                    status: error
+                    message: "creanceIds: Cannot assign more than 100 créances at once"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                invalidAssignedUserId:
+                  value:
+                    status: error
+                    message: "assignedUserId: Invalid uuid"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                inactiveUser:
+                  value:
+                    status: error
+                    message: "User is inactive and cannot be assigned créances"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Authenticated, but the caller is not a SUPER_USER.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You do not have permission to perform this action"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "404":
+          description: One or more requested créances not found, or the target user does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                creance:
+                  value:
+                    status: error
+                    message: "One or more créances not found"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                targetUser:
+                  value:
+                    status: error
+                    message: "Target user not found"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
   /creances/{id}/relance-step:
     patch:
       tags: [Créances]
@@ -3647,6 +3749,47 @@ components:
           maxLength: 500
           description: Reason for blacklisting, or null to clear it.
           example: "Disputed amount"
+
+    BulkAssignCreanceRequest:
+      type: object
+      description: >
+        Bulk assignment request. `creanceIds` must contain 1–100 unique
+        UUIDs. The target user must exist and be active. The operation is
+        atomic: if any créance is missing or any other error occurs, no
+        assignments are persisted.
+      properties:
+        creanceIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: UUIDs of the créances to assign.
+          example:
+            - "80e93bab-c110-4e3b-ac18-ad2b499f38bf"
+            - "91f04cac-d221-5f4c-bd29-be3c5a06f49c"
+        assignedUserId:
+          type: string
+          format: uuid
+          description: The user to assign all requested créances to.
+          example: "94846a54-4898-426b-9471-6e561423b6b6"
+      required: [creanceIds, assignedUserId]
+
+    BulkAssignCreanceResult:
+      type: object
+      description: Counters for the bulk assignment operation.
+      properties:
+        requested:
+          type: integer
+          description: Number of créance IDs requested.
+          example: 3
+        assigned:
+          type: integer
+          description: Number of créances actually assigned (equals requested on success).
+          example: 3
+      required: [requested, assigned]
 
     SetRelanceStepRequest:
       type: object

@@ -1,4 +1,4 @@
-import { IsNull, MoreThanOrEqual, type FindOptionsOrder, type FindOptionsWhere } from "typeorm";
+import { In, IsNull, MoreThanOrEqual, type FindOptionsOrder, type FindOptionsWhere } from "typeorm";
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
@@ -17,7 +17,15 @@ import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import { daysSince } from "../relance-scheduler/relance-scheduler.helpers.js";
 import { buildRelanceProgress } from "./creances.relanceProgress.js";
-import type { CreanceSortField, CreanceDetail, CreanceListItem, ListCreancesQuery, PaginatedCreances, UpdateCreanceInput } from "./creances.types.js";
+import type {
+  CreanceSortField,
+  CreanceDetail,
+  CreanceListItem,
+  ListCreancesQuery,
+  PaginatedCreances,
+  UpdateCreanceInput,
+  BulkAssignCreanceInput,
+} from "./creances.types.js";
 
 const creanceRepo = () => AppDataSource.getRepository(Creance);
 const userRepo = () => AppDataSource.getRepository(User);
@@ -409,16 +417,12 @@ const update = async (
   return getById(actingUser, creanceId);
 };
 
-const assign = async (
-  creanceId: string,
-  targetAssignedUserId: string,
-  actingUser: UserContext,
-): Promise<Creance> => {
-  const creance = await creanceRepo().findOne({ where: { id: creanceId } });
-  if (!creance) {
-    throw new AppError("Créance not found", 404);
-  }
-
+/**
+ * Shared validation for any assignment (single or bulk): the target user must
+ * exist and be active. Throws the same errors the existing single assignment
+ * endpoint already produced.
+ */
+const validateAssignee = async (targetAssignedUserId: string): Promise<User> => {
   const targetUser = await userRepo().findOne({
     where: { id: targetAssignedUserId },
     select: { id: true, isActive: true },
@@ -431,6 +435,21 @@ const assign = async (
   if (!targetUser.isActive) {
     throw new AppError("User is inactive and cannot be assigned créances", 400);
   }
+
+  return targetUser;
+};
+
+const assign = async (
+  creanceId: string,
+  targetAssignedUserId: string,
+  actingUser: UserContext,
+): Promise<Creance> => {
+  const creance = await creanceRepo().findOne({ where: { id: creanceId } });
+  if (!creance) {
+    throw new AppError("Créance not found", 404);
+  }
+
+  await validateAssignee(targetAssignedUserId);
 
   const previousAssignedUserId = creance.assignedUserId;
   creance.assignedUserId = targetAssignedUserId;
@@ -450,6 +469,60 @@ const assign = async (
   }).catch(() => {});
 
   return updatedCreance;
+};
+
+export interface BulkAssignResult {
+  requested: number;
+  assigned: number;
+}
+
+const bulkAssign = async (
+  dto: BulkAssignCreanceInput,
+  actingUser: UserContext,
+): Promise<BulkAssignResult> => {
+  await validateAssignee(dto.assignedUserId);
+
+  const previousAssignments = new Map<string, string | null>();
+
+  const result = await AppDataSource.transaction(async (manager) => {
+    const creanceRepository = manager.getRepository(Creance);
+
+    // Load all requested créances first so we can fail atomically if any are
+    // missing and so we preserve the previous assignee for the audit trail.
+    const creances = await creanceRepository.find({
+      where: { id: In(dto.creanceIds) },
+      select: { id: true, assignedUserId: true },
+    });
+
+    if (creances.length !== dto.creanceIds.length) {
+      throw new AppError("One or more créances not found", 404);
+    }
+
+    for (const creance of creances) {
+      previousAssignments.set(creance.id, creance.assignedUserId);
+      creance.assignedUserId = dto.assignedUserId;
+    }
+
+    await creanceRepository.save(creances);
+
+    return { requested: dto.creanceIds.length, assigned: creances.length };
+  });
+
+  // Fire-and-forget audit outside the transaction (rule 16).
+  audit({
+    userId: actingUser.userId,
+    username: actingUser.username,
+    action: AUDIT_ACTIONS.BULK_CREANCE_REASSIGNED,
+    entity: "CREANCE",
+    entityId: null,
+    payload: {
+      assignedUserId: dto.assignedUserId,
+      creanceIds: dto.creanceIds,
+      previousAssignedUserIds: Object.fromEntries(previousAssignments),
+    },
+  }).catch(() => {});
+
+  return result;
 };
 
 /**
@@ -554,6 +627,7 @@ export const CreancesService = {
   getById,
   update,
   assign,
+  bulkAssign,
   setRelanceStep,
   canAccessCreance,
 };

@@ -13,6 +13,7 @@ import { audit } from "../utils/auditLogger.js";
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
     getRepository: vi.fn(),
+    transaction: vi.fn(),
   },
 }));
 
@@ -90,6 +91,7 @@ const superUser = {
 describe("CreancesService — write-off behavior", () => {
   const createMockRepo = () => ({
     findOne: vi.fn(),
+    find: vi.fn(),
     findAndCount: vi.fn(),
     save: vi.fn(),
     update: vi.fn(),
@@ -200,5 +202,143 @@ describe("CreancesService — write-off behavior", () => {
         writeOffAt: writtenOffAt,
       }),
     );
+  });
+});
+
+describe("CreancesService — assignment behavior", () => {
+  const createMockRepo = () => ({
+    findOne: vi.fn(),
+    find: vi.fn(),
+    findAndCount: vi.fn(),
+    save: vi.fn(),
+    update: vi.fn(),
+    createQueryBuilder: vi.fn(),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test("assign updates assignedUserId and audits the change", async () => {
+    const repo = createMockRepo();
+    const creance = mockCreance({ assignedUserId: null });
+    const targetUser = { id: "70000000-0000-0000-0000-000000000001", isActive: true };
+
+    repo.findOne
+      .mockResolvedValueOnce(creance)
+      .mockResolvedValueOnce(targetUser);
+    repo.save.mockResolvedValue({ ...creance, assignedUserId: targetUser.id });
+
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.assign(creance.id, targetUser.id, superUser);
+
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ assignedUserId: targetUser.id }),
+    );
+
+    const calls = vi.mocked(audit).mock.calls;
+    const reassignedCall = calls.find((call) => call[0].action === AUDIT_ACTIONS.CREANCE_REASSIGNED);
+    expect(reassignedCall?.[0].payload).toMatchObject({
+      previousAssignedUserId: null,
+      newAssignedUserId: targetUser.id,
+    });
+  });
+
+  test("assign rejects inactive target user", async () => {
+    const repo = createMockRepo();
+    const creance = mockCreance();
+    const inactiveUser = { id: "70000000-0000-0000-0000-000000000001", isActive: false };
+
+    repo.findOne
+      .mockResolvedValueOnce(creance)
+      .mockResolvedValueOnce(inactiveUser);
+
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await expect(CreancesService.assign(creance.id, inactiveUser.id, superUser)).rejects.toThrow(
+      "User is inactive and cannot be assigned créances",
+    );
+  });
+
+  test("bulkAssign assigns multiple créances atomically", async () => {
+    const repo = createMockRepo();
+    const targetUser = { id: "70000000-0000-0000-0000-000000000001", isActive: true };
+    const creance1 = mockCreance({ id: "00000000-0000-0000-0000-000000000001", assignedUserId: null });
+    const creance2 = mockCreance({ id: "00000000-0000-0000-0000-000000000002", assignedUserId: "80000000-0000-0000-0000-000000000001" });
+
+    repo.findOne.mockResolvedValue(targetUser);
+    repo.find.mockResolvedValue([creance1, creance2]);
+    repo.save.mockResolvedValue([{ ...creance1, assignedUserId: targetUser.id }, { ...creance2, assignedUserId: targetUser.id }]);
+
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    const mockManager = { getRepository: vi.fn().mockReturnValue(repo) };
+    vi.mocked(AppDataSource.transaction).mockImplementation(async (callback) => callback(mockManager));
+
+    const result = await CreancesService.bulkAssign(
+      { creanceIds: [creance1.id, creance2.id], assignedUserId: targetUser.id },
+      superUser,
+    );
+
+    expect(result).toEqual({ requested: 2, assigned: 2 });
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ id: creance1.id, assignedUserId: targetUser.id }),
+        expect.objectContaining({ id: creance2.id, assignedUserId: targetUser.id }),
+      ]),
+    );
+
+    const calls = vi.mocked(audit).mock.calls;
+    const bulkCall = calls.find((call) => call[0].action === AUDIT_ACTIONS.BULK_CREANCE_REASSIGNED);
+    expect(bulkCall?.[0].payload).toMatchObject({
+      assignedUserId: targetUser.id,
+      creanceIds: [creance1.id, creance2.id],
+    });
+  });
+
+  test("bulkAssign fails atomically when one créance is missing", async () => {
+    const repo = createMockRepo();
+    const targetUser = { id: "70000000-0000-0000-0000-000000000001", isActive: true };
+    const existingCreance = mockCreance({ id: "00000000-0000-0000-0000-000000000001" });
+
+    repo.findOne.mockResolvedValue(targetUser);
+    // Only one of two requested IDs exists.
+    repo.find.mockResolvedValue([existingCreance]);
+
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    const mockManager = { getRepository: vi.fn().mockReturnValue(repo) };
+    vi.mocked(AppDataSource.transaction).mockImplementation(async (callback) => callback(mockManager));
+
+    await expect(
+      CreancesService.bulkAssign(
+        {
+          creanceIds: [existingCreance.id, "00000000-0000-0000-0000-000000000002"],
+          assignedUserId: targetUser.id,
+        },
+        superUser,
+      ),
+    ).rejects.toThrow("One or more créances not found");
+
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  test("bulkAssign fails when target user is inactive", async () => {
+    const repo = createMockRepo();
+    const inactiveUser = { id: "70000000-0000-0000-0000-000000000001", isActive: false };
+
+    repo.findOne.mockResolvedValue(inactiveUser);
+
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await expect(
+      CreancesService.bulkAssign(
+        { creanceIds: [mockCreance().id], assignedUserId: inactiveUser.id },
+        superUser,
+      ),
+    ).rejects.toThrow("User is inactive and cannot be assigned créances");
+
+    expect(AppDataSource.transaction).not.toHaveBeenCalled();
   });
 });
