@@ -63,3 +63,13 @@ export const assignCreance = async (id: string, assignedUserId: string): Promise
   const response = await apiClient.patch(`/creances/${id}/assign`, { assignedUserId });
   return unwrap<CreanceFull>(response);
 };
+
+export interface BulkAssignResult {
+  requested: number;
+  assigned: number;
+}
+
+export const bulkAssignCreances = async (creanceIds: string[], assignedUserId: string): Promise<BulkAssignResult> => {
+  const response = await apiClient.patch("/creances/assign", { creanceIds, assignedUserId });
+  return unwrap<BulkAssignResult>(response);
+};

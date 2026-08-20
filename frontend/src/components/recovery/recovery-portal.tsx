@@ -3,16 +3,18 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronDown, ChevronRight, Download, FileText, Search, UserRound } from "lucide-react";
 import { getAccount } from "@/lib/api/accounts";
 import { getClient } from "@/lib/api/clients";
-import { exportCreances, getCreance, listCreances, type CreanceExportFormat } from "@/lib/api/creances";
+import { bulkAssignCreances, exportCreances, getCreance, listCreances, type CreanceExportFormat } from "@/lib/api/creances";
 import { listUsers } from "@/lib/api/users";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
 import { CreanceActions, InteractionsPanel } from "@/components/recovery/creance-workflow";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount, formatDate } from "@/lib/format";
@@ -24,6 +26,7 @@ import type { ClientCreanceItem } from "@/types/client";
 import type { CreanceFull, CreanceStatus, RelanceActionLabel, RelanceActor, RelanceProgressStep } from "@/types/creance";
 import { UserRole } from "@/types/user";
 import type { MessageKey } from "@/lib/i18n/t";
+import { useTablePageSize } from "@/hooks/use-table-page-size";
 
 const ACTION_KEYS: Record<RelanceActionLabel, MessageKey> = {
   COLLECT_DATA_DES: "recovery.actionCollectData", REMINDER_MAIL_CALL: "recovery.actionMailCall",
@@ -74,7 +77,6 @@ const Info = ({ label, value }: { label: string; value: React.ReactNode }) => (
 
 const Loading = () => <div className="space-y-3">{[1, 2, 3, 4].map((item) => <div key={item} className="h-20 animate-pulse rounded-xl bg-muted" />)}</div>;
 const ErrorState = ({ message }: { message?: string }) => { const { t } = useLocale(); return <Card className="border-destructive/30 text-sm text-destructive">{message ?? t("recovery.loadError")}</Card>; };
-const shortId = (id: string) => { void id; return "—"; };
 const assignedLabel = (id: string | null, unassigned: string) => id ? `Agent ${id.slice(0, 6)}` : unassigned;
 
 const PaginationControls = ({ page, pageSize, totalPages, hasPrevious, hasNext, onPageChange, onPageSizeChange }: { page: number; pageSize: number; totalPages: number; hasPrevious: boolean; hasNext: boolean; onPageChange: (page: number) => void; onPageSizeChange: (size: number) => void }) => {
@@ -178,6 +180,7 @@ export function CreanceRecoveryPage() {
 export function CreancesRecoveryPage() {
   const { t } = useLocale();
   const { user } = useSession();
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<CreanceStatus | "ALL">("ALL");
   const [assignedUserId, setAssignedUserId] = useState("");
@@ -186,8 +189,12 @@ export function CreancesRecoveryPage() {
   const [clientType, setClientType] = useState<"" | "INDIVIDUAL" | "ORGANIZATION">("");
   const [minAmount, setMinAmount] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useTablePageSize("creances", 20);
   const [exporting, setExporting] = useState<CreanceExportFormat | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
+  const [targetUserId, setTargetUserId] = useState("");
+  const [assigning, setAssigning] = useState(false);
   const queryParams = {
     page,
     limit: pageSize,
@@ -208,6 +215,27 @@ export function CreancesRecoveryPage() {
   const statuses: Array<CreanceStatus | "ALL"> = ["ALL", ...Object.keys(STATUS_CLASSES) as CreanceStatus[]];
   const activeFilterCount = [search.trim(), status !== "ALL", assignedUserId, unassigned, wilaya.trim(), clientType, minAmount].filter(Boolean).length;
   const clearFilters = () => { setSearch(""); setStatus("ALL"); setAssignedUserId(""); setUnassigned(false); setWilaya(""); setClientType(""); setMinAmount(""); setPage(1); };
+  const canBulkAssign = user?.role === UserRole.SUPER_USER;
+  const visibleIds = rows.map((item) => item.id);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+  const toggleSelection = (id: string) => setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : current.length < 100 ? [...current, id] : current);
+  const toggleAllVisible = () => setSelectedIds((current) => allVisibleSelected ? current.filter((id) => !visibleIds.includes(id)) : Array.from(new Set([...current, ...visibleIds])).slice(0, 100));
+  const submitBulkAssignment = async () => {
+    if (!selectedIds.length || !targetUserId.trim()) return;
+    setAssigning(true);
+    try {
+      const result = await bulkAssignCreances(selectedIds, targetUserId.trim());
+      setSelectedIds([]);
+      setTargetUserId("");
+      setBulkDialogOpen(false);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["creances"] }), queryClient.invalidateQueries({ queryKey: ["clients"] })]);
+      toast.success(t("recovery.bulkAssignSuccess", { count: result.assigned }));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("recovery.bulkAssignFailed"));
+    } finally {
+      setAssigning(false);
+    }
+  };
   const downloadExport = async (format: CreanceExportFormat) => {
     setExporting(format);
     try {
@@ -240,8 +268,20 @@ export function CreancesRecoveryPage() {
       <Button type="button" variant="outline" onClick={clearFilters} disabled={activeFilterCount === 0}>{t("recovery.clearFilters")}{activeFilterCount > 0 && <span className="ms-2 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] text-white">{activeFilterCount}</span>}</Button>
     </div>
     <div className="flex flex-wrap gap-2">{statuses.map((value) => <button key={value} onClick={() => { setStatus(value); setPage(1); }} className={cn("rounded-full border px-3 py-1.5 text-xs font-medium", status === value ? "border-red-600 bg-red-600 text-white" : "bg-card hover:border-red-300")}>{value === "ALL" ? t("common.allStatuses") : t(`status.${value}`)}</button>)}</div>
+    {canBulkAssign && selectedIds.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50/70 px-4 py-3 dark:border-red-950 dark:bg-red-950/20"><span className="text-sm font-semibold">{t("recovery.selectedCount", { count: selectedIds.length })}</span><div className="flex gap-2"><Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>{t("recovery.clearSelection")}</Button><Button size="sm" onClick={() => setBulkDialogOpen(true)}><UserRound className="size-4" />{t("recovery.assignSelected")}</Button></div></div>}
+    <Dialog open={bulkDialogOpen} onOpenChange={setBulkDialogOpen}><DialogContent><DialogHeader><DialogTitle>{t("recovery.bulkAssignTitle")}</DialogTitle><DialogDescription>{t("recovery.bulkAssignDescription", { count: selectedIds.length })}</DialogDescription></DialogHeader><Input value={targetUserId} onChange={(event) => setTargetUserId(event.target.value)} placeholder={t("recovery.assigneeUuid")} /><DialogFooter><Button variant="outline" onClick={() => setBulkDialogOpen(false)}>{t("common.cancel")}</Button><Button onClick={() => void submitBulkAssignment()} disabled={!targetUserId.trim() || assigning}>{assigning ? t("recovery.assigning") : t("common.confirm")}</Button></DialogFooter></DialogContent></Dialog>
     <div className="text-end text-sm text-muted-foreground">{t("common.results", { count: rows.length })}</div>
-    <Card className="overflow-hidden p-0"><div className="grid grid-cols-[1.4fr_1fr_1fr_1fr_1fr_1fr_24px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase text-muted-foreground"><span>{t("recovery.client")}</span><span>{t("recovery.file")}</span><span>{t("recovery.account")}</span><span>{t("recovery.amount")}</span><span>{t("recovery.status")}</span><span>{t("recovery.journey")}</span><span /></div>{rows.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{t("recovery.noFilterMatch")}</div>}{rows.map((item: CreanceFull) => <Link href={`/creances/${item.id}`} key={item.id} className="grid grid-cols-[1.4fr_1fr_1fr_1fr_1fr_1fr_24px] items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10"><span className="truncate font-medium">{item.account?.client.displayName ?? "—"}</span><span className="font-mono font-semibold">{item.reference || shortId(item.id)}</span><span className="font-mono text-red-600">{item.account?.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.resolvedTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>)}</Card>
+    <Card className="overflow-hidden p-0">
+      <div className="grid grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_1fr_24px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase text-muted-foreground">
+        <span>{canBulkAssign && <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} aria-label={t("recovery.selectAllPage")} className="size-4 accent-red-600" />}</span>
+        <span>{t("recovery.client")}</span><span>{t("recovery.file")}</span><span>{t("recovery.account")}</span><span>{t("recovery.amount")}</span><span>{t("recovery.status")}</span><span>{t("recovery.journey")}</span><span />
+      </div>
+      {rows.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{t("recovery.noFilterMatch")}</div>}
+      {rows.map((item: CreanceFull) => <div key={item.id} className="grid grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_1fr_24px] items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10">
+        <span>{canBulkAssign && <input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelection(item.id)} aria-label={t("recovery.selectReceivable", { reference: item.reference ?? "—" })} className="size-4 accent-red-600" />}</span>
+        <Link href={`/creances/${item.id}`} className="contents"><span className="truncate font-medium">{item.account?.client.displayName ?? "—"}</span><span className="font-mono font-semibold">{item.reference ?? "—"}</span><span className="font-mono text-red-600">{item.account?.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.resolvedTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>
+      </div>)}
+    </Card>
     <PaginationControls page={page} pageSize={pageSize} totalPages={query.data.pagination.totalPages} hasPrevious={query.data.pagination.hasPrevious} hasNext={query.data.pagination.hasNext} onPageChange={setPage} onPageSizeChange={(value) => { setPageSize(value); setPage(1); }} />
   </div>;
 }

@@ -15,6 +15,7 @@ import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount, formatDate } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
+import { useTablePageSize } from "@/hooks/use-table-page-size";
 
 const pillTrigger = "h-9 rounded-full border bg-background px-3.5 shadow-none";
 
@@ -26,7 +27,7 @@ export default function ClientsPage() {
   const [unpaid, setUnpaid] = useState<"" | "HAS" | "NONE">("");
   const [minDebt, setMinDebt] = useState<number | null>(null);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useTablePageSize("clients", 20);
   const clientsQuery = useQuery({
     queryKey: ["clients", { page, limit: pageSize, sortBy: "computedTotal", order: "desc" }],
     queryFn: () => listClients({ page, limit: pageSize, sortBy: "computedTotal", order: "desc" }),
