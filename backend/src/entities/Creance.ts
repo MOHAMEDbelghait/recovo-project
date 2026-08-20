@@ -22,19 +22,33 @@ export const CREANCE_STATUS = [
   "DISPUTED",
   "LEGAL",
   "UNRECOVERED",
+  "WRITTEN_OFF",
 ] as const;
 
 export type CreanceStatus = (typeof CREANCE_STATUS)[number];
 
+export const WRITE_OFF_REASONS = [
+  "NO_CONTACT_OR_FILES",
+  "DECEASED",
+  "SIM_TEST",
+  "CONFIRMED_FRAUD",
+  "MISSING_DOCUMENTATION",
+  "FULLY_ESCALATED_NO_PAYMENT",
+] as const;
+
+export type WriteOffReason = (typeof WRITE_OFF_REASONS)[number];
+
 const statusCheck = CREANCE_STATUS.map((value) => `'${value}'`).join(", ");
+const writeOffReasonCheck = WRITE_OFF_REASONS.map((value) => `'${value}'`).join(", ");
 
 /**
  * Oracle has no native enum type and TypeORM's Oracle driver does not emit the
  * varchar+CHECK fallback, so the constraint is declared explicitly (rule 22).
- * Re-verify this constraint whenever CREANCE_STATUS changes.
+ * Re-verify this constraint whenever CREANCE_STATUS or WRITE_OFF_REASONS changes.
  */
 @Entity("creances")
 @Check("CHK_CREANCE_STATUS", `"status" IN (${statusCheck})`)
+@Check("CHK_CREANCE_WRITE_OFF_REASON", `"writeOffReason" IS NULL OR "writeOffReason" IN (${writeOffReasonCheck})`)
 export class Creance {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
@@ -93,6 +107,16 @@ export class Creance {
   @Index()
   @Column({ type: "varchar2", length: 16 })
   status!: CreanceStatus;
+
+  // Reason recorded when status transitions to WRITTEN_OFF. Kept as a
+  // historical record even if status is later changed away from WRITTEN_OFF.
+  @Column({ type: "varchar2", length: 32, nullable: true })
+  writeOffReason!: WriteOffReason | null;
+
+  // Timestamp set server-side when status transitions to WRITTEN_OFF. Kept
+  // as a historical record even if status is later changed away.
+  @Column({ type: "timestamp", nullable: true })
+  writeOffAt!: Date | null;
 
   // Updated every time a billing import touches this row.
   @Column({ type: "timestamp" })

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CLIENT_TYPE } from "../../entities/Client.js";
-import { CREANCE_STATUS, type Creance } from "../../entities/Creance.js";
+import { CREANCE_STATUS, WRITE_OFF_REASONS, type Creance } from "../../entities/Creance.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
 import type { ActorType, RelanceActionLabel, TrackId } from "../../constants/relance.js";
 
@@ -19,6 +19,10 @@ export const ListCreancesQuerySchema = pageSizeSchema.extend({
   wilaya: z.string().optional(),
   type: z.enum(CLIENT_TYPE).optional(),
   minAmount: z.coerce.number().positive().optional(),
+  atFinalStep: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((val) => (val === "true" ? true : val === "false" ? false : undefined)),
 });
 
 export type ListCreancesQuery = z.infer<typeof ListCreancesQuerySchema>;
@@ -35,10 +39,24 @@ export const CreanceIdParamsSchema = z.object({
 
 export type CreanceIdParams = z.infer<typeof CreanceIdParamsSchema>;
 
-export const UpdateCreanceSchema = z.object({
-  status: z.enum(CREANCE_STATUS).optional(),
-  blacklistReason: z.string().max(500).nullable().optional(),
-});
+export const UpdateCreanceSchema = z
+  .object({
+    status: z.enum(CREANCE_STATUS).optional(),
+    blacklistReason: z.string().max(500).nullable().optional(),
+    writeOffReason: z.enum(WRITE_OFF_REASONS).optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.status === "WRITTEN_OFF" && !data.writeOffReason) return false;
+      if (data.writeOffReason && data.status !== "WRITTEN_OFF") return false;
+      return true;
+    },
+    {
+      message:
+        "writeOffReason is required when status is WRITTEN_OFF, and writeOffReason may only be provided with status WRITTEN_OFF",
+      path: ["writeOffReason"],
+    },
+  );
 
 export type UpdateCreanceInput = z.infer<typeof UpdateCreanceSchema>;
 

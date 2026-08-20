@@ -1,7 +1,11 @@
 import { UserRole } from "../entities/User.js";
 import { resolveClientDisplayName, type ClientNameFields } from "../utils/clientDisplayName.js";
 import { shouldBypassAssignmentScope } from "../utils/queryScoping.js";
-import { ListCreancesQuerySchema, AssignCreanceSchema } from "../modules/creances/creances.types.js";
+import {
+  ListCreancesQuerySchema,
+  AssignCreanceSchema,
+  UpdateCreanceSchema,
+} from "../modules/creances/creances.types.js";
 
 describe("Scoping & Creances Module Logic Tests", () => {
   describe("Role-based Query Scoping Helper", () => {
@@ -88,6 +92,57 @@ describe("Scoping & Creances Module Logic Tests", () => {
           nameField2: "SERVICES",
         }),
       ).toBe("EURL ALPHA SERVICES");
+    });
+  });
+
+  describe("UpdateCreanceSchema write-off validation", () => {
+    test("accepts status WRITTEN_OFF with a valid writeOffReason", () => {
+      const parsed = UpdateCreanceSchema.parse({
+        status: "WRITTEN_OFF",
+        writeOffReason: "CONFIRMED_FRAUD",
+      });
+      expect(parsed.status).toBe("WRITTEN_OFF");
+      expect(parsed.writeOffReason).toBe("CONFIRMED_FRAUD");
+    });
+
+    test("rejects status WRITTEN_OFF without writeOffReason", () => {
+      expect(() => UpdateCreanceSchema.parse({ status: "WRITTEN_OFF" })).toThrow();
+    });
+
+    test("rejects writeOffReason when status is not WRITTEN_OFF", () => {
+      expect(() =>
+        UpdateCreanceSchema.parse({ status: "PAID", writeOffReason: "CONFIRMED_FRAUD" }),
+      ).toThrow();
+    });
+
+    test("rejects writeOffReason when status is omitted", () => {
+      expect(() => UpdateCreanceSchema.parse({ writeOffReason: "DECEASED" })).toThrow();
+    });
+
+    test("accepts status WRITTEN_OFF alongside blacklistReason update", () => {
+      const parsed = UpdateCreanceSchema.parse({
+        status: "WRITTEN_OFF",
+        writeOffReason: "MISSING_DOCUMENTATION",
+        blacklistReason: "no docs on file",
+      });
+      expect(parsed.blacklistReason).toBe("no docs on file");
+    });
+  });
+
+  describe("ListCreancesQuerySchema atFinalStep parsing", () => {
+    test("parses atFinalStep 'true' to boolean true", () => {
+      const parsed = ListCreancesQuerySchema.parse({ atFinalStep: "true" });
+      expect(parsed.atFinalStep).toBe(true);
+    });
+
+    test("parses atFinalStep 'false' to boolean false", () => {
+      const parsed = ListCreancesQuerySchema.parse({ atFinalStep: "false" });
+      expect(parsed.atFinalStep).toBe(false);
+    });
+
+    test("omits atFinalStep when not provided", () => {
+      const parsed = ListCreancesQuerySchema.parse({});
+      expect(parsed.atFinalStep).toBeUndefined();
     });
   });
 });

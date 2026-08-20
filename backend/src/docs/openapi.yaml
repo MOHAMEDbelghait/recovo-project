@@ -865,9 +865,9 @@ paths:
         as more precise than that.
 
 
-        Créances whose `status` is `PAID`, `DISPUTED`, `LEGAL`, or
-        `UNRECOVERED` are skipped entirely — no point staging reminders on
-        a resolved/escalated case.
+        Créances whose `status` is `PAID`, `DISPUTED`, `LEGAL`,
+        `UNRECOVERED`, or `WRITTEN_OFF` are skipped entirely — no point
+        staging reminders on a resolved/escalated case.
 
 
         **Idempotency (rule 17):** only genuine forward movement of
@@ -1188,7 +1188,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+            enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
           description: Filter by créance status (all roles).
         - name: assignedUserId
           in: query
@@ -1209,6 +1209,18 @@ paths:
             `true` returns only créances with no assignee. Honored for
             ADMIN/SUPER_USER only; silently ignored for USER callers. Takes
             precedence over `assignedUserId` when both are sent.
+        - name: atFinalStep
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["true", "false"]
+          description: >
+            `true` returns créances that are at the last step of whichever
+            relance track currently applies (Track A = step 7, Track B/C =
+            step 5, Track D = step 3), AND whose status is not already PAID,
+            WRITTEN_OFF, or DISPUTED. This is a human review queue, not an
+            automated action. Combines with the other filters.
         - name: sortBy
           in: query
           required: false
@@ -1252,7 +1264,7 @@ paths:
                 badStatus:
                   value:
                     status: error
-                    message: "status: Invalid enum value. Expected 'PENDING' | 'IN_PROGRESS' | 'PROMISED' | 'PAID' | 'DISPUTED' | 'LEGAL' | 'UNRECOVERED', received 'BOGUS'"
+                    message: "status: Invalid enum value. Expected 'PENDING' | 'IN_PROGRESS' | 'PROMISED' | 'PAID' | 'DISPUTED' | 'LEGAL' | 'UNRECOVERED' | 'WRITTEN_OFF', received 'BOGUS'"
                     requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
                 badSortBy:
                   value:
@@ -1297,7 +1309,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+            enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
           description: Filter by créance status (all roles).
         - name: assignedUserId
           in: query
@@ -1318,6 +1330,18 @@ paths:
             `true` returns only créances with no assignee. Honored for
             ADMIN/SUPER_USER only; silently ignored for USER callers. Takes
             precedence over `assignedUserId` when both are sent.
+        - name: atFinalStep
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["true", "false"]
+          description: >
+            `true` returns créances that are at the last step of whichever
+            relance track currently applies (Track A = step 7, Track B/C =
+            step 5, Track D = step 3), AND whose status is not already PAID,
+            WRITTEN_OFF, or DISPUTED. This is a human review queue, not an
+            automated action. Combines with the other filters.
         - name: sortBy
           in: query
           required: false
@@ -1430,6 +1454,14 @@ paths:
         SUPER_USER only (ADMIN cannot edit). An empty body is rejected, and
         setting `status` to `PROMISED` directly is forbidden — log an
         interaction with a promised amount and date instead.
+
+
+        Setting `status` to `WRITTEN_OFF` requires `writeOffReason` in the
+        same request, and `writeOffReason` may only be provided when
+        `status` is `WRITTEN_OFF`. On a successful write-off, the server
+        sets `writeOffAt` to the current time. If the status is later
+        changed away from `WRITTEN_OFF`, `writeOffReason` and `writeOffAt`
+        are retained as a historical record of the last write-off.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1460,7 +1492,8 @@ paths:
         "400":
           description: >
             Validation failure — empty body, invalid `status` enum value,
-            or an attempt to set `status` to `PROMISED` directly.
+            an attempt to set `status` to `PROMISED` directly, or a
+            write-off reason missing/provided without `status: WRITTEN_OFF`.
           content:
             application/json:
               schema:
@@ -1475,6 +1508,11 @@ paths:
                   value:
                     status: error
                     message: "Cannot set PROMISED directly — log an interaction with a promised amount and date instead"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                writeOffReasonMissing:
+                  value:
+                    status: error
+                    message: "writeOffReason: writeOffReason is required when status is WRITTEN_OFF, and writeOffReason may only be provided with status WRITTEN_OFF"
                     requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -2528,7 +2566,7 @@ components:
         **Unconfirmed rollup status:** an account's `status` (used in
         `AccountDetail` and `ClientAccountSummary`) is derived from its
         créances' statuses using the priority
-        `LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > PAID`.
+        `LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > WRITTEN_OFF > PAID`.
         This priority is an assumption, NOT a confirmed business rule, and
         may change.
 
@@ -2773,7 +2811,7 @@ components:
           example: "176121.25"
         status:
           type: [string, "null"]
-          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
           description: Derived rollup status; see `Account` schema note.
           example: PENDING
       required: [id, custcode, creanceCount, total, status]
@@ -2843,7 +2881,7 @@ components:
           example: 1
         status:
           type: [string, "null"]
-          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
           description: Derived rollup status; see `Account` schema note.
           example: PENDING
         client:
@@ -2923,8 +2961,15 @@ components:
           example: null
         status:
           type: string
-          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
           example: PENDING
+        writeOffReason:
+          $ref: "#/components/schemas/WriteOffReason"
+        writeOffAt:
+          type: [string, "null"]
+          format: date-time
+          description: Timestamp set server-side when status transitioned to WRITTEN_OFF. Retained as history if status changes away.
+          example: "2026-08-20T10:30:00.000Z"
         assignedUserId:
           type: [string, "null"]
           format: uuid
@@ -3006,7 +3051,7 @@ components:
           format: date-time
           example: "2026-08-10T08:39:14.000Z"
       required:
-        [id, accountId, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
+        [id, accountId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt]
 
     CreanceSummary:
       type: object
@@ -3054,7 +3099,7 @@ components:
           example: null
         status:
           type: string
-          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
           example: PENDING
         assignedUserId:
           type: [string, "null"]
@@ -3106,8 +3151,15 @@ components:
           example: null
         status:
           type: string
-          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
           example: PENDING
+        writeOffReason:
+          $ref: "#/components/schemas/WriteOffReason"
+        writeOffAt:
+          type: [string, "null"]
+          format: date-time
+          description: Timestamp set server-side when status transitioned to WRITTEN_OFF. Retained as history if status changes away.
+          example: "2026-08-20T10:30:00.000Z"
         lastSyncedAt:
           type: string
           format: date-time
@@ -3130,7 +3182,7 @@ components:
           example: "2026-08-10T08:39:14.000Z"
         account:
           $ref: "#/components/schemas/CreanceAccountRef"
-      required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt, resolvedTrackId, createdAt, updatedAt, account]
+      required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt, resolvedTrackId, createdAt, updatedAt, account]
 
     CreanceDetail:
       allOf:
@@ -3501,8 +3553,8 @@ components:
           type: integer
           description: >
             Créances actually considered (excluded statuses — PAID,
-            DISPUTED, LEGAL, UNRECOVERED — filtered out before counting).
-            Equal to the sum of `byTrack.*.checked`.
+            DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF — filtered out before
+            counting). Equal to the sum of `byTrack.*.checked`.
           example: 42
         advanced:
           type: integer
@@ -3562,18 +3614,34 @@ components:
       additionalProperties: true
       example: {}
 
+    WriteOffReason:
+      type: string
+      description: Reason recorded when a créance is written off.
+      enum:
+        - NO_CONTACT_OR_FILES
+        - DECEASED
+        - SIM_TEST
+        - CONFIRMED_FRAUD
+        - MISSING_DOCUMENTATION
+        - FULLY_ESCALATED_NO_PAYMENT
+      example: CONFIRMED_FRAUD
+
     UpdateCreanceRequest:
       type: object
       description: >
         At least one field must be provided — an empty body is rejected with
         400. Setting `status` to `PROMISED` directly is also rejected.
+        Setting `status` to `WRITTEN_OFF` requires `writeOffReason`, and
+        `writeOffReason` may only be provided with `status: WRITTEN_OFF`.
       minProperties: 1
       properties:
         status:
           type: string
-          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED]
+          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
           description: New créance status.
           example: PAID
+        writeOffReason:
+          $ref: "#/components/schemas/WriteOffReason"
         blacklistReason:
           type: [string, "null"]
           maxLength: 500

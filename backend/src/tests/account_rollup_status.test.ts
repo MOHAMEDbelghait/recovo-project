@@ -79,7 +79,7 @@ describe("Account rollup status — derived from an account's créance statuses"
     // proposed order so a future reorder is an intentional, visible change
     // rather than an accidental drift. If the business confirms a different
     // order, update ACCOUNT_ROLLUP_STATUS_PRIORITY and this test together.
-    test("currently-proposed priority order (LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > PAID)", () => {
+    test("currently-proposed priority order (LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > WRITTEN_OFF > PAID)", () => {
       expect([...ACCOUNT_ROLLUP_STATUS_PRIORITY]).toEqual([
         "LEGAL",
         "DISPUTED",
@@ -87,6 +87,7 @@ describe("Account rollup status — derived from an account's créance statuses"
         "PROMISED",
         "PENDING",
         "UNRECOVERED",
+        "WRITTEN_OFF",
         "PAID",
       ]);
     });

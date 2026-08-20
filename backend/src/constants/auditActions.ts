@@ -17,6 +17,9 @@ export const AUDIT_ACTIONS = {
 
   CREANCE_CREATED: "CREANCE_CREATED",
   CREANCE_STATUS_CHANGED: "CREANCE_STATUS_CHANGED",
+  // Fired specifically when a créance transitions TO WRITTEN_OFF, alongside
+  // the general CREANCE_STATUS_CHANGED audit. The payload records the reason.
+  WRITE_OFF_APPLIED: "WRITE_OFF_APPLIED",
   CREANCE_REASSIGNED: "CREANCE_REASSIGNED",
   // Written by the relance scheduler when a créance's relanceStepIndex moves
   // forward. The audit entry IS the "send" step for now — its payload says

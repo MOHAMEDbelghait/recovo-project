@@ -22,6 +22,7 @@ export const RELANCE_EXCLUDED_STATUSES: readonly CreanceStatus[] = [
   "DISPUTED",
   "LEGAL",
   "UNRECOVERED",
+  "WRITTEN_OFF",
 ] as const;
 
 // Fixed set of track-only labels for who carries out a given step. These are

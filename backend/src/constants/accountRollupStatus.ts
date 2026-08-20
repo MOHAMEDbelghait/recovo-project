@@ -10,7 +10,7 @@ import type { CreanceStatus } from "../entities/Creance.js";
  * account's créances wins (lowest rank = highest attention).
  *
  * Proposed priority (highest attention first):
- *   LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > PAID
+ *   LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > WRITTEN_OFF > PAID
  *
  * To reorder later if this priority is wrong, just reorder this single array —
  * every consumer reads from here, no scattered if/else logic to hunt down
@@ -29,6 +29,7 @@ export const ACCOUNT_ROLLUP_STATUS_PRIORITY: readonly CreanceStatus[] = [
   "PROMISED",
   "PENDING",
   "UNRECOVERED",
+  "WRITTEN_OFF",
   "PAID",
 ] as const;
 

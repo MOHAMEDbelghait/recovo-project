@@ -2,7 +2,13 @@ import { IsNull, MoreThanOrEqual, type FindOptionsOrder, type FindOptionsWhere }
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import { RELANCE_TRACKS, selectTrack, type TrackId } from "../../constants/relance.js";
+import {
+  RELANCE_TRACKS,
+  selectTrack,
+  TRACK_A_MIN_AMOUNT,
+  TRACK_B_MIN_AMOUNT,
+  type TrackId,
+} from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { User } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
@@ -155,10 +161,106 @@ const toDetailItem = (creance: Creance, now: Date = new Date()): CreanceDetail =
   };
 };
 
+/**
+ * SQL predicate that is true when a créance is at the last step of whichever
+ * track currently applies, derived from the same selectTrack logic the
+ * scheduler uses. Track last-step indices and amount thresholds are taken from
+ * constants/relance.ts so they cannot drift from the scheduler's rules.
+ */
+const finalStepPredicate = `
+  CASE
+    WHEN creance.amount >= :trackAMin THEN :trackALastIndex
+    WHEN creance.amount >= :trackBMin THEN :trackBLastIndex
+    WHEN account.phone IS NOT NULL THEN :trackCLastIndex
+    ELSE :trackDLastIndex
+  END = creance.relanceStepIndex
+`;
+
+const FINAL_STEP_PARAMS = {
+  trackAMin: TRACK_A_MIN_AMOUNT,
+  trackBMin: TRACK_B_MIN_AMOUNT,
+  trackALastIndex: RELANCE_TRACKS.TRACK_A.length - 1,
+  trackBLastIndex: RELANCE_TRACKS.TRACK_B.length - 1,
+  trackCLastIndex: RELANCE_TRACKS.TRACK_C.length - 1,
+  trackDLastIndex: RELANCE_TRACKS.TRACK_D.length - 1,
+} as const;
+
+/**
+ * QueryBuilder path for GET /creances?atFinalStep=true. The final-step
+ * condition depends on amount + account.phone and is therefore expressed as
+ * a CASE in SQL rather than through find-options. All other filters and
+ * scoping rules mirror the standard list path.
+ */
+const listAtFinalStep = async (
+  requestingUser: UserContext,
+  query: ListCreancesQuery,
+): Promise<PaginatedCreances> => {
+  const { page, limit, sortBy, order, status, wilaya, type, minAmount } = query;
+
+  const qb = creanceRepo()
+    .createQueryBuilder("creance")
+    .leftJoinAndSelect("creance.account", "account")
+    .leftJoinAndSelect("account.client", "client")
+    .where(finalStepPredicate, FINAL_STEP_PARAMS)
+    .andWhere("creance.status NOT IN (:...resolvedStatuses)", {
+      resolvedStatuses: ["PAID", "WRITTEN_OFF", "DISPUTED"],
+    });
+
+  if (shouldBypassAssignmentScope(requestingUser.role)) {
+    if (query.unassigned === true) {
+      qb.andWhere("creance.assignedUserId IS NULL");
+    } else if (query.assignedUserId) {
+      qb.andWhere("creance.assignedUserId = :assignedUserId", { assignedUserId: query.assignedUserId });
+    }
+  } else {
+    qb.andWhere("creance.assignedUserId = :scopedUserId", { scopedUserId: requestingUser.userId });
+  }
+
+  if (status) {
+    qb.andWhere("creance.status = :status", { status });
+  }
+
+  if (wilaya) {
+    qb.andWhere("client.wilaya = :wilaya", { wilaya });
+  }
+
+  if (type) {
+    qb.andWhere("client.type = :type", { type });
+  }
+
+  if (minAmount !== undefined) {
+    qb.andWhere("creance.amount >= :minAmount", { minAmount: new Decimal(minAmount).toString() });
+  }
+
+  const sortField = sortBy ?? "createdAt";
+  const sortOrder = (order ?? "desc").toUpperCase() as "ASC" | "DESC";
+  if (sortField === "custcode") {
+    qb.orderBy("account.custcode", sortOrder).addOrderBy("creance.id", "ASC");
+  } else {
+    qb.orderBy(`creance.${sortField}`, sortOrder).addOrderBy("creance.id", "ASC");
+  }
+
+  qb.skip((page - 1) * limit).take(limit);
+
+  // leftJoinAndSelect pulls the related Account/Client rows needed for the
+  // list-item projection. The standard list path uses an explicit select to
+  // avoid Account billing columns; here the joined columns are acceptable
+  // because this is a small review queue, and using joins guarantees correct
+  // hydration of the nested relation objects via QueryBuilder.
+  const [rows, total] = await qb.getManyAndCount();
+  const items = rows.map((row) => toListItem(row));
+
+  return { items, page, limit, total };
+};
+
 const list = async (
   requestingUser: UserContext,
   query: ListCreancesQuery,
 ): Promise<PaginatedCreances> => {
+  if (query.atFinalStep) {
+    return listAtFinalStep(requestingUser, query);
+  }
+
   const { page, limit, sortBy, order } = query;
 
   const where = buildListWhere(requestingUser, query);
@@ -180,6 +282,8 @@ const list = async (
       cardNum: true,
       blacklistReason: true,
       status: true,
+      writeOffReason: true,
+      writeOffAt: true,
       lastSyncedAt: true,
       createdAt: true,
       updatedAt: true,
@@ -216,6 +320,8 @@ const getById = async (
       cardNum: true,
       blacklistReason: true,
       status: true,
+      writeOffReason: true,
+      writeOffAt: true,
       lastSyncedAt: true,
       relanceStepIndex: true,
       createdAt: true,
@@ -242,7 +348,11 @@ const update = async (
   }
 
   // Rule 27 — empty update guard.
-  if (dto.status === undefined && dto.blacklistReason === undefined) {
+  if (
+    dto.status === undefined &&
+    dto.blacklistReason === undefined &&
+    dto.writeOffReason === undefined
+  ) {
     throw new AppError("No changes provided", 400);
   }
 
@@ -259,12 +369,17 @@ const update = async (
   }
 
   const oldStatus = creance.status;
+  const isWriteOffTransition = dto.status === "WRITTEN_OFF" && oldStatus !== "WRITTEN_OFF";
 
   if (dto.status !== undefined) {
     creance.status = dto.status;
   }
   if (dto.blacklistReason !== undefined) {
     creance.blacklistReason = dto.blacklistReason;
+  }
+  if (isWriteOffTransition) {
+    creance.writeOffReason = dto.writeOffReason!;
+    creance.writeOffAt = new Date();
   }
 
   await creanceRepo().save(creance);
@@ -278,6 +393,17 @@ const update = async (
       entityId: creanceId,
       payload: { oldStatus, newStatus: dto.status },
     }).catch(() => {});
+
+    if (isWriteOffTransition) {
+      audit({
+        userId: actingUser.userId,
+        username: actingUser.username,
+        action: AUDIT_ACTIONS.WRITE_OFF_APPLIED,
+        entity: "CREANCE",
+        entityId: creanceId,
+        payload: { reason: dto.writeOffReason },
+      }).catch(() => {});
+    }
   }
 
   return getById(actingUser, creanceId);

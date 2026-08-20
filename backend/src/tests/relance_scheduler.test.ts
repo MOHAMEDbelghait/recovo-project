@@ -143,6 +143,7 @@ describe("Relance Scheduler — track selection, threshold & idempotency logic",
       expect(excluded).toContain("DISPUTED");
       expect(excluded).toContain("LEGAL");
       expect(excluded).toContain("UNRECOVERED");
+      expect(excluded).toContain("WRITTEN_OFF");
     });
 
     test("active statuses are NOT in the exclusion list", () => {
