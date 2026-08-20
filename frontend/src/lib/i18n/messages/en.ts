@@ -49,8 +49,7 @@ export const en = {
     notifications: "Notifications",
   },
   roles: {
-    ADMIN: "Super Admin",
-    SUPER_USER: "Admin",
+    ADMIN: "Admin",
     USER: "User",
   },
   status: {
@@ -258,6 +257,9 @@ export const en = {
     bulkAssignTitle: "Assign selected receivables",
     bulkAssignDescription: "Assign {count} selected receivable(s) to one active user. The operation is atomic.",
     assigneeUuid: "Target user UUID",
+    activeUsers: "Active users",
+    noActiveUsers: "No active users are available.",
+    usersLoadFailed: "Unable to load active users.",
     bulkAssignSuccess: "{count} receivable(s) assigned successfully.",
     bulkAssignFailed: "Unable to assign the selected receivables.",
     assigning: "Assigning...",

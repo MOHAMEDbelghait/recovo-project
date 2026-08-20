@@ -1,7 +1,6 @@
 /** Mirrors backend/src/entities/User.ts UserRole exactly — never rename these values. */
 export enum UserRole {
   ADMIN = "ADMIN",
-  SUPER_USER = "SUPER_USER",
   USER = "USER",
 }
 
