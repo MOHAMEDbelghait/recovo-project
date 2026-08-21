@@ -11,7 +11,7 @@ import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
 import type { CreanceDocument } from "@/types/document";
 
-export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
+export const CreanceDocuments = ({ creanceId, canUpload = true }: { creanceId: string; canUpload?: boolean }) => {
   const { t } = useLocale();
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -40,7 +40,7 @@ export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
         </Alert>
       )}
 
-      <div className="flex items-center gap-2">
+      {canUpload && <div className="flex items-center gap-2">
         <input
           ref={inputRef}
           type="file"
@@ -52,7 +52,7 @@ export const CreanceDocuments = ({ creanceId }: { creanceId: string }) => {
           className="block flex-1 text-sm file:me-4 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
         />
         {mutation.isPending && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
-      </div>
+      </div>}
 
       {documentsQuery.isLoading ? (
         <p className="text-sm text-muted-foreground">{t("common.loading")}</p>

@@ -10,9 +10,10 @@ import { can } from "@/lib/auth/permissions";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
 import { CreanceEditForm } from "@/components/creance/creance-edit-form";
 import { useLocale } from "@/lib/i18n/locale-context";
+import { useSession } from "@/lib/auth/session-context";
 import { statusKey } from "@/lib/i18n/role-label";
 import type { ClientCreanceItem } from "@/types/client";
-import type { UserRole } from "@/types/user";
+import { UserRole } from "@/types/user";
 
 interface CreanceCardProps {
   creance: ClientCreanceItem;
@@ -24,7 +25,9 @@ interface CreanceCardProps {
 
 export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: CreanceCardProps) => {
   const { t } = useLocale();
+  const { user } = useSession();
   const canEdit = can(role, "EDIT_CREANCE");
+  const canUpload = role === UserRole.ADMIN || creance.assignedUserId === user?.id;
 
   return (
     <Card>
@@ -61,7 +64,7 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
             </TabsContent>
 
             <TabsContent value="documents" className="pt-2">
-              <CreanceDocuments creanceId={creance.id} />
+              <CreanceDocuments creanceId={creance.id} canUpload={canUpload} />
             </TabsContent>
 
             {canEdit && (

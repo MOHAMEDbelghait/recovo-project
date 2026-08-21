@@ -49,6 +49,18 @@ export const getCreance = async (id: string): Promise<CreanceDetail> => {
   return unwrap<CreanceDetail>(response);
 };
 
+export interface CreanceAssignmentSummary {
+  userId: string | null;
+  username: string | null;
+  creanceCount: number;
+  totalAmount: string;
+}
+
+export const getCreanceAssignmentSummary = async (): Promise<CreanceAssignmentSummary[]> => {
+  const response = await apiClient.get("/creances/assignment-summary");
+  return unwrap<CreanceAssignmentSummary[]>(response);
+};
+
 export const listRelanceTracks = async (): Promise<RelanceTrack[]> => {
   const response = await apiClient.get("/relance-tracks");
   return unwrap<RelanceTrack[]>(response);

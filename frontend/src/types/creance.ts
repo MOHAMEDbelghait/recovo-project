@@ -61,32 +61,12 @@ export interface RelanceProgress {
 
 export interface CreanceClientRef {
   id: string;
-  type: "INDIVIDUAL" | "ORGANIZATION";
   displayName: string;
-  lastName: string | null;
-  firstName: string | null;
-  organizationName: string | null;
-  contactName: string | null;
-  nameField1: string | null;
-  nameField2: string | null;
-  registryNumber: string | null;
-  wilaya: string | null;
-  address: string | null;
-  birthdate: string | null;
 }
 
 export interface CreanceAccountRef {
   id: string;
   custcode: string;
-  commercialCode: string | null;
-  csGroup: string | null;
-  accountActiveDate: string | null;
-  accountSnapshotDeactDate: string | null;
-  totalFactureRaw: string | null;
-  totalFactureDp: string | null;
-  totalFactureCo: string | null;
-  paidInvoiceCount: number | null;
-  totalGcRaw: string | null;
   client: CreanceClientRef;
 }
 

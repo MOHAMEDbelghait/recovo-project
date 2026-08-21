@@ -18,6 +18,7 @@ export type PortalAction =
   | "EXPORT"
   | "EDIT_CREANCE"
   | "MANAGE_USERS"
+  | "VIEW_AUDIT_LOGS"
   | "UPLOAD_DOCUMENT";
 
 const PERMISSIONS: Record<PortalAction, UserRole[]> = {
@@ -27,6 +28,7 @@ const PERMISSIONS: Record<PortalAction, UserRole[]> = {
   EXPORT: [UserRole.ADMIN, UserRole.USER],
   EDIT_CREANCE: [UserRole.ADMIN],
   MANAGE_USERS: [UserRole.ADMIN],
+  VIEW_AUDIT_LOGS: [UserRole.ADMIN],
   UPLOAD_DOCUMENT: [UserRole.ADMIN, UserRole.USER],
 };
 

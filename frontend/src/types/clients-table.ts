@@ -1,4 +1,6 @@
-import type { CreanceAccountRef, CreanceClientRef, CreanceFull } from "@/types/creance";
+import type { AccountDetail } from "@/types/account";
+import type { ClientSummary } from "@/types/client";
+import type { CreanceFull } from "@/types/creance";
 
 /**
  * One row of the /clients table: a créance, backfilled with its client's fields (see
@@ -10,6 +12,6 @@ import type { CreanceAccountRef, CreanceClientRef, CreanceFull } from "@/types/c
  */
 export interface ClientTableRow {
   creance: CreanceFull;
-  client: CreanceClientRef;
-  account: CreanceAccountRef;
+  client: ClientSummary & { displayName?: string; birthdate?: string | null };
+  account: AccountDetail & { accountSnapshotDeactDate?: string | null };
 }
