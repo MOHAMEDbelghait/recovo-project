@@ -977,12 +977,10 @@ paths:
         every créance visible to the caller.
 
 
-        **404, deliberately never 403, when out of scope:** if the client
-        exists but none of its créances are assigned to the caller, the
-        response is the same 404 as for a nonexistent id. This is the
-        assignment-scoping design, not a bug — a user must not be able to
-        probe for the existence of clients outside their assignment, so the
-        two cases are indistinguishable to the caller by design.
+        Readable by any authenticated user: a genuinely non-existent client
+        id returns 404. The nested `accounts[]` and `creances[]` are no
+        longer filtered by the caller's assignment, so a USER can now view
+        any client's work deliberately.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1015,9 +1013,7 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           description: >
-            No client with this id exists, **or** it exists but none of its
-            créances are assigned to the caller — intentionally the same
-            status and message for both (see endpoint description).
+            No client with this id exists.
           content:
             application/json:
               schema:
@@ -1035,8 +1031,8 @@ paths:
         Returns one account, its own fields, and the full list of its
         créances. `computedTotal` and `creanceCount` are computed at query
         time from the account's créances; `status` is the derived rollup
-        status. Assignment-scoped: a USER not assigned to any of this
-        account's créances gets the same 404 as for a nonexistent id.
+        status. Readable by any authenticated user: a genuinely non-existent
+        account id returns 404.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1069,9 +1065,7 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           description: >
-            No account with this id exists, **or** it exists but none of its
-            créances are assigned to the calling USER — intentionally the same
-            status and message for both (see endpoint description).
+            No account with this id exists.
           content:
             application/json:
               schema:
@@ -1086,19 +1080,20 @@ paths:
       tags: [Créances]
       summary: List créances visible to the caller
       description: >
-        Paginated list of créances. **Assignment-scoped, not role-gated:**
-        ADMIN see all créances and may narrow the list with
-        `assignedUserId` or `unassigned`; a USER is strictly scoped to créances
-        assigned to them — any `assignedUserId`/`unassigned` filter they send
-        is silently ignored, never honored. `status` filtering applies to
-        every role. Supports optional sorting by `amount`, `lastSyncedAt`,
-        `custcode` (the account custcode), or `createdAt`; defaults to
-        `createdAt desc` when `sortBy` is omitted. Each item embeds the
-        account (`id` + `custcode`) and the client nested under the account,
-        plus `resolvedTrackId` — the track (A/B/C/D) resolved fresh from the
-        créance's current amount and `Account.phone` on every read (never
-        cached). Just the id, not the full step array — fetch the step
-        definitions once from `GET /relance-tracks`.
+        Paginated list of créances. **Default is assignment-scoped, but
+        explicit filters are honored for every role:** ADMIN see all créances
+        by default and may narrow the list with `assignedUserId` or
+        `unassigned`; a USER defaults to créances assigned to them, but can
+        also explicitly request `assignedUserId=<other user>` or
+        `unassigned=true`. `status` filtering applies to every role. Supports
+        optional sorting by `amount`, `lastSyncedAt`, `custcode` (the account
+        custcode), or `createdAt`; defaults to `createdAt desc` when `sortBy`
+        is omitted. Each item embeds the account (`id` + `custcode`) and the
+        client nested under the account, plus `resolvedTrackId` — the track
+        (A/B/C/D) resolved fresh from the créance's current amount and
+        `Account.phone` on every read (never cached). Just the id, not the
+        full step array — fetch the step definitions once from
+        `GET /relance-tracks`.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1134,8 +1129,10 @@ paths:
             type: string
             format: uuid
           description: >
-            Only créances assigned to this user. Honored for ADMIN
-            only; silently ignored for USER callers.
+            Only créances assigned to this user. Honored for every
+            authenticated role; for USER callers this overrides the default
+            "assigned to me" scoping and lets them view another user's
+            créances deliberately.
         - name: unassigned
           in: query
           required: false
@@ -1143,9 +1140,10 @@ paths:
             type: string
             enum: ["true", "false"]
           description: >
-            `true` returns only créances with no assignee. Honored for
-            ADMIN only; silently ignored for USER callers. Takes
-            precedence over `assignedUserId` when both are sent.
+            `true` returns only créances with no assignee. Honored for every
+            authenticated role; for USER callers this overrides the default
+            "assigned to me" scoping. Takes precedence over `assignedUserId`
+            when both are sent.
         - name: atFinalStep
           in: query
           required: false
@@ -1255,8 +1253,10 @@ paths:
             type: string
             format: uuid
           description: >
-            Only créances assigned to this user. Honored for ADMIN
-            only; silently ignored for USER callers.
+            Only créances assigned to this user. Honored for every
+            authenticated role; for USER callers this overrides the default
+            "assigned to me" scoping and lets them view another user's
+            créances deliberately.
         - name: unassigned
           in: query
           required: false
@@ -1264,9 +1264,10 @@ paths:
             type: string
             enum: ["true", "false"]
           description: >
-            `true` returns only créances with no assignee. Honored for
-            ADMIN only; silently ignored for USER callers. Takes
-            precedence over `assignedUserId` when both are sent.
+            `true` returns only créances with no assignee. Honored for every
+            authenticated role; for USER callers this overrides the default
+            "assigned to me" scoping. Takes precedence over `assignedUserId`
+            when both are sent.
         - name: atFinalStep
           in: query
           required: false
@@ -1327,6 +1328,39 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /creances/assignment-summary:
+    get:
+      tags: [Créances]
+      summary: Per-user and unassigned créance summary
+      description: >
+        Returns one row for every user who has at least one créance assigned
+        to them, plus one unassigned bucket. Each row includes the user's id
+        (null for the unassigned bucket), username, the count of assigned
+        créances, and the summed `amount`. Open to any authenticated user
+        (no role gate, no assignment scoping) — its purpose is to let a USER
+        discover whose work exists before drilling into it via the
+        `assignedUserId` filter on `GET /creances`.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Array of per-user and unassigned créance summaries.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CreanceAssignmentSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /creances/{id}:
     get:
       tags: [Créances]
@@ -1337,9 +1371,10 @@ paths:
         self-contained `relanceProgress` timeline (current track, per-step
         completed/current flags, and — when there's a next step — how far
         along the créance is toward it, time-wise). No second round-trip
-        to `GET /relance-tracks` is needed to render it. Assignment-scoped:
-        a USER not assigned to this créance gets the same 404 as for a
-        nonexistent id.
+        to `GET /relance-tracks` is needed to render it. Readable by any
+        authenticated user: a genuinely non-existent id returns 404; a USER
+        viewing a créance assigned to someone else receives a 200, and a
+        `CREANCE_VIEWED_OTHER_USER` audit entry is written for that view.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1372,9 +1407,7 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           description: >
-            No créance with this id exists, or it exists but is not assigned
-            to the calling USER — intentionally the same status and message
-            for both.
+            No créance with this id exists.
           content:
             application/json:
               schema:
@@ -1765,9 +1798,7 @@ paths:
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "404":
           description: >
-            No créance with this id exists, or it exists but is not assigned
-            to the calling USER — intentionally the same status and message
-            for both.
+            No créance with this id exists.
           content:
             application/json:
               schema:
@@ -1783,8 +1814,8 @@ paths:
       summary: List interactions for a créance
       description: >
         Paginated list of contact attempts (SMS, CALL, EMAIL, VISIT) logged
-        against this créance. Assignment-scoped: a USER not assigned to the
-        parent créance gets the same 404 as for a nonexistent id.
+        against this créance. Readable by any authenticated user for any
+        existing créance; only 404s for a genuinely non-existent créance id.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1856,6 +1887,9 @@ paths:
         Records a contact attempt. When both `promisedAmount` and
         `promisedDate` are supplied and the parent créance is `PENDING` or
         `IN_PROGRESS`, the créance status is side-effected to `PROMISED`.
+        Write is still assignment-gated: a USER who is not the assignee
+        receives 403 (the créance is visible to them, but they cannot log an
+        interaction).
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1890,11 +1924,21 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            The créance exists but the calling USER is not its assignee.
+            Only the assignee or an ADMIN can log an interaction.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You are not assigned to this créance"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "404":
           description: >
-            No créance with this id exists, or it exists but is not
-            assigned to the calling USER — intentionally the same status and
-            message for both.
+            No créance with this id exists.
           content:
             application/json:
               schema:
@@ -1911,8 +1955,9 @@ paths:
       description: >
         Paginated list of document metadata attached to the créance. Does
         not return the internal `filerPath`; downloads go through
-        `GET /creances/{creanceId}/documents/{fileId}`. Subject to the same
-        assignment scoping as the rest of the documents endpoints.
+        `GET /creances/{creanceId}/documents/{fileId}`. Readable by any
+        authenticated user for any existing créance; only 404s for a genuinely
+        non-existent créance id.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1988,10 +2033,10 @@ paths:
         number of documents. Audited as FILE_UPLOADED.
 
 
-        **Scoping — 404, deliberately never 403, when out of scope:** a USER
-        who is not assigned to this créance receives the same 404 as for a
-        nonexistent créance id, so they cannot probe for créances outside
-        their assignment. ADMIN bypass the check.
+        **Scoping — 403 when out of scope:** a USER who is not assigned to
+        this créance now sees the document list/download, but receives 403
+        when attempting to upload, since the record is visible but not
+        writable for them. ADMIN bypass the check.
 
 
         **Idempotency (rule 17):** documents are not financial resources, so
@@ -2052,11 +2097,21 @@ paths:
                     requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            The créance exists but the calling USER is not its assignee.
+            Only the assignee or an ADMIN can upload a document.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You are not assigned to this créance"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "404":
           description: >
-            No créance with this id exists, **or** it exists but is not
-            assigned to the calling USER — intentionally the same status and
-            message for both (see endpoint description).
+            No créance with this id exists.
           content:
             application/json:
               schema:
@@ -2076,9 +2131,9 @@ paths:
         Streams the file back from SeaweedFS with the stored Content-Type and
         a `Content-Disposition: attachment` header carrying the **original**
         upload filename (RFC 5987 encoded — never the internal storage path).
-        Subject to the same assignment scoping as the upload endpoint (404,
-        never 403, for a USER not assigned to the créance). Audited as
-        FILE_DOWNLOADED.
+        Readable by any authenticated user for any existing créance; only 404s
+        for a genuinely non-existent créance id, missing document id, or
+        missing storage object. Audited as FILE_DOWNLOADED.
 
 
         Also reachable as
@@ -2124,10 +2179,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           description: >
-            The créance does not exist or is out of the caller's scope
-            (same response for both, by design), no document with this
-            `fileId` belongs to this créance, or the metadata record exists
-            but the file is gone from storage.
+            The créance does not exist, no document with this `fileId` belongs
+            to this créance, or the metadata record exists but the file is
+            gone from storage.
           content:
             application/json:
               schema:
@@ -2446,14 +2500,16 @@ components:
           (`/users` CRUD), audit-log reads, billing import, créance
           (re)assignment and bulk assignment, créance status/blacklist edits,
           and the relance-scheduler manual trigger.
-        - **USER** — strictly scoped to créances assigned to them on every
-          read (créance list, client visibility, document/interaction access).
-          Any `assignedUserId`/`unassigned` filter they send is silently
-          ignored. Cannot assign, edit status, import, or manage users.
+        - **USER** — default list view is scoped to créances assigned to them,
+          but explicit `assignedUserId`/`unassigned` filters are honored and
+          direct-by-id reads succeed for any existing record. Write actions
+          remain assignment-gated where applicable. Cannot import or manage
+          users.
 
 
-        ADMIN is the only role that bypasses assignment filtering; USER is
-        the only assignment-scoped role.
+        ADMIN bypasses all assignment-based read scoping; USER is scoped by
+        default but can deliberately view other users' work via explicit
+        filters or direct id fetches.
       example: ADMIN
 
     User:
@@ -3144,6 +3200,30 @@ components:
           format: date-time
           example: "2026-08-09T15:20:02.563Z"
       required: [id, accountId, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
+
+    CreanceAssignmentSummary:
+      type: object
+      description: >
+        One row from `GET /creances/assignment-summary`. `userId` and
+        `username` are `null` for the unassigned bucket; otherwise they
+        identify the user to whom the counted créances are assigned.
+        `totalAmount` is a fixed-point decimal string produced with
+        `.toFixed(2)`.
+      properties:
+        userId:
+          type: [string, "null"]
+          format: uuid
+          example: "8f14e45f-ceea-4f78-9772-1a1a3e6b0d3f"
+        username:
+          type: [string, "null"]
+          example: "m.belghait"
+        creanceCount:
+          type: integer
+          example: 42
+        totalAmount:
+          $ref: "#/components/schemas/DecimalString"
+          example: "145230.50"
+      required: [userId, username, creanceCount, totalAmount]
 
     CreanceListItem:
       type: object
