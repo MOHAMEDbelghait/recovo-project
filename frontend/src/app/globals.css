@@ -87,7 +87,7 @@
   --sidebar-ring: oklch(0.708 0 0);
   /* Dedicated page-canvas grey (distinct from --muted, which drives badges/hovers/skeletons
      elsewhere) — matches the light-grey app background behind white cards in the mockups. */
-  --page-background: oklch(0.965 0 0);
+  --page-background: #fafafb;
   /* Zebra-stripe grey for alternating table rows — sampled directly from the mockups
      (frontend-specs/page1_1.png: #f9fafc), same cool blue-grey family as --table-header but much
      lighter, so the header still reads as a distinct band above the striped body. */
