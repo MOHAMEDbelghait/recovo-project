@@ -30,6 +30,26 @@ const resolveClientType = (csType: string | null): ClientType =>
     ? "ORGANIZATION"
     : "INDIVIDUAL";
 
+const normalizeName = (value: string | null): string | null =>
+  value ? value.trim().toLowerCase() : null;
+
+const normalizeAddressForCompare = (value: string | null): string | null =>
+  value ? value.trim().replace(/\s+/g, " ").toLowerCase() : null;
+
+const buildIndividualMatchKey = (row: ParsedBillingRow): string | null => {
+  if (
+    row.birthdate === null ||
+    row.address === null ||
+    row.nomCompte === null ||
+    row.prenomCompte === null
+  ) {
+    return null;
+  }
+  const normalizedAddress = normalizeAddressForCompare(row.address)!;
+  const names = [normalizeName(row.nomCompte)!, normalizeName(row.prenomCompte)!].sort();
+  return `${row.birthdate.toISOString()}|${normalizedAddress}|${names[0]}|${names[1]}`;
+};
+
 /** Builds the name/identity fields for a brand-new Client from a source row. */
 const buildClientFields = (row: ParsedBillingRow): Partial<Client> => {
   const type = resolveClientType(row.csType);
@@ -94,6 +114,7 @@ const importRow = async (
   manager: EntityManager,
   row: ParsedBillingRow,
   registryCache: Map<string, string>,
+  individualCache: Map<string, string>,
   counters: RowCounters,
 ): Promise<void> => {
   const accountRepo = manager.getRepository(Account);
@@ -162,6 +183,7 @@ const importRow = async (
   // Only new accounts need a client resolved — resolving before the custcode
   // check would create a duplicate standalone client on every re-import.
   const type = resolveClientType(row.csType);
+  const individualKey = buildIndividualMatchKey(row);
   let clientId: string | null = null;
 
   if (type === "ORGANIZATION" && row.numRegistre !== null) {
@@ -180,6 +202,29 @@ const importRow = async (
       `Billing import row ${row.rowNumber}: ORGANIZATION row without ${SOURCE_COLUMNS.numRegistre} — creating a standalone client`,
       { custcode: row.custcode },
     );
+  } else if (type === "INDIVIDUAL" && individualKey !== null) {
+    clientId = individualCache.get(individualKey) ?? null;
+    if (clientId === null) {
+      const found = await clientRepo
+        .createQueryBuilder("client")
+        .select(["client.id"])
+        .where("client.type = :type", { type: "INDIVIDUAL" })
+        .andWhere("client.birthdate = :birthdate", { birthdate: row.birthdate })
+        .andWhere(
+          "LOWER(TRIM(REGEXP_REPLACE(client.address, '[[:space:]]+', ' '))) = :normalizedAddress",
+          { normalizedAddress: normalizeAddressForCompare(row.address) },
+        )
+        .andWhere(
+          "(LOWER(TRIM(client.lastName)) = :nomA AND LOWER(TRIM(client.firstName)) = :prenomA) OR " +
+            "(LOWER(TRIM(client.lastName)) = :prenomA AND LOWER(TRIM(client.firstName)) = :nomA)",
+          {
+            nomA: normalizeName(row.nomCompte),
+            prenomA: normalizeName(row.prenomCompte),
+          },
+        )
+        .getOne();
+      clientId = found?.id ?? null;
+    }
   }
 
   if (clientId === null) {
@@ -189,6 +234,8 @@ const importRow = async (
   }
   if (type === "ORGANIZATION" && row.numRegistre !== null) {
     registryCache.set(row.numRegistre, clientId);
+  } else if (type === "INDIVIDUAL" && individualKey !== null) {
+    individualCache.set(individualKey, clientId);
   }
 
   const newAccount = await accountRepo.save(
@@ -284,7 +331,9 @@ const importFile = async (
   };
   // registryNumber -> clientId, so multi-account orgs resolve without
   // re-querying, and rows within one run can't miss their own client lookup.
+  // Composite individual key -> clientId, for the same reason.
   const registryCache = new Map<string, string>();
+  const individualCache = new Map<string, string>();
 
   let recordsProcessed = 0;
   let skippedZeroUnpaid = 0;
@@ -304,7 +353,7 @@ const importFile = async (
       }
 
       await AppDataSource.transaction((manager) =>
-        importRow(manager, row, registryCache, counters),
+        importRow(manager, row, registryCache, individualCache, counters),
       );
       recordsProcessed += 1;
     } catch (err) {
