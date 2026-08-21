@@ -2,6 +2,7 @@ import type { NextFunction, Response } from "express";
 import multer from "multer";
 import { env } from "../../config/env.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
+import { UserRole } from "../../entities/User.js";
 import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { CreancesService } from "../creances/creances.service.js";
 import { AppError } from "../../utils/AppError.js";
@@ -60,8 +61,8 @@ export const listCreanceDocuments = async (req: AuthRequest, res: Response) => {
   const { creanceId } = req.params as unknown as CreanceDocumentUploadParams;
   const { page, limit } = req.query as unknown as { page: number; limit: number };
 
-  const hasAccess = await CreancesService.canAccessCreance(req.user!, creanceId);
-  if (!hasAccess) {
+  const canRead = await CreancesService.canReadCreance(req.user!, creanceId);
+  if (!canRead) {
     throw new AppError("Créance not found", 404);
   }
 
@@ -77,10 +78,15 @@ export const uploadCreanceDocument = async (req: AuthRequest, res: Response) => 
     throw new AppError(`A file is required in the "${UPLOAD_FIELD_NAME}" field.`, 400);
   }
 
-  // Reuse shared scoping check: USER must be assigned to this créance; ADMIN bypasses.
-  const hasAccess = await CreancesService.canAccessCreance(req.user!, creanceId);
-  if (!hasAccess) {
-    throw new AppError("Créance not found", 404);
+  // Load the créance to confirm it exists and enforce the unchanged assignment
+  // gate for uploads. A non-assignee USER gets 403, not 404, since the record
+  // is visible to them (they can list/download documents) but they cannot add.
+  const creance = await CreancesService.getById(req.user!, creanceId);
+  if (
+    req.user!.role === UserRole.USER &&
+    creance.assignedUserId !== req.user!.userId
+  ) {
+    throw new AppError("You are not assigned to this créance", 403);
   }
 
   const { filerPath, fileId, fileName } = FilesService.newCreanceDocumentPath(
@@ -121,9 +127,8 @@ export const uploadCreanceDocument = async (req: AuthRequest, res: Response) => 
 export const downloadCreanceDocument = async (req: AuthRequest, res: Response) => {
   const { creanceId, fileId } = req.params as unknown as CreanceDocumentDownloadParams;
 
-  // Reuse shared scoping check: USER must be assigned to this créance; ADMIN bypasses.
-  const hasAccess = await CreancesService.canAccessCreance(req.user!, creanceId);
-  if (!hasAccess) {
+  const canRead = await CreancesService.canReadCreance(req.user!, creanceId);
+  if (!canRead) {
     throw new AppError("Créance not found", 404);
   }
 

@@ -6,7 +6,7 @@ import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { CreancesService } from "../creances/creances.service.js";
-import type { UserContext } from "../../utils/queryScoping.js";
+import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import type { CreateInteractionInput, ListInteractionsQuery } from "./interactions.types.js";
 
 // Statuses that are "terminal" or "escalated" — a payment promise logged
@@ -25,8 +25,8 @@ const list = async (
 ) => {
   const { page, limit } = query;
 
-  const hasAccess = await CreancesService.canAccessCreance(user, creanceId);
-  if (!hasAccess) throw new AppError("Créance not found", 404);
+  const canRead = await CreancesService.canReadCreance(user, creanceId);
+  if (!canRead) throw new AppError("Créance not found", 404);
 
   const [items, total] = await interactionRepo().findAndCount({
     where: { creanceId },
@@ -57,17 +57,27 @@ const create = async (
   ipAddress: string | null,
   userAgent: string | null,
 ) => {
-  const hasAccess = await CreancesService.canAccessCreance(user, creanceId);
-  if (!hasAccess) throw new AppError("Créance not found", 404);
-
-  // Load creance to get clientId (now reached via the account relation, not a
-  // direct Creance column) and current status (needed for side-effect decision).
+  // Load creance to get clientId, current status, and assignee. A USER must
+  // still be the assignee (or an ADMIN) to log an interaction; everyone may
+  // read the history (handled in `list`). Non-existent créance returns 404,
+  // non-assignee write returns 403.
   const creance = await creanceRepo().findOne({
     where: { id: creanceId },
     relations: { account: true },
-    select: { id: true, status: true, account: { id: true, clientId: true } },
+    select: {
+      id: true,
+      status: true,
+      assignedUserId: true,
+      account: { id: true, clientId: true },
+    },
   });
   if (!creance) throw new AppError("Créance not found", 404);
+  if (
+    !shouldBypassAssignmentScope(user.role) &&
+    creance.assignedUserId !== user.userId
+  ) {
+    throw new AppError("You are not assigned to this créance", 403);
+  }
 
   const promisedAmount =
     dto.promisedAmount !== undefined ? new Decimal(dto.promisedAmount) : null;

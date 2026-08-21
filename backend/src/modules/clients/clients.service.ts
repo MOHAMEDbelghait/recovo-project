@@ -191,9 +191,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
         })
       : Promise.resolve<Account[]>([]),
     creanceRepo().find({
-      where: bypassScope
-        ? { account: { clientId } }
-        : { account: { clientId }, assignedUserId: user.userId },
+      where: { account: { clientId } },
       relations: { account: true },
       select: {
         id: true,
@@ -215,10 +213,8 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
   if (!client) {
     throw new AppError("Client not found", 404);
   }
-  // USER visibility: must have ≥1 assigned créance on this client.
-  if (!bypassScope && scopedCreances.length === 0) {
-    throw new AppError("Client not found", 404);
-  }
+  // Detail reads are open to any authenticated user; the nested lists below
+  // are no longer filtered by the caller's assignment.
 
   // Group scoped créances by account to compute per-account summaries.
   const creancesByAccount = new Map<

@@ -22,7 +22,15 @@ export const list = async (req: AuthRequest, res: Response) => {
 
 export const getById = async (req: AuthRequest, res: Response) => {
   const creanceId = req.params.id as string;
-  const data = await CreancesService.getById(req.user!, creanceId);
+  const data = await CreancesService.getById(req.user!, creanceId, {
+    ipAddress: req.ip ?? null,
+    userAgent: (req.headers["user-agent"] as string) ?? null,
+  });
+  res.status(200).json({ success: true, data });
+};
+
+export const assignmentSummary = async (req: AuthRequest, res: Response) => {
+  const data = await CreancesService.assignmentSummary();
   res.status(200).json({ success: true, data });
 };
 

@@ -21,6 +21,10 @@ export const AUDIT_ACTIONS = {
   // the general CREANCE_STATUS_CHANGED audit. The payload records the reason.
   WRITE_OFF_APPLIED: "WRITE_OFF_APPLIED",
   CREANCE_REASSIGNED: "CREANCE_REASSIGNED",
+  // Fired when a USER deliberately fetches a créance assigned to someone else,
+  // so the audit trail records "who looked at whose work". Not fired for list
+  // views, unassigned créances, a user viewing their own, or ADMIN.
+  CREANCE_VIEWED_OTHER_USER: "CREANCE_VIEWED_OTHER_USER",
   // Fired once for a bulk assignment operation, with the target user and
   // affected créance IDs in the payload. Avoids creating one audit row per
   // créance for large bulk assignments.

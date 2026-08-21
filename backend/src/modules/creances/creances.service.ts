@@ -10,7 +10,7 @@ import {
   type TrackId,
 } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
-import { User } from "../../entities/User.js";
+import { User, UserRole } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
@@ -25,6 +25,7 @@ import type {
   PaginatedCreances,
   UpdateCreanceInput,
   BulkAssignCreanceInput,
+  CreanceAssignmentSummary,
 } from "./creances.types.js";
 
 const creanceRepo = () => AppDataSource.getRepository(Creance);
@@ -70,14 +71,12 @@ const buildListWhere = (
 
   const where: FindOptionsWhere<Creance> = {};
 
-  if (shouldBypassAssignmentScope(requestingUser.role)) {
-    if (unassigned === true) {
-      where.assignedUserId = IsNull();
-    } else if (assignedUserId) {
-      where.assignedUserId = assignedUserId;
-    }
-  } else {
-    // USER is strictly scoped to their own userId, ignoring any requested assignedUserId or unassigned params
+  if (unassigned === true) {
+    where.assignedUserId = IsNull();
+  } else if (assignedUserId) {
+    where.assignedUserId = assignedUserId;
+  } else if (!shouldBypassAssignmentScope(requestingUser.role)) {
+    // USER default (no filter) stays scoped to their own créances.
     where.assignedUserId = requestingUser.userId;
   }
 
@@ -214,13 +213,12 @@ const listAtFinalStep = async (
       resolvedStatuses: ["PAID", "WRITTEN_OFF", "DISPUTED"],
     });
 
-  if (shouldBypassAssignmentScope(requestingUser.role)) {
-    if (query.unassigned === true) {
-      qb.andWhere("creance.assignedUserId IS NULL");
-    } else if (query.assignedUserId) {
-      qb.andWhere("creance.assignedUserId = :assignedUserId", { assignedUserId: query.assignedUserId });
-    }
-  } else {
+  if (query.unassigned === true) {
+    qb.andWhere("creance.assignedUserId IS NULL");
+  } else if (query.assignedUserId) {
+    qb.andWhere("creance.assignedUserId = :assignedUserId", { assignedUserId: query.assignedUserId });
+  } else if (!shouldBypassAssignmentScope(requestingUser.role)) {
+    // USER default (no filter) stays scoped to their own créances.
     qb.andWhere("creance.assignedUserId = :scopedUserId", { scopedUserId: requestingUser.userId });
   }
 
@@ -310,12 +308,8 @@ const list = async (
 const getById = async (
   requestingUser: UserContext,
   creanceId: string,
+  auditMeta?: { ipAddress: string | null; userAgent: string | null },
 ): Promise<CreanceDetail> => {
-  const canAccess = await canAccessCreance(requestingUser, creanceId);
-  if (!canAccess) {
-    throw new AppError("Créance not found", 404);
-  }
-
   const creance = await creanceRepo().findOne({
     where: { id: creanceId },
     relations: { account: { client: true } },
@@ -340,6 +334,29 @@ const getById = async (
 
   if (!creance) {
     throw new AppError("Créance not found", 404);
+  }
+
+  // Audit only when a USER deliberately fetches a créance assigned to someone
+  // else (not for lists, unassigned, or own créance; not for ADMIN).
+  if (
+    auditMeta !== undefined &&
+    requestingUser.role === UserRole.USER &&
+    creance.assignedUserId !== null &&
+    creance.assignedUserId !== requestingUser.userId
+  ) {
+    audit({
+      userId: requestingUser.userId,
+      username: requestingUser.username,
+      action: AUDIT_ACTIONS.CREANCE_VIEWED_OTHER_USER,
+      entity: "CREANCE",
+      entityId: creanceId,
+      ipAddress: auditMeta.ipAddress,
+      userAgent: auditMeta.userAgent,
+      payload: {
+        creanceId,
+        assignedUserId: creance.assignedUserId,
+      },
+    }).catch(() => {});
   }
 
   return toDetailItem(creance);
@@ -603,6 +620,35 @@ const setRelanceStep = async (
   return getById(actingUser, creanceId);
 };
 
+const assignmentSummary = async (): Promise<CreanceAssignmentSummary[]> => {
+  const rows = await creanceRepo()
+    .createQueryBuilder("creance")
+    .select("creance.assignedUserId", "userId")
+    .addSelect("user.username", "username")
+    .addSelect("COUNT(creance.id)", "creanceCount")
+    .addSelect("SUM(creance.amount)", "totalAmount")
+    .leftJoin(User, "user", "user.id = creance.assignedUserId")
+    .groupBy("creance.assignedUserId")
+    .addGroupBy("user.username")
+    .orderBy("COUNT(creance.id)", "DESC")
+    .getRawMany<{
+      userId: string | null;
+      username: string | null;
+      creanceCount: string | number;
+      totalAmount: string | number | null;
+    }>();
+
+  return rows.map((row) => ({
+    userId: row.userId,
+    username: row.username,
+    creanceCount: Number(row.creanceCount),
+    totalAmount:
+      row.totalAmount !== null
+        ? new Decimal(String(row.totalAmount)).toFixed(2)
+        : "0.00",
+  }));
+};
+
 const canAccessCreance = async (
   user: UserContext,
   creanceId: string,
@@ -622,6 +668,17 @@ const canAccessCreance = async (
   return !!assigned;
 };
 
+const canReadCreance = async (
+  _user: UserContext,
+  creanceId: string,
+): Promise<boolean> => {
+  const exists = await creanceRepo().findOne({
+    where: { id: creanceId },
+    select: { id: true },
+  });
+  return !!exists;
+};
+
 export const CreancesService = {
   list,
   getById,
@@ -630,5 +687,7 @@ export const CreancesService = {
   bulkAssign,
   setRelanceStep,
   canAccessCreance,
+  canReadCreance,
+  assignmentSummary,
 };
 

@@ -25,15 +25,9 @@ const creanceRepo = () => AppDataSource.getRepository(Creance);
  * for the unconfirmed-priority caveat).
  */
 const getById = async (user: UserContext, accountId: string): Promise<AccountDetail> => {
-  const bypassScope = shouldBypassAssignmentScope(user.role);
-
-  // One round trip: the account (with its client for the back-link embed) +
-  // the créances scoped to the caller. For USER, the creance where-clause
-  // carries the assignedUserId filter; if no créance on this account is
-  // assigned to them, scopedCreances is empty and we throw 404 below — which
-  // is the same indistinguishable-from-nonexistent behavior the client detail
-  // uses, by design.
-  const [account, scopedCreances] = await Promise.all([
+  // Detail reads are open to any authenticated user; the nested créance list
+  // is not filtered by the caller's assignment.
+  const [account, allCreances] = await Promise.all([
     accountRepo().findOne({
       where: { id: accountId },
       relations: { client: true },
@@ -63,9 +57,7 @@ const getById = async (user: UserContext, accountId: string): Promise<AccountDet
       },
     }),
     creanceRepo().find({
-      where: bypassScope
-        ? { accountId }
-        : { accountId, assignedUserId: user.userId },
+      where: { accountId },
       select: {
         id: true,
         amount: true,
@@ -85,16 +77,12 @@ const getById = async (user: UserContext, accountId: string): Promise<AccountDet
   if (!account) {
     throw new AppError("Account not found", 404);
   }
-  // USER visibility: must have ≥1 assigned créance on this account.
-  if (!bypassScope && scopedCreances.length === 0) {
-    throw new AppError("Account not found", 404);
-  }
 
-  const computedTotal = scopedCreances
+  const computedTotal = allCreances
     .reduce((sum, creance) => sum.plus(creance.amount), new Decimal(0))
     .toFixed(2);
 
-  const creances: AccountCreanceItem[] = scopedCreances.map((creance) => ({
+  const creances: AccountCreanceItem[] = allCreances.map((creance) => ({
     id: creance.id,
     accountId,
     amount: creance.amount.toFixed(2),
@@ -125,8 +113,8 @@ const getById = async (user: UserContext, accountId: string): Promise<AccountDet
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
     computedTotal,
-    creanceCount: scopedCreances.length,
-    status: computeAccountRollupStatus(scopedCreances.map((c) => c.status)),
+    creanceCount: allCreances.length,
+    status: computeAccountRollupStatus(allCreances.map((c) => c.status)),
     client: {
       id: account.client.id,
       type: account.client.type,

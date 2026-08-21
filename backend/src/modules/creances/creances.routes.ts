@@ -70,6 +70,14 @@ router.patch(
   CreancesController.setRelanceStep,
 );
 
+// GET /api/creances/assignment-summary
+// Discover who has assigned work before drilling in via assignedUserId filters.
+// Open to any authenticated user; no role gate, no scoping.
+router.get(
+  "/assignment-summary",
+  CreancesController.assignmentSummary,
+);
+
 // GET /api/creances/:id
 router.get(
   "/:id",

@@ -157,6 +157,13 @@ export interface PaginatedCreances {
   total: number;
 }
 
+export type CreanceAssignmentSummary = {
+  userId: string | null;
+  username: string | null;
+  creanceCount: number;
+  totalAmount: string;
+};
+
 /** One track step as rendered in a créance's timeline, with progress flags. */
 export interface RelanceProgressStepItem {
   stepIndex: number;
