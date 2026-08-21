@@ -2,18 +2,6 @@ import { apiClient, unwrapPaginated, unwrap } from "@/lib/api/client";
 import type { ListQuery, Paginated } from "@/types/api";
 import type { User, UserRole } from "@/types/user";
 
-export type UserPreferences = Record<string, unknown>;
-
-export const getMyPreferences = async (): Promise<UserPreferences> => {
-  const response = await apiClient.get("/users/me/preferences");
-  return unwrap<UserPreferences>(response);
-};
-
-export const updateMyPreferences = async (preferences: UserPreferences): Promise<UserPreferences> => {
-  const response = await apiClient.patch("/users/me/preferences", preferences);
-  return unwrap<UserPreferences>(response);
-};
-
 export interface ListUsersQuery extends ListQuery {
   sortBy?: "username" | "createdAt";
 }

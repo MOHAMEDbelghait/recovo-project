@@ -49,7 +49,7 @@ export const Sidebar = () => {
         // row direction follows the document's dir automatically), so the divider needs to be on
         // its *inner* edge (facing the content), which is the left side there — border-e tracks
         // that automatically instead of always drawing on the physical right.
-        "flex h-screen flex-col border-e bg-red-600 text-white transition-[width] duration-200",
+        "flex h-screen flex-col border-e bg-red-800 text-white transition-[width] duration-200 dark:bg-red-900",
         collapsed ? "w-16" : "w-56",
       )}
     >

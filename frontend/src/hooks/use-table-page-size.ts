@@ -1,41 +1,29 @@
-import { useEffect, useRef, useState } from "react";
-import { getMyPreferences, updateMyPreferences, type UserPreferences } from "@/lib/api/users";
+import { useEffect, useState } from "react";
 
 const ALLOWED_PAGE_SIZES = [10, 20, 50, 100];
 
-export const useTablePageSize = (tableId: string, defaultSize = 20) => {
+export const useTablePageSize = (tableId: string, defaultSize = 100) => {
   const [pageSize, setPageSize] = useState(defaultSize);
   const [ready, setReady] = useState(false);
-  const rootRef = useRef<UserPreferences>({});
-  const lastSavedRef = useRef(defaultSize);
+  const storageKey = `tablePageSize:v2:${tableId}`;
 
   useEffect(() => {
+    const saved = Number(window.localStorage.getItem(storageKey));
     let cancelled = false;
-    void getMyPreferences().then((root) => {
+    queueMicrotask(() => {
       if (cancelled) return;
-      rootRef.current = root;
-      const pageSizes = root.pageSizes && typeof root.pageSizes === "object" ? root.pageSizes as Record<string, unknown> : {};
-      const saved = Number(pageSizes[tableId]);
-      const resolved = ALLOWED_PAGE_SIZES.includes(saved) ? saved : defaultSize;
-      lastSavedRef.current = resolved;
-      setPageSize(resolved);
+      setPageSize(ALLOWED_PAGE_SIZES.includes(saved) ? saved : defaultSize);
       setReady(true);
-    }).catch(() => setReady(false));
-    return () => { cancelled = true; };
-  }, [defaultSize, tableId]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [defaultSize, storageKey]);
 
   useEffect(() => {
-    if (!ready || pageSize === lastSavedRef.current) return;
-    const timeout = window.setTimeout(() => {
-      const root = rootRef.current;
-      const pageSizes = root.pageSizes && typeof root.pageSizes === "object" ? root.pageSizes as Record<string, unknown> : {};
-      void updateMyPreferences({ ...root, pageSizes: { ...pageSizes, [tableId]: pageSize } }).then((saved) => {
-        rootRef.current = saved;
-        lastSavedRef.current = pageSize;
-      }).catch(() => {});
-    }, 400);
-    return () => window.clearTimeout(timeout);
-  }, [pageSize, ready, tableId]);
+    if (!ready) return;
+    window.localStorage.setItem(storageKey, String(pageSize));
+  }, [pageSize, ready, storageKey]);
 
   return [pageSize, setPageSize] as const;
 };

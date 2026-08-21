@@ -7,9 +7,21 @@ export const CREANCE_STATUS = [
   "DISPUTED",
   "LEGAL",
   "UNRECOVERED",
+  "WRITTEN_OFF",
 ] as const;
 
 export type CreanceStatus = (typeof CREANCE_STATUS)[number];
+
+export const WRITE_OFF_REASONS = [
+  "NO_CONTACT_OR_FILES",
+  "DECEASED",
+  "SIM_TEST",
+  "CONFIRMED_FRAUD",
+  "MISSING_DOCUMENTATION",
+  "FULLY_ESCALATED_NO_PAYMENT",
+] as const;
+
+export type WriteOffReason = (typeof WRITE_OFF_REASONS)[number];
 
 export type RelanceTrackId = "TRACK_A" | "TRACK_B" | "TRACK_C" | "TRACK_D";
 export type RelanceActor = "BDC" | "ANEP" | "ALGERIE_POSTE" | "COLLECTION_AGENCY" | "LAWYER";
@@ -93,6 +105,7 @@ export interface CreanceFull {
   engagedAmount: string;
   cardNum: string | null;
   blacklistReason: string | null;
+  writeOffReason: WriteOffReason | null;
   status: CreanceStatus;
   reference?: string | null;
   lastSyncedAt: string;

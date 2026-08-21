@@ -13,17 +13,18 @@ import { updateCreance } from "@/lib/api/creances";
 import { PendingBackendError } from "@/lib/api/pending-endpoints";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { statusKey } from "@/lib/i18n/role-label";
-import { CREANCE_STATUS, type CreanceStatus } from "@/types/creance";
+import { CREANCE_STATUS, WRITE_OFF_REASONS, type CreanceStatus, type WriteOffReason } from "@/types/creance";
 import type { ClientCreanceItem } from "@/types/client";
 
 export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceItem; clientId: string }) => {
   const { t } = useLocale();
   const [status, setStatus] = useState<CreanceStatus>(creance.status as CreanceStatus);
   const [blacklistReason, setBlacklistReason] = useState(creance.blacklistReason ?? "");
+  const [writeOffReason, setWriteOffReason] = useState<WriteOffReason | "">("");
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
-    mutationFn: () => updateCreance(creance.id, { status, blacklistReason: blacklistReason || null }),
+    mutationFn: () => updateCreance(creance.id, { status, blacklistReason: blacklistReason || null, ...(status === "WRITTEN_OFF" && writeOffReason ? { writeOffReason } : {}) }),
     onSuccess: () => {
       toast.success(t("creanceEdit.updatedToast"));
       queryClient.invalidateQueries({ queryKey: ["client", clientId] });
@@ -69,6 +70,24 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
         </Select>
       </div>
 
+      {status === "WRITTEN_OFF" && (
+        <div className="space-y-2">
+          <Label>{t("writeOff.reasonLabel")}</Label>
+          <Select value={writeOffReason} onValueChange={(value) => setWriteOffReason(value as WriteOffReason)}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder={t("writeOff.reasonPlaceholder")} />
+            </SelectTrigger>
+            <SelectContent>
+              {WRITE_OFF_REASONS.map((reason) => (
+                <SelectItem key={reason} value={reason}>
+                  {t(`writeOff.${reason}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
       <div className="space-y-2">
         <Label htmlFor="blacklistReason">{t("creanceEdit.blacklistReasonLabel")}</Label>
         <Textarea
@@ -80,7 +99,7 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
         />
       </div>
 
-      <Button type="submit" disabled={mutation.isPending} className="gap-2">
+      <Button type="submit" disabled={mutation.isPending || (status === "WRITTEN_OFF" && !writeOffReason)} className="gap-2">
         {mutation.isPending && <Loader2 className="size-4 animate-spin" />}
         {t("creanceEdit.saveChanges")}
       </Button>

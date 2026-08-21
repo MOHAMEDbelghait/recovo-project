@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ColumnVisibilityState, ColumnSizingState } from "@tanstack/react-table";
-import { getMyPreferences, updateMyPreferences, type UserPreferences } from "@/lib/api/users";
 
 export interface ColumnPrefs {
   columnOrder: string[];
@@ -27,58 +26,13 @@ const readPrefs = (username: string, tableId: string, defaults: ColumnPrefs): Co
   try { return normalizePrefs(JSON.parse(raw), defaults) ?? defaults; } catch { return defaults; }
 };
 
-const tablePrefsFromRoot = (root: UserPreferences, tableId: string, defaults: ColumnPrefs): ColumnPrefs | null => {
-  const tables = root.tables;
-  if (!tables || typeof tables !== "object") return null;
-  return normalizePrefs((tables as Record<string, unknown>)[tableId], defaults);
-};
-
-/** Backend profile is authoritative; localStorage is a first-paint cache and offline fallback. */
+/** Column preferences are local to this browser; the backend no longer stores user preferences. */
 export const useColumnPrefs = (username: string, tableId: string, defaults: ColumnPrefs) => {
   const [prefs, setPrefs] = useState<ColumnPrefs>(() => readPrefs(username, tableId, defaults));
-  const [serverReady, setServerReady] = useState(false);
-  const rootPrefsRef = useRef<UserPreferences>({});
-  const lastSyncedRef = useRef("");
-
-  useEffect(() => {
-    let cancelled = false;
-    const localPrefs = readPrefs(username, tableId, defaults);
-    lastSyncedRef.current = "";
-    void getMyPreferences().then(async (root) => {
-      if (cancelled) return;
-      rootPrefsRef.current = root;
-      const serverPrefs = tablePrefsFromRoot(root, tableId, defaults);
-      const resolved = serverPrefs ?? localPrefs;
-      setPrefs(resolved);
-      lastSyncedRef.current = JSON.stringify(resolved);
-      setServerReady(true);
-      if (!serverPrefs) {
-        const tables = root.tables && typeof root.tables === "object" ? root.tables as Record<string, unknown> : {};
-        const saved = await updateMyPreferences({ ...root, tables: { ...tables, [tableId]: resolved } });
-        if (!cancelled) rootPrefsRef.current = saved;
-      }
-    }).catch(() => { if (!cancelled) setServerReady(false); });
-    return () => { cancelled = true; };
-  }, [username, tableId, defaults]);
 
   useEffect(() => {
     window.localStorage.setItem(storageKey(username, tableId), JSON.stringify(prefs));
   }, [prefs, username, tableId]);
-
-  useEffect(() => {
-    if (!serverReady) return;
-    const serialized = JSON.stringify(prefs);
-    if (serialized === lastSyncedRef.current) return;
-    const timeout = window.setTimeout(() => {
-      const root = rootPrefsRef.current;
-      const tables = root.tables && typeof root.tables === "object" ? root.tables as Record<string, unknown> : {};
-      void updateMyPreferences({ ...root, tables: { ...tables, [tableId]: prefs } }).then((saved) => {
-        rootPrefsRef.current = saved;
-        lastSyncedRef.current = serialized;
-      }).catch(() => {});
-    }, 600);
-    return () => window.clearTimeout(timeout);
-  }, [prefs, serverReady, tableId]);
 
   const setColumnOrder = (columnOrder: string[]) => setPrefs((previous) => ({ ...previous, columnOrder }));
   const setColumnVisibility = (columnVisibility: ColumnVisibilityState | ((previous: ColumnVisibilityState) => ColumnVisibilityState)) => setPrefs((previous) => ({ ...previous, columnVisibility: typeof columnVisibility === "function" ? columnVisibility(previous.columnVisibility) : columnVisibility }));

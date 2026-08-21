@@ -1,6 +1,6 @@
 import { apiClient, unwrapPaginated, unwrap } from "@/lib/api/client";
 import type { ListQuery, Paginated } from "@/types/api";
-import type { CreanceDetail, CreanceFull, CreanceStatus, RelanceTrack } from "@/types/creance";
+import type { CreanceDetail, CreanceFull, CreanceStatus, RelanceTrack, WriteOffReason } from "@/types/creance";
 
 export interface ListCreancesQuery extends ListQuery {
   sortBy?: "amount" | "lastSyncedAt" | "custcode" | "createdAt";
@@ -10,11 +10,16 @@ export interface ListCreancesQuery extends ListQuery {
   wilaya?: string;
   type?: "INDIVIDUAL" | "ORGANIZATION";
   minAmount?: number;
+  atFinalStep?: boolean;
 }
 
 export const listCreances = async (query: ListCreancesQuery = {}): Promise<Paginated<CreanceFull>> => {
   const response = await apiClient.get("/creances", {
-    params: { ...query, unassigned: query.unassigned === undefined ? undefined : String(query.unassigned) },
+    params: {
+      ...query,
+      unassigned: query.unassigned === undefined ? undefined : String(query.unassigned),
+      atFinalStep: query.atFinalStep === undefined ? undefined : String(query.atFinalStep),
+    },
   });
   return unwrapPaginated<CreanceFull>(response);
 };
@@ -26,7 +31,12 @@ export const exportCreances = async (
   query: ListCreancesQuery = {},
 ): Promise<{ blob: Blob; filename: string }> => {
   const response = await apiClient.get("/creances/export", {
-    params: { ...query, format, unassigned: query.unassigned === undefined ? undefined : String(query.unassigned) },
+    params: {
+      ...query,
+      format,
+      unassigned: query.unassigned === undefined ? undefined : String(query.unassigned),
+      atFinalStep: query.atFinalStep === undefined ? undefined : String(query.atFinalStep),
+    },
     responseType: "blob",
   });
   const disposition = String(response.headers["content-disposition"] ?? "");
@@ -52,6 +62,7 @@ export const setRelanceStep = async (id: string, relanceStepIndex: number): Prom
 export interface UpdateCreanceInput {
   status?: CreanceStatus;
   blacklistReason?: string | null;
+  writeOffReason?: WriteOffReason;
 }
 
 export const updateCreance = async (id: string, input: UpdateCreanceInput): Promise<CreanceDetail> => {
