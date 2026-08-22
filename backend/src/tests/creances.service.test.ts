@@ -342,3 +342,70 @@ describe("CreancesService — assignment behavior", () => {
     expect(AppDataSource.transaction).not.toHaveBeenCalled();
   });
 });
+
+describe("CreancesService — atFinalStep query builder path", () => {
+  const createMockQueryBuilder = () => {
+    const qb: Record<string, ReturnType<typeof vi.fn>> = {
+      leftJoinAndSelect: vi.fn(),
+      where: vi.fn(),
+      andWhere: vi.fn(),
+      orderBy: vi.fn(),
+      addOrderBy: vi.fn(),
+      skip: vi.fn(),
+      take: vi.fn(),
+      getManyAndCount: vi.fn().mockResolvedValue([[], 0]),
+    };
+    // All chainable methods return the same builder instance.
+    for (const key of Object.keys(qb)) {
+      if (key !== "getManyAndCount") {
+        qb[key].mockReturnValue(qb);
+      }
+    }
+    return qb;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Regression test for ORA-00904 "invalid identifier": TypeORM's raw-condition
+  // alias replacement (replacePropertyNamesForTheWholeQuery) greedily captures
+  // everything up to the next space/=/(/),/end-of-string when resolving an
+  // "alias.property" reference — including a trailing newline if that
+  // reference is the last token on its line. That silently breaks the
+  // replacement, leaving the raw property name unqualified/unescaped, which
+  // Oracle then uppercases and fails to find. Every alias.property reference
+  // in the raw predicate must be followed by a space/operator on the same
+  // line rather than sitting at end-of-line.
+  test("listAtFinalStep predicate keeps every alias.property reference off end-of-line", async () => {
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn(),
+    };
+    const qb = createMockQueryBuilder();
+    repo.createQueryBuilder.mockReturnValue(qb);
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, {
+      page: 1,
+      limit: 10,
+      atFinalStep: true,
+    } as never);
+
+    expect(qb.where).toHaveBeenCalledTimes(1);
+    const [predicate] = qb.where.mock.calls[0] as [string, Record<string, unknown>];
+
+    for (const line of predicate.split("\n")) {
+      const trimmed = line.trimEnd();
+      if (!trimmed) continue;
+      // No line may end with an unterminated "alias.property" reference —
+      // every such reference must be followed by something (e.g. " = CASE")
+      // on the same line so TypeORM's regex doesn't swallow the line break.
+      expect(trimmed).not.toMatch(/[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/);
+    }
+  });
+});

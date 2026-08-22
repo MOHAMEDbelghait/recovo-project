@@ -174,13 +174,23 @@ const toDetailItem = (creance: Creance, now: Date = new Date()): CreanceDetail =
  * scheduler uses. Track last-step indices and amount thresholds are taken from
  * constants/relance.ts so they cannot drift from the scheduler's rules.
  */
+// NOTE: creance.relanceStepIndex is deliberately the left-hand operand.
+// TypeORM's raw-condition alias replacement (replacePropertyNamesForTheWholeQuery)
+// greedily matches everything up to the next space/=/(/),/end-of-string when
+// resolving an "alias.property" reference in a raw string — including a
+// trailing newline if the reference is the last token on its line. That
+// swallows the newline into the captured property name, the lookup misses,
+// and the reference is left unqualified/unescaped (Oracle then uppercases
+// it and fails with ORA-00904). Keeping every alias.property reference
+// followed by a space/operator on the same line (never at end-of-line)
+// avoids the bug.
 const finalStepPredicate = `
-  CASE
+  creance.relanceStepIndex = CASE
     WHEN creance.amount >= :trackAMin THEN :trackALastIndex
     WHEN creance.amount >= :trackBMin THEN :trackBLastIndex
     WHEN account.phone IS NOT NULL THEN :trackCLastIndex
     ELSE :trackDLastIndex
-  END = creance.relanceStepIndex
+  END
 `;
 
 const FINAL_STEP_PARAMS = {
