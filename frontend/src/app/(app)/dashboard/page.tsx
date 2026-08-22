@@ -1,173 +1,88 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { TrendingUp } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { useQuery } from "@tanstack/react-query";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { ArrowRight, CalendarDays, ChartColumn, ChartLine, ChartPie, ChevronRight, MapPin, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
+import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { useLocale } from "@/lib/i18n/locale-context";
-import {
-  MOCK_CLASS_DISTRIBUTION,
-  MOCK_CLASS_TOTAL,
-  MOCK_DEBT_OVER_TIME,
-  MOCK_DEBT_TOTAL,
-  MOCK_DEBT_TREND_PCT,
-} from "@/lib/mock-dashboard-data";
+import { listUsers } from "@/lib/api/users";
+import { useSession } from "@/lib/auth/session-context";
+import { ALGERIA_WILAYAS } from "@/lib/wilayas";
+import { cn } from "@/lib/utils";
+import { UserRole } from "@/types/user";
+import { DASHBOARD_KPIS, DASHBOARD_RECENT_ACTIVITY, DASHBOARD_RECOVERY_TREND, DASHBOARD_STATUS_DISTRIBUTION, DASHBOARD_TODAY_ACTIONS } from "@/lib/mock-dashboard-data";
 
-// Stable ids as the Select's value (not the translated display text — that shouldn't double as
-// an identifier), mapped to message keys for display.
-const RANGE_OPTIONS = [
-  { value: "R90", labelKey: "dashboard.range90" },
-  { value: "R180", labelKey: "dashboard.range180" },
-  { value: "R365", labelKey: "dashboard.range365" },
+const periods = ["today", "week", "month", "quarter", "year", "custom"] as const;
+const tones = { red: "border-red-200 text-red-600", green: "border-emerald-200 text-emerald-600", blue: "border-blue-200 text-blue-600", amber: "border-amber-200 text-amber-600", slate: "border-slate-200 text-slate-600" } as const;
+const filterTrigger = "h-10 rounded-full border bg-card px-4 shadow-none";
+const chartTypeOptions = [
+  { value: "chart", icon: ChartLine },
+  { value: "bars", icon: ChartColumn },
+  { value: "pie", icon: ChartPie },
 ] as const;
-const PERIODS = [
-  { value: "MONTHLY", labelKey: "dashboard.monthly" },
-  { value: "TRIMESTRE", labelKey: "dashboard.trimestre" },
-  { value: "SEMESTRE", labelKey: "dashboard.semestre" },
-] as const;
+const chartModes = {
+  financial: [
+    { key: "ongoing", color: "#94a3b8", dashed: true },
+    { key: "recovered", color: "#10b981" },
+    { key: "promised", color: "#f59e0b" },
+  ],
+  workload: [
+    { key: "newCases", color: "#3b82f6" },
+    { key: "activeCases", color: "#ef4444" },
+    { key: "resolvedCases", color: "#10b981" },
+    { key: "unassigned", color: "#94a3b8", dashed: true },
+  ],
+  outcomes: [
+    { key: "paid", color: "#10b981" },
+    { key: "legal", color: "#334155" },
+    { key: "writtenOff", color: "#ef4444" },
+  ],
+} as const;
 
 export default function DashboardPage() {
   const { t } = useLocale();
-  const [range, setRange] = useState<(typeof RANGE_OPTIONS)[number]["value"]>("R90");
-  const [period, setPeriod] = useState<(typeof PERIODS)[number]["value"]>("MONTHLY");
+  const { user } = useSession();
+  const [period, setPeriod] = useState<(typeof periods)[number]>("month");
+  const [chartPeriod, setChartPeriod] = useState<"weekly" | "monthly" | "yearly">("monthly");
+  const [chartMode, setChartMode] = useState<keyof typeof chartModes>("financial");
+  const [chartType, setChartType] = useState<"chart" | "bars" | "pie">("chart");
+  const [wilaya, setWilaya] = useState("");
+  const [assignedUserId, setAssignedUserId] = useState("");
+  const usersQuery = useQuery({ queryKey: ["users", "dashboard-filter"], queryFn: () => listUsers({ page: 1, limit: 100, sortBy: "username", order: "asc" }), enabled: user?.role === UserRole.ADMIN });
+  const selectedAgent = usersQuery.data?.items.find((entry) => entry.id === assignedUserId)?.username;
+  const latestTrend = DASHBOARD_RECOVERY_TREND[DASHBOARD_RECOVERY_TREND.length - 1];
+  const activeSeries = chartModes[chartMode];
+  const pieData = activeSeries.map((series) => ({ ...series, value: latestTrend[series.key] }));
 
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">{t("dashboard.title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("dashboard.subtitle")}</p>
-        </div>
-        <Select value={range} onValueChange={(v) => setRange(v as typeof range)}>
-          <SelectTrigger className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {RANGE_OPTIONS.map((r) => (
-              <SelectItem key={r.value} value={r.value}>
-                {t(r.labelKey)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {t("dashboard.debtOverTime")}
-              </span>
-              <Badge variant="destructive" className="gap-1">
-                <TrendingUp className="size-3" />
-                {MOCK_DEBT_TREND_PCT}%
-              </Badge>
-            </div>
-            <div className="text-3xl font-bold">${MOCK_DEBT_TOTAL.toLocaleString()}</div>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={MOCK_DEBT_OVER_TIME} margin={{ left: -20 }}>
-                  <defs>
-                    <linearGradient id="debtGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--destructive)" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="var(--destructive)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} className="stroke-border" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
-                  <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v / 1000}K`} />
-                  <Tooltip formatter={(value) => `$${Number(value).toLocaleString()}`} />
-                  <Area
-                    type="monotone"
-                    dataKey="amount"
-                    stroke="var(--destructive)"
-                    strokeWidth={2}
-                    fill="url(#debtGradient)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-
-            <div className="mt-4 flex gap-2">
-              {PERIODS.map((p) => (
-                <Button
-                  key={p.value}
-                  size="sm"
-                  variant={period === p.value ? "default" : "outline"}
-                  className={cn(period === p.value && "bg-red-600 hover:bg-red-700")}
-                  onClick={() => setPeriod(p.value)}
-                >
-                  {t(p.labelKey)}
-                </Button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {t("dashboard.totalDebtsOfClass")}
-            </span>
-            <div className="text-3xl font-bold">{MOCK_CLASS_TOTAL}</div>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center gap-6">
-              <div className="h-48 w-48 shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={MOCK_CLASS_DISTRIBUTION}
-                      dataKey="count"
-                      nameKey="label"
-                      innerRadius={55}
-                      outerRadius={80}
-                      paddingAngle={2}
-                    >
-                      {MOCK_CLASS_DISTRIBUTION.map((entry) => (
-                        <Cell key={entry.key} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <ul className="space-y-2 text-sm">
-                {MOCK_CLASS_DISTRIBUTION.map((c) => (
-                  <li key={c.key} className="flex items-center gap-2">
-                    <span className="size-2.5 rounded-full" style={{ backgroundColor: c.color }} />
-                    <span className="text-muted-foreground">{c.label}</span>
-                    <span className="ms-auto font-semibold">{c.count}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        {MOCK_CLASS_DISTRIBUTION.map((c) => (
-          <Card key={c.key}>
-            <CardContent className="flex items-center justify-between pt-6">
-              <span className="flex items-center gap-2 font-medium">
-                <span className="size-2.5 rounded-full" style={{ backgroundColor: c.color }} />
-                {c.label}
-              </span>
-              <span className="text-lg font-bold" style={{ color: c.color }}>
-                ${c.amount.toLocaleString()}
-              </span>
-            </CardContent>
-          </Card>
-        ))}
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div><h1 className="text-2xl font-bold">{t("dashboard.title")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("dashboard.subtitle")}</p></div>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex rounded-full border bg-card p-1 shadow-sm"><span className="flex items-center px-2 text-muted-foreground"><CalendarDays className="size-4" /></span>{periods.map((value) => <button key={value} onClick={() => setPeriod(value)} className={cn("rounded-full px-3 py-1.5 text-xs font-medium transition", period === value ? "bg-red-600 text-white shadow-sm" : "hover:bg-muted")}>{t(`dashboard.${value}`)}</button>)}</div>
+        <Select value={wilaya || "ALL"} onValueChange={(value) => setWilaya(value === "ALL" ? "" : value)}><SelectTrigger className={cn(filterTrigger, "w-56")}><span className="flex min-w-0 items-center gap-1.5"><MapPin className="size-4 shrink-0 text-red-600"/><span className="shrink-0 text-muted-foreground">{t("clients.wilayaLabel")}:</span><span className="truncate font-semibold">{wilaya || t("dashboard.allWilayas")}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("dashboard.allWilayas")}</SelectItem>{ALGERIA_WILAYAS.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
+        {user?.role === UserRole.ADMIN && <Select value={assignedUserId || "ALL"} disabled={usersQuery.isLoading} onValueChange={(value) => setAssignedUserId(value === "ALL" ? "" : value)}><SelectTrigger className={cn(filterTrigger, "w-56")}><span className="flex min-w-0 items-center gap-1.5"><UserRound className="size-4 shrink-0 text-red-600"/><span className="shrink-0 text-muted-foreground">{t("common.agent")}:</span><span className="truncate font-semibold">{selectedAgent || t("dashboard.allAgents")}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("dashboard.allAgents")}</SelectItem>{usersQuery.data?.items.filter((entry) => entry.isActive).map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.username}</SelectItem>)}</SelectContent></Select>}
       </div>
     </div>
-  );
+
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{DASHBOARD_KPIS.map((item) => <Card key={item.key} className={cn("gap-0 p-4", tones[item.tone])}><div className="flex items-start justify-between"><span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t(`dashboard.kpi.${item.key}`)}</span><span>{item.icon}</span></div><div className="mt-3 text-xl font-bold text-foreground">{item.value}</div></Card>)}</div>
+
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
+      <Card className="gap-0 p-0"><div className="space-y-3 border-b p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">{t("dashboard.recoveredVsOngoing")}</h2><p className="text-xs text-muted-foreground">{t("dashboard.portfolioEvolution")}</p></div><div className="flex items-center gap-2"><div className="flex rounded-md bg-muted p-1">{(["weekly", "monthly", "yearly"] as const).map((value) => <button key={value} onClick={() => setChartPeriod(value)} className={cn("rounded px-2 py-1 text-xs", chartPeriod === value && "bg-card font-semibold shadow-sm")}>{t(`dashboard.${value}`)}</button>)}</div><div className="flex rounded-md border bg-card p-1">{chartTypeOptions.map(({ value, icon: Icon }) => <button key={value} type="button" title={t(`dashboard.chartTypes.${value}`)} aria-label={t(`dashboard.chartTypes.${value}`)} onClick={() => setChartType(value)} className={cn("flex size-7 items-center justify-center rounded transition", chartType === value ? "bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900" : "text-muted-foreground hover:bg-muted hover:text-foreground")}><Icon className="size-4"/></button>)}</div></div></div><div className="flex flex-wrap items-center justify-between gap-3"><div className="flex rounded-md bg-muted/60 p-1">{(Object.keys(chartModes) as Array<keyof typeof chartModes>).map((value) => <button key={value} onClick={() => setChartMode(value)} className={cn("rounded px-3 py-1.5 text-xs font-medium text-muted-foreground transition", chartMode === value ? "bg-card text-foreground shadow-sm" : "hover:text-foreground")}>{t(`dashboard.chartModes.${value}`)}</button>)}</div><div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">{activeSeries.map((series) => <span key={series.key} className="flex items-center gap-2"><i className="h-0.5 w-5" style={{ background: series.color }}/>{t(`dashboard.series.${series.key}`)}</span>)}</div></div></div><div className="h-72 p-4">
+        {chartType === "chart" && <ResponsiveContainer width="100%" height="100%"><AreaChart data={DASHBOARD_RECOVERY_TREND} margin={{ left: 8, right: 16 }}><defs><linearGradient id="activeArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={activeSeries[0].color} stopOpacity={0.18}/><stop offset="1" stopColor={activeSeries[0].color} stopOpacity={0}/></linearGradient></defs><CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border"/><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 11 }}/><YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11 }} tickFormatter={(value) => chartMode === "financial" ? `${(value / 1_000_000).toFixed(1)}M` : String(value)}/><Tooltip formatter={(value, name) => [chartMode === "financial" ? `${Number(value).toLocaleString()} DA` : Number(value).toLocaleString(), t(`dashboard.series.${String(name) as "ongoing"}`)]}/>{activeSeries.map((series, index) => index === 0 ? <Area key={series.key} type="monotone" dataKey={series.key} stroke={series.color} strokeWidth={2.5} strokeDasharray={"dashed" in series && series.dashed ? "4 4" : undefined} fill="url(#activeArea)"/> : <Line key={series.key} type="monotone" dataKey={series.key} stroke={series.color} strokeWidth={2.5} strokeDasharray={"dashed" in series && series.dashed ? "4 4" : undefined}/>)}</AreaChart></ResponsiveContainer>}
+        {chartType === "bars" && <ResponsiveContainer width="100%" height="100%"><BarChart data={DASHBOARD_RECOVERY_TREND} margin={{ left: 8, right: 16 }}><CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border"/><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fontSize: 11 }}/><YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11 }} tickFormatter={(value) => chartMode === "financial" ? `${(value / 1_000_000).toFixed(1)}M` : String(value)}/><Tooltip formatter={(value, name) => [chartMode === "financial" ? `${Number(value).toLocaleString()} DA` : Number(value).toLocaleString(), t(`dashboard.series.${String(name) as "ongoing"}`)]}/>{activeSeries.map((series) => <Bar key={series.key} dataKey={series.key} fill={series.color} radius={[4, 4, 0, 0]} maxBarSize={22}/>)}</BarChart></ResponsiveContainer>}
+        {chartType === "pie" && <div className="flex h-full items-center justify-center gap-10"><div className="relative h-56 w-56"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={pieData} dataKey="value" nameKey="key" innerRadius={62} outerRadius={92} paddingAngle={2}>{pieData.map((item) => <Cell key={item.key} fill={item.color}/>)}</Pie><Tooltip formatter={(value, name) => [chartMode === "financial" ? `${Number(value).toLocaleString()} DA` : Number(value).toLocaleString(), t(`dashboard.series.${String(name) as "ongoing"}`)]}/></PieChart></ResponsiveContainer><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><strong className="text-xl">{chartMode === "financial" ? `${(pieData.reduce((sum, item) => sum + item.value, 0) / 1_000_000).toFixed(1)}M` : pieData.reduce((sum, item) => sum + item.value, 0)}</strong><span className="text-xs text-muted-foreground">{t("dashboard.chartTotal")}</span></div></div><div className="space-y-3">{pieData.map((item) => <div key={item.key} className="flex min-w-44 items-center gap-3 text-sm"><i className="size-2.5 rounded-full" style={{ background: item.color }}/><span className="flex-1 text-muted-foreground">{t(`dashboard.series.${item.key}`)}</span><strong>{chartMode === "financial" ? `${Number(item.value).toLocaleString()} DA` : item.value}</strong></div>)}</div></div>}
+      </div></Card>
+      <Card className="gap-0 p-0"><div className="border-b p-4"><h2 className="font-semibold">{t("dashboard.fileDistribution")}</h2><p className="text-xs text-muted-foreground">5 465 000 DA {t("dashboard.inCirculation")}</p></div><div className="p-4"><div className="relative mx-auto h-40 w-40"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={DASHBOARD_STATUS_DISTRIBUTION} dataKey="percent" innerRadius={49} outerRadius={69} paddingAngle={1}>{DASHBOARD_STATUS_DISTRIBUTION.map((item) => <Cell key={item.key} fill={item.color}/>)}</Pie></PieChart></ResponsiveContainer><div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"><span className="text-[10px] text-muted-foreground">{t("dashboard.totalDue")}</span><strong>5.47M</strong><span className="text-[10px] text-muted-foreground">DA</span></div></div><div className="mt-3 space-y-2">{DASHBOARD_STATUS_DISTRIBUTION.map((item) => <div key={item.key} className="grid grid-cols-[1fr_52px_70px] items-center gap-2 text-xs"><span className="flex items-center gap-2"><i className="size-2 rounded-full" style={{ background: item.color }}/>{t(`status.${item.key}`)}</span><strong>{item.percent.toFixed(1)}%</strong><span className="text-right font-mono text-muted-foreground">{item.amount}</span></div>)}</div></div></Card>
+    </div>
+
+    <div className="grid items-start gap-4 xl:grid-cols-2">
+      <Card className="gap-0 overflow-hidden p-0"><div className="flex items-center justify-between border-b px-4 py-3"><h2 className="flex items-center gap-2 font-semibold">{t("dashboard.todayActions")}<span className="rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">45</span></h2><Button asChild variant="ghost" size="sm" className="text-red-600"><Link href="/creances">{t("dashboard.viewTasks")}<ArrowRight className="size-4"/></Link></Button></div><div className="p-2">{DASHBOARD_TODAY_ACTIONS.map((action) => <Link href="/creances" key={action.key} className={cn("flex items-center gap-3 rounded-lg px-4 py-3 text-sm hover:bg-muted", action.urgent && "mb-1 border border-red-200 bg-red-50 text-red-700 dark:bg-red-950/20")}><span>{action.icon}</span><strong>{action.count}</strong><span className="flex-1">{t(`dashboard.actions.${action.key}`)}</span>{action.urgent && <span className="rounded bg-red-100 px-2 py-1 text-[10px] font-semibold uppercase">{t("dashboard.urgent")}</span>}<ChevronRight className="size-4 text-muted-foreground"/></Link>)}</div></Card>
+
+      <Card className="gap-0 overflow-hidden p-0"><div className="flex items-center justify-between border-b px-4 py-3"><h2 className="font-semibold">{t("dashboard.recentActivity")}</h2><span className="text-xs text-muted-foreground">{t("dashboard.realtimeFlow")}</span></div>{DASHBOARD_RECENT_ACTIVITY.map((activity) => <div key={`${activity.reference}-${activity.time}`} className="flex items-center gap-3 border-b px-4 py-3 text-sm last:border-0"><span className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" style={{ background: activity.color }}>{activity.initials}</span><strong>{activity.name}</strong><span className="text-muted-foreground">· {activity.channel} ·</span><Link href="/creances" className="font-mono text-xs text-red-600">{activity.reference}</Link><span className="min-w-0 flex-1 truncate text-muted-foreground">{t(`dashboard.activity.${activity.key}`)}</span><span className="rounded border px-2 py-1 text-[10px] font-medium">{t(`dashboard.badges.${activity.badge}`)}</span><span className="w-14 text-right text-xs text-muted-foreground">{t("dashboard.ago", { time: activity.time })}</span></div>)}</Card>
+    </div>
+  </div>;
 }
