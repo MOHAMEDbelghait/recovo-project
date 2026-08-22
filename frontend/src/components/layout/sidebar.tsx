@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronLeft, ChevronRight, FileClock, FileText, LayoutGrid, ShieldUser, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileClock, FileText, LayoutGrid, Settings2, ShieldUser, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/lib/auth/session-context";
 import { can } from "@/lib/auth/permissions";
@@ -16,8 +16,9 @@ const NAV_ITEMS = [
   { href: "/dashboard", labelKey: "nav.dashboard" as MessageKey, icon: LayoutGrid, action: "VIEW_DASHBOARD" as const },
   { href: "/clients", labelKey: "nav.clientDetails" as MessageKey, icon: Users, action: "VIEW_CLIENTS" as const },
   { href: "/creances", labelKey: "nav.creances" as MessageKey, icon: FileText, action: "VIEW_CLIENTS" as const },
-  { href: "/admin/users", labelKey: "nav.users" as MessageKey, icon: ShieldUser, action: "MANAGE_USERS" as const },
   { href: "/admin/audit-logs", labelKey: "nav.auditLogs" as MessageKey, icon: FileClock, action: "VIEW_AUDIT_LOGS" as const },
+  { href: "/admin/operations", labelKey: "nav.operations" as MessageKey, icon: Settings2, action: "RUN_RELANCE_SCHEDULER" as const },
+  { href: "/admin/users", labelKey: "nav.users" as MessageKey, icon: ShieldUser, action: "MANAGE_USERS" as const },
 ];
 
 export const Sidebar = () => {
