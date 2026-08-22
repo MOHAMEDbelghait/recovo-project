@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { ShieldUser } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -27,8 +28,11 @@ function UsersPageContent() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">{t("users.title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("users.subtitle")}</p>
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white shadow-sm"><ShieldUser className="size-5" /></span>
+            <h1 className="translate-y-0.5 text-2xl font-bold tracking-tight">{t("users.title")}</h1>
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">{t("users.subtitle")}</p>
         </div>
         <CreateUserDialog />
       </div>
