@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, ChevronRight, DollarSign, FileText, Filter, MapPin, Search } from "lucide-react";
@@ -19,9 +19,11 @@ import { useTablePageSize } from "@/hooks/use-table-page-size";
 import { ALGERIA_WILAYAS } from "@/lib/wilayas";
 
 const pillTrigger = "h-9 rounded-full border bg-background px-3.5 shadow-none";
+const CLIENTS_SCROLL_KEY = "recovo:clients-scroll-position";
 
 export default function ClientsPage() {
   const { t } = useLocale();
+  const pageRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [wilaya, setWilaya] = useState("");
   const [type, setType] = useState<"" | "INDIVIDUAL" | "ORGANIZATION">("");
@@ -55,8 +57,46 @@ export default function ClientsPage() {
   const clearFilters = () => { setQuery(""); setWilaya(""); setType(""); setUnpaid(""); setMinDebt(null); setPage(1); };
   const totalClients = clientsQuery.data?.pagination.total ?? clients.length;
 
+  useEffect(() => {
+    if (!clientsQuery.data) return;
+    const savedState = sessionStorage.getItem(CLIENTS_SCROLL_KEY);
+    if (savedState === null) return;
+    const parsedState = JSON.parse(savedState) as { clientId?: string; rowOffset?: number; scrollTop?: number } | number;
+    const clientId = typeof parsedState === "object" ? parsedState.clientId : undefined;
+    const rowOffset = typeof parsedState === "object" ? parsedState.rowOffset : undefined;
+    const scrollTop = typeof parsedState === "object" ? parsedState.scrollTop ?? 0 : parsedState;
+    const restorePosition = () => {
+      const page = pageRef.current;
+      const scrollContainer = page?.closest("main");
+      const row = clientId ? page?.querySelector<HTMLElement>(`[data-client-id="${clientId}"]`) : null;
+      if (!scrollContainer) return;
+      if (row && rowOffset !== undefined) {
+        const currentOffset = row.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top;
+        scrollContainer.scrollTop += currentOffset - rowOffset;
+      } else {
+        scrollContainer.scrollTop = scrollTop;
+      }
+      sessionStorage.removeItem(CLIENTS_SCROLL_KEY);
+    };
+    const frame = requestAnimationFrame(() => {
+      requestAnimationFrame(restorePosition);
+    });
+    const settledRestore = window.setTimeout(restorePosition, 150);
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(settledRestore); };
+  }, [clientsQuery.data]);
+
+  const rememberScrollPosition = (clientId: string) => {
+    const scrollContainer = pageRef.current?.closest("main");
+    const row = pageRef.current?.querySelector<HTMLElement>(`[data-client-id="${clientId}"]`);
+    if (scrollContainer && row) sessionStorage.setItem(CLIENTS_SCROLL_KEY, JSON.stringify({
+      clientId,
+      rowOffset: row.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top,
+      scrollTop: scrollContainer.scrollTop,
+    }));
+  };
+
   return (
-    <div className="space-y-6">
+    <div ref={pageRef} className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{t("clients.title")}</h1>
@@ -106,7 +146,7 @@ export default function ClientsPage() {
             const [name, secondaryName] = resolveNamePair(client);
             const displayName = [name, secondaryName === "—" ? "" : secondaryName].filter(Boolean).join(" ");
             return (
-              <Link key={client.id} href={`/clients/${client.id}`} className="grid grid-cols-[minmax(280px,1fr)_110px_160px_130px_130px_24px] items-center gap-3 border-b px-4 py-3.5 transition last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10">
+              <Link key={client.id} data-client-id={client.id} href={`/clients/${client.id}`} onClick={() => rememberScrollPosition(client.id)} className="grid grid-cols-[minmax(280px,1fr)_110px_160px_130px_130px_24px] items-center gap-3 border-b px-4 py-3.5 transition last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10">
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-red-600 font-bold text-white">{displayName.charAt(0).toUpperCase()}</span>
                   <div className="min-w-0"><div className="truncate text-sm font-semibold">{displayName}</div><div className="truncate font-mono text-[11px] text-muted-foreground">{client.id.slice(0, 12)}… · {client.type === "ORGANIZATION" ? t("clients.organization") : t("clients.individual")}</div></div>

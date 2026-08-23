@@ -55,6 +55,7 @@ const STATUS_CLASSES: Record<CreanceStatus, string> = {
 };
 
 const pillTrigger = "h-9 w-auto! rounded-full border bg-background px-3.5 shadow-none";
+const CREANCES_SCROLL_KEY = "recovo:creances-scroll-position";
 
 const Card = ({ children, className }: { children: React.ReactNode; className?: string }) => (
   <section className={cn("rounded-xl border bg-card p-5 shadow-sm shadow-slate-950/[0.02]", className)}>{children}</section>
@@ -237,6 +238,7 @@ export function CreancesRecoveryPage() {
   const { t } = useLocale();
   const { user } = useSession();
   const queryClient = useQueryClient();
+  const pageRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<CreanceStatus | "ALL">("ALL");
   const [assignedUserId, setAssignedUserId] = useState("");
@@ -270,6 +272,37 @@ export function CreancesRecoveryPage() {
   const usersQuery = useQuery({ queryKey: ["users", "creance-filter"], queryFn: () => listUsers({ page: 1, limit: 100, sortBy: "username", order: "asc" }), enabled: user?.role === UserRole.ADMIN });
   const assignmentSummaryQuery = useQuery({ queryKey: ["creances", "assignment-summary"], queryFn: getCreanceAssignmentSummary });
   const rows = useMemo(() => (query.data?.items ?? []).filter((item) => `${item.reference ?? ""} ${item.id} ${item.account?.custcode ?? ""} ${item.account?.client.displayName ?? ""}`.toLowerCase().includes(search.toLowerCase())), [query.data, search]);
+  useEffect(() => {
+    if (!query.data) return;
+    const savedState = sessionStorage.getItem(CREANCES_SCROLL_KEY);
+    if (savedState === null) return;
+    const parsedState = JSON.parse(savedState) as { creanceId: string; rowOffset: number; scrollTop: number };
+    const restorePosition = () => {
+      const pageElement = pageRef.current;
+      const scrollContainer = pageElement?.closest("main");
+      const row = pageElement?.querySelector<HTMLElement>(`[data-creance-id="${parsedState.creanceId}"]`);
+      if (!scrollContainer) return;
+      if (row) {
+        const currentOffset = row.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top;
+        scrollContainer.scrollTop += currentOffset - parsedState.rowOffset;
+      } else {
+        scrollContainer.scrollTop = parsedState.scrollTop;
+      }
+      sessionStorage.removeItem(CREANCES_SCROLL_KEY);
+    };
+    const frame = requestAnimationFrame(() => requestAnimationFrame(restorePosition));
+    const settledRestore = window.setTimeout(restorePosition, 150);
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(settledRestore); };
+  }, [query.data]);
+  const rememberScrollPosition = (creanceId: string) => {
+    const scrollContainer = pageRef.current?.closest("main");
+    const row = pageRef.current?.querySelector<HTMLElement>(`[data-creance-id="${creanceId}"]`);
+    if (scrollContainer && row) sessionStorage.setItem(CREANCES_SCROLL_KEY, JSON.stringify({
+      creanceId,
+      rowOffset: row.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top,
+      scrollTop: scrollContainer.scrollTop,
+    }));
+  };
   if (query.isLoading) return <Loading />;
   if (!query.data) {
     const errorMessage = query.error instanceof Error ? query.error.message : "";
@@ -327,7 +360,7 @@ export function CreancesRecoveryPage() {
       setExporting(null);
     }
   };
-  return <div className="space-y-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">{t("recovery.receivables")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("recovery.receivablesSummary", { count: query.data.pagination.total })}</p></div><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" disabled={exporting !== null}><Download className="size-4" />{exporting ? t("recovery.exporting") : t("recovery.export")}</Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => void downloadExport("csv")}>{t("recovery.exportCsv")}</DropdownMenuItem><DropdownMenuItem onSelect={() => void downloadExport("xlsx")}>{t("recovery.exportXlsx")}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+  return <div ref={pageRef} className="space-y-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">{t("recovery.receivables")}</h1><p className="mt-1 text-sm text-muted-foreground">{t("recovery.receivablesSummary", { count: query.data.pagination.total })}</p></div><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" disabled={exporting !== null}><Download className="size-4" />{exporting ? t("recovery.exporting") : t("recovery.export")}</Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => void downloadExport("csv")}>{t("recovery.exportCsv")}</DropdownMenuItem><DropdownMenuItem onSelect={() => void downloadExport("xlsx")}>{t("recovery.exportXlsx")}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
     <div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><label className="relative block w-72"><Search className="absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-red-600" /><Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder={t("recovery.searchReceivables")} className="h-9 rounded-full border bg-background ps-9 focus-visible:border-red-500 focus-visible:ring-red-500/15" /></label><Button type="button" variant="outline" onClick={clearFilters} className="h-9 gap-2 rounded-full"><Filter className="size-4" />{t("recovery.clearFilters")}{activeFilterCount > 0 && <span className="flex size-4 items-center justify-center rounded-full bg-red-600 text-[10px] font-semibold text-white">{activeFilterCount}</span>}</Button></div>
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -350,9 +383,9 @@ export function CreancesRecoveryPage() {
         <span>{t("recovery.client")}</span><span>{t("recovery.file")}</span><span>{t("recovery.account")}</span><span>{t("recovery.amount")}</span><span>{t("recovery.status")}</span><span>{t("recovery.journey")}</span><span />
       </div>
       {rows.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{t("recovery.noFilterMatch")}</div>}
-      {rows.map((item: CreanceFull) => <div key={item.id} className={cn("grid items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10", selectionEnabled ? "grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_1fr_24px]" : "grid-cols-[1.4fr_1fr_1fr_1fr_1fr_1fr_24px]")}>
+      {rows.map((item: CreanceFull) => <div key={item.id} data-creance-id={item.id} className={cn("grid items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10", selectionEnabled ? "grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_1fr_24px]" : "grid-cols-[1.4fr_1fr_1fr_1fr_1fr_1fr_24px]")}>
         {selectionEnabled && <span><input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelection(item.id)} aria-label={t("recovery.selectReceivable", { reference: item.reference ?? "—" })} className="size-4 accent-red-600" /></span>}
-        <Link href={`/creances/${item.id}`} className="contents"><span className="flex min-w-0 items-center gap-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">{(item.account?.client.displayName?.trim().charAt(0) || "?").toUpperCase()}</span><span className="truncate font-medium">{item.account?.client.displayName ?? "—"}</span></span><span className="font-mono font-semibold">{item.reference ?? "—"}</span><span className="font-mono text-red-600">{item.account?.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.resolvedTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>
+        <Link href={`/creances/${item.id}`} onClick={() => rememberScrollPosition(item.id)} className="contents"><span className="flex min-w-0 items-center gap-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">{(item.account?.client.displayName?.trim().charAt(0) || "?").toUpperCase()}</span><span className="truncate font-medium">{item.account?.client.displayName ?? "—"}</span></span><span className="font-mono font-semibold">{item.reference ?? "—"}</span><span className="font-mono text-red-600">{item.account?.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.resolvedTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>
       </div>)}
     </Card>
     <PaginationControls page={page} pageSize={pageSize} totalPages={query.data.pagination.totalPages} hasPrevious={query.data.pagination.hasPrevious} hasNext={query.data.pagination.hasNext} onPageChange={setPage} onPageSizeChange={(value) => { setPageSize(value); setPage(1); }} />
