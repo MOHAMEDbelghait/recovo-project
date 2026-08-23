@@ -23,6 +23,7 @@ export const ListCreancesQuerySchema = pageSizeSchema.extend({
     .enum(["true", "false"])
     .optional()
     .transform((val) => (val === "true" ? true : val === "false" ? false : undefined)),
+  search: z.string().transform((val) => val.trim() || undefined).optional(),
 });
 
 export type ListCreancesQuery = z.infer<typeof ListCreancesQuerySchema>;

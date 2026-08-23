@@ -1,4 +1,11 @@
-import { In, IsNull, MoreThanOrEqual, type FindOptionsOrder, type FindOptionsWhere } from "typeorm";
+import {
+  In,
+  IsNull,
+  MoreThanOrEqual,
+  type FindOptionsOrder,
+  type FindOptionsWhere,
+  type SelectQueryBuilder,
+} from "typeorm";
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
@@ -14,6 +21,7 @@ import { User, UserRole } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
+import { buildCreanceSearchPredicate } from "../../utils/search.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import { daysSince } from "../relance-scheduler/relance-scheduler.helpers.js";
 import { buildRelanceProgress } from "./creances.relanceProgress.js";
@@ -169,6 +177,65 @@ const toDetailItem = (creance: Creance, now: Date = new Date()): CreanceDetail =
 };
 
 /**
+ * Applies the shared list filters to a QueryBuilder so both the standard list
+ * path and the atFinalStep path stay consistent. `client` and `account` aliases
+ * must already be joined in the caller's query.
+ */
+const applyListFilters = (
+  qb: SelectQueryBuilder<Creance>,
+  requestingUser: UserContext,
+  query: ListCreancesQuery,
+): SelectQueryBuilder<Creance> => {
+  const { unassigned, assignedUserId, status, wilaya, type, minAmount } = query;
+
+  if (unassigned === true) {
+    qb.andWhere("creance.assignedUserId IS NULL");
+  } else if (assignedUserId) {
+    qb.andWhere("creance.assignedUserId = :assignedUserId", { assignedUserId });
+  } else if (!shouldBypassAssignmentScope(requestingUser.role)) {
+    // USER default (no filter) stays scoped to their own créances.
+    qb.andWhere("creance.assignedUserId = :scopedUserId", { scopedUserId: requestingUser.userId });
+  }
+
+  if (status) {
+    qb.andWhere("creance.status = :status", { status });
+  }
+
+  if (wilaya) {
+    qb.andWhere("client.wilaya = :wilaya", { wilaya });
+  }
+
+  if (type) {
+    qb.andWhere("client.type = :type", { type });
+  }
+
+  if (minAmount !== undefined) {
+    qb.andWhere("creance.amount >= :minAmount", { minAmount: new Decimal(minAmount).toString() });
+  }
+
+  return qb;
+};
+
+/**
+ * Applies standard list ordering to a QueryBuilder. `account` alias must be
+ * available when sorting by custcode.
+ */
+const applyListOrder = (
+  qb: SelectQueryBuilder<Creance>,
+  sortBy: CreanceSortField | undefined,
+  order: "asc" | "desc" | undefined,
+): SelectQueryBuilder<Creance> => {
+  const sortField = sortBy ?? "createdAt";
+  const sortOrder = (order ?? "desc").toUpperCase() as "ASC" | "DESC";
+  if (sortField === "custcode") {
+    qb.orderBy("account.custcode", sortOrder).addOrderBy("creance.id", "ASC");
+  } else {
+    qb.orderBy(`creance.${sortField}`, sortOrder).addOrderBy("creance.id", "ASC");
+  }
+  return qb;
+};
+
+/**
  * SQL predicate that is true when a créance is at the last step of whichever
  * track currently applies, derived from the same selectTrack logic the
  * scheduler uses. Track last-step indices and amount thresholds are taken from
@@ -212,7 +279,7 @@ const listAtFinalStep = async (
   requestingUser: UserContext,
   query: ListCreancesQuery,
 ): Promise<PaginatedCreances> => {
-  const { page, limit, sortBy, order, status, wilaya, type, minAmount } = query;
+  const { page, limit, sortBy, order, search } = query;
 
   const qb = creanceRepo()
     .createQueryBuilder("creance")
@@ -223,38 +290,14 @@ const listAtFinalStep = async (
       resolvedStatuses: ["PAID", "WRITTEN_OFF", "DISPUTED"],
     });
 
-  if (query.unassigned === true) {
-    qb.andWhere("creance.assignedUserId IS NULL");
-  } else if (query.assignedUserId) {
-    qb.andWhere("creance.assignedUserId = :assignedUserId", { assignedUserId: query.assignedUserId });
-  } else if (!shouldBypassAssignmentScope(requestingUser.role)) {
-    // USER default (no filter) stays scoped to their own créances.
-    qb.andWhere("creance.assignedUserId = :scopedUserId", { scopedUserId: requestingUser.userId });
+  applyListFilters(qb, requestingUser, query);
+
+  if (search) {
+    const [predicate, params] = buildCreanceSearchPredicate(search);
+    qb.andWhere(predicate, params);
   }
 
-  if (status) {
-    qb.andWhere("creance.status = :status", { status });
-  }
-
-  if (wilaya) {
-    qb.andWhere("client.wilaya = :wilaya", { wilaya });
-  }
-
-  if (type) {
-    qb.andWhere("client.type = :type", { type });
-  }
-
-  if (minAmount !== undefined) {
-    qb.andWhere("creance.amount >= :minAmount", { minAmount: new Decimal(minAmount).toString() });
-  }
-
-  const sortField = sortBy ?? "createdAt";
-  const sortOrder = (order ?? "desc").toUpperCase() as "ASC" | "DESC";
-  if (sortField === "custcode") {
-    qb.orderBy("account.custcode", sortOrder).addOrderBy("creance.id", "ASC");
-  } else {
-    qb.orderBy(`creance.${sortField}`, sortOrder).addOrderBy("creance.id", "ASC");
-  }
+  applyListOrder(qb, sortBy, order);
 
   qb.skip((page - 1) * limit).take(limit);
 
@@ -269,10 +312,75 @@ const listAtFinalStep = async (
   return { items, page, limit, total };
 };
 
+const CREANCE_LIST_SELECT = [
+  "creance.id",
+  "creance.assignedUserId",
+  "creance.amount",
+  "creance.unpaidInvoiceCount",
+  "creance.engagedAmount",
+  "creance.cardNum",
+  "creance.blacklistReason",
+  "creance.status",
+  "creance.writeOffReason",
+  "creance.writeOffAt",
+  "creance.lastSyncedAt",
+  "creance.createdAt",
+  "creance.updatedAt",
+  "account.id",
+  "account.custcode",
+  "account.phone",
+  "client.id",
+  "client.type",
+  "client.lastName",
+  "client.firstName",
+  "client.organizationName",
+  "client.nameField1",
+  "client.nameField2",
+] as const;
+
+/**
+ * QueryBuilder path for GET /creances?search=... — case-insensitive partial
+ * match across account custcode, créance reference, and the owning client's
+ * name/registry fields. Reuses the shared list filters/order helpers so the
+ * search path stays aligned with the standard list behavior.
+ */
+const listWithSearch = async (
+  requestingUser: UserContext,
+  query: ListCreancesQuery,
+): Promise<PaginatedCreances> => {
+  const { page, limit, sortBy, order, search } = query;
+
+  const qb = creanceRepo()
+    .createQueryBuilder("creance")
+    .leftJoinAndSelect("creance.account", "account")
+    .leftJoinAndSelect("account.client", "client")
+    .select([...CREANCE_LIST_SELECT]);
+
+  applyListFilters(qb, requestingUser, query);
+
+  if (search) {
+    const [predicate, params] = buildCreanceSearchPredicate(search);
+    qb.andWhere(predicate, params);
+  }
+
+  applyListOrder(qb, sortBy, order);
+
+  qb.skip((page - 1) * limit).take(limit);
+
+  const [rows, total] = await qb.getManyAndCount();
+  const items = rows.map((row) => toListItem(row));
+
+  return { items, page, limit, total };
+};
+
 const list = async (
   requestingUser: UserContext,
   query: ListCreancesQuery,
 ): Promise<PaginatedCreances> => {
+  if (query.search) {
+    return listWithSearch(requestingUser, query);
+  }
+
   if (query.atFinalStep) {
     return listAtFinalStep(requestingUser, query);
   }

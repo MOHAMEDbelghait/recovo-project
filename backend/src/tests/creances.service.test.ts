@@ -409,3 +409,332 @@ describe("CreancesService — atFinalStep query builder path", () => {
     }
   });
 });
+
+describe("CreancesService — search query builder path", () => {
+  const userA = {
+    userId: "10000000-0000-0000-0000-000000000001",
+    username: "user_a",
+    role: UserRole.USER,
+  };
+
+  const createMockQueryBuilder = () => {
+    const calls: Record<string, unknown[][]> = {};
+    const pushCall = (name: string, args: unknown[]) => {
+      calls[name] = calls[name] ?? [];
+      calls[name].push(args);
+    };
+
+    const qb = {
+      leftJoinAndSelect: vi.fn(() => qb),
+      select: vi.fn(() => qb),
+      where: vi.fn((...args: unknown[]) => {
+        pushCall("where", args);
+        return qb;
+      }),
+      andWhere: vi.fn((...args: unknown[]) => {
+        pushCall("andWhere", args);
+        return qb;
+      }),
+      orderBy: vi.fn(() => qb),
+      addOrderBy: vi.fn(() => qb),
+      skip: vi.fn(() => qb),
+      take: vi.fn(() => qb),
+      getManyAndCount: vi.fn().mockResolvedValue([[], 0]),
+      getCalls: () => calls,
+    };
+    return qb;
+  };
+
+  const findSearchAndWhereCall = (calls: Record<string, unknown[][]>) =>
+    (calls.andWhere ?? []).find(
+      (call) =>
+        typeof call[0] === "string" &&
+        call[0].includes("UPPER(account.custcode)"),
+    );
+
+  const findFilterAndWhereCall = (calls: Record<string, unknown[][]>, text: string) =>
+    (calls.andWhere ?? []).find(
+      (call) => typeof call[0] === "string" && call[0].includes(text),
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test("list with no search uses the existing findAndCount path", async () => {
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn().mockResolvedValue([[], 0]),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn(),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, { page: 1, limit: 10 });
+
+    expect(repo.findAndCount).toHaveBeenCalledTimes(1);
+    expect(repo.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  test("search by custcode uses the QueryBuilder path", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, { page: 1, limit: 10, search: "CUST001" });
+
+    expect(repo.createQueryBuilder).toHaveBeenCalledTimes(1);
+    const searchCall = findSearchAndWhereCall(qb.getCalls());
+    expect(searchCall).toBeDefined();
+    expect(searchCall![0]).toContain("account.custcode");
+    expect(searchCall![1]).toEqual({ search: "%CUST001%" });
+  });
+
+  test("search by créance reference is covered", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, { page: 1, limit: 10, search: "REF-123" });
+
+    const searchCall = findSearchAndWhereCall(qb.getCalls());
+    expect(searchCall![0]).toContain("creance.reference");
+  });
+
+  test("search by client name is covered", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, { page: 1, limit: 10, search: "Techno" });
+
+    const searchCall = findSearchAndWhereCall(qb.getCalls());
+    expect(searchCall![0]).toContain("client.organizationName");
+    expect(searchCall![0]).toContain("client.lastName");
+    expect(searchCall![0]).toContain("client.firstName");
+  });
+
+  test("search by client registry number is covered", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, { page: 1, limit: 10, search: "16/00-0012345B19" });
+
+    const searchCall = findSearchAndWhereCall(qb.getCalls());
+    expect(searchCall![0]).toContain("client.registryNumber");
+  });
+
+  test("search is case-insensitive via UPPER", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, { page: 1, limit: 10, search: "Acc-001" });
+
+    const searchCall = findSearchAndWhereCall(qb.getCalls());
+    expect(searchCall![0]).toContain("UPPER(account.custcode)");
+  });
+
+  test("search combined with status filter applies both conditions", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, {
+      page: 1,
+      limit: 10,
+      search: "ACC-001",
+      status: "IN_PROGRESS",
+    });
+
+    const calls = qb.getCalls();
+    expect(findSearchAndWhereCall(calls)).toBeDefined();
+    expect(findFilterAndWhereCall(calls, "creance.status")).toBeDefined();
+  });
+
+  test("search combined with assignment filter applies both conditions", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, {
+      page: 1,
+      limit: 10,
+      search: "ACC-001",
+      unassigned: true,
+    });
+
+    const calls = qb.getCalls();
+    expect(findSearchAndWhereCall(calls)).toBeDefined();
+    expect(findFilterAndWhereCall(calls, "creance.assignedUserId IS NULL")).toBeDefined();
+  });
+
+  test("USER search is scoped to their own assigned créances", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(userA, { page: 1, limit: 10, search: "ACC-001" });
+
+    const scopedCall = findFilterAndWhereCall(qb.getCalls(), "creance.assignedUserId = :scopedUserId");
+    expect(scopedCall).toBeDefined();
+    expect(scopedCall![1]).toEqual({ scopedUserId: userA.userId });
+  });
+
+  test("ADMIN search is not scoped to a specific user", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, { page: 1, limit: 10, search: "ACC-001" });
+
+    const scopedCall = findFilterAndWhereCall(qb.getCalls(), ":scopedUserId");
+    expect(scopedCall).toBeUndefined();
+  });
+
+  test("pagination totals reflect the search result", async () => {
+    const qb = createMockQueryBuilder();
+    qb.getManyAndCount.mockResolvedValue([
+      [
+        {
+          id: "00000000-0000-0000-0000-000000000001",
+          assignedUserId: null,
+          amount: new Decimal(1000),
+          unpaidInvoiceCount: 1,
+          engagedAmount: new Decimal(0),
+          cardNum: null,
+          blacklistReason: null,
+          status: "PENDING",
+          writeOffReason: null,
+          writeOffAt: null,
+          lastSyncedAt: new Date(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          account: {
+            id: "10000000-0000-0000-0000-000000000001",
+            custcode: "CUST001",
+            phone: null,
+            client: {
+              id: "20000000-0000-0000-0000-000000000001",
+              type: "INDIVIDUAL",
+              lastName: "BENALI",
+              firstName: "KARIM",
+              organizationName: null,
+              contactName: null,
+              nameField1: null,
+              nameField2: null,
+            },
+          },
+        },
+      ],
+      1,
+    ]);
+
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    const result = await CreancesService.list(adminUser, {
+      page: 1,
+      limit: 10,
+      search: "CUST001",
+    });
+
+    expect(result.total).toBe(1);
+    expect(result.items).toHaveLength(1);
+  });
+
+  test("search with no matching result returns an empty paginated result", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    const result = await CreancesService.list(adminUser, {
+      page: 1,
+      limit: 10,
+      search: "no-match-xyz",
+    });
+
+    expect(result.items).toEqual([]);
+    expect(result.total).toBe(0);
+  });
+});

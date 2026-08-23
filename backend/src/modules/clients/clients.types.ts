@@ -9,6 +9,8 @@ export type ClientSortField = (typeof CLIENT_SORT_FIELDS)[number];
 export const ListClientsQuerySchema = pageSizeSchema.extend({
   sortBy: z.enum(CLIENT_SORT_FIELDS).optional(),
   order: z.enum(["asc", "desc"]).optional(),
+  search: z.string().transform((val) => val.trim() || undefined).optional(),
+  wilaya: z.string().optional(),
 });
 
 export type ListClientsQuery = z.infer<typeof ListClientsQuerySchema>;

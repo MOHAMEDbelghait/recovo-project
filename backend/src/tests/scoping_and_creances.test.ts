@@ -7,6 +7,7 @@ import {
   BulkAssignCreanceSchema,
   UpdateCreanceSchema,
 } from "../modules/creances/creances.types.js";
+import { ListClientsQuerySchema } from "../modules/clients/clients.types.js";
 
 describe("Scoping & Creances Module Logic Tests", () => {
   describe("Role-based Query Scoping Helper", () => {
@@ -206,6 +207,50 @@ describe("Scoping & Creances Module Logic Tests", () => {
     test("omits atFinalStep when not provided", () => {
       const parsed = ListCreancesQuerySchema.parse({});
       expect(parsed.atFinalStep).toBeUndefined();
+    });
+  });
+
+  describe("ListCreancesQuerySchema search parsing", () => {
+    test("trims surrounding whitespace from search", () => {
+      const parsed = ListCreancesQuerySchema.parse({ search: "  ACC-001  " });
+      expect(parsed.search).toBe("ACC-001");
+    });
+
+    test("treats empty search as undefined", () => {
+      const parsed = ListCreancesQuerySchema.parse({ search: "" });
+      expect(parsed.search).toBeUndefined();
+    });
+
+    test("treats whitespace-only search as undefined", () => {
+      const parsed = ListCreancesQuerySchema.parse({ search: "   " });
+      expect(parsed.search).toBeUndefined();
+    });
+
+    test("omits search when not provided", () => {
+      const parsed = ListCreancesQuerySchema.parse({});
+      expect(parsed.search).toBeUndefined();
+    });
+  });
+
+  describe("ListClientsQuerySchema search parsing", () => {
+    test("trims surrounding whitespace from search", () => {
+      const parsed = ListClientsQuerySchema.parse({ search: "  Techno  " });
+      expect(parsed.search).toBe("Techno");
+    });
+
+    test("treats empty search as undefined", () => {
+      const parsed = ListClientsQuerySchema.parse({ search: "" });
+      expect(parsed.search).toBeUndefined();
+    });
+
+    test("treats whitespace-only search as undefined", () => {
+      const parsed = ListClientsQuerySchema.parse({ search: "   " });
+      expect(parsed.search).toBeUndefined();
+    });
+
+    test("omits search when not provided", () => {
+      const parsed = ListClientsQuerySchema.parse({});
+      expect(parsed.search).toBeUndefined();
     });
   });
 });

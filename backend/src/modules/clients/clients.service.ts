@@ -6,6 +6,7 @@ import { Client } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
 import { computeAccountRollupStatus } from "../../constants/accountRollupStatus.js";
 import { AppError } from "../../utils/AppError.js";
+import { buildClientSearchPredicate } from "../../utils/search.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import type {
   ClientAccountSummary,
@@ -102,11 +103,20 @@ const list = async (
   user: UserContext,
   query: ListClientsQuery,
 ): Promise<PaginatedClients> => {
-  const { page, limit, sortBy, order } = query;
+  const { page, limit, sortBy, order, search, wilaya } = query;
 
   let baseQb = clientRepo().createQueryBuilder("client");
   if (!shouldBypassAssignmentScope(user.role)) {
     baseQb = scopeToAssignedUser(baseQb, user.userId);
+  }
+
+  if (search) {
+    const [predicate, params] = buildClientSearchPredicate(search);
+    baseQb = baseQb.andWhere(predicate, params);
+  }
+
+  if (wilaya) {
+    baseQb = baseQb.andWhere("client.wilaya = :wilaya", { wilaya });
   }
 
   // Default sort (createdAt desc, id asc tiebreaker) is preserved when sortBy

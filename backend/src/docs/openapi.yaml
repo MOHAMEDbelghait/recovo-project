@@ -895,6 +895,12 @@ paths:
         Both are computed at query time (never cached) — the assignment
         scoping only controls which clients appear, not which rows are
         aggregated.
+
+
+        **Search examples:**
+        `GET /clients?search=technologie`
+        `GET /clients?search=technologie&wilaya=Alger`
+        `GET /clients?search=technologie&sortBy=computedTotal&order=desc`
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -934,6 +940,26 @@ paths:
             type: string
             enum: [asc, desc]
           description: Defaults to `desc` when omitted.
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            example: "technologie"
+          description: >
+            Optional free-text search. Case-insensitive partial match across
+            `organizationName`, `lastName`, `firstName`, `nameField1`,
+            `nameField2`, and `registryNumber`. Combines with the assignment
+            scope and any other filters using AND semantics. Empty or whitespace-
+            only values behave as if the parameter were omitted.
+        - name: wilaya
+          in: query
+          required: false
+          schema:
+            type: string
+          description: >
+            Filter clients by wilaya. Combines with `search` and assignment
+            scoping using AND semantics.
       responses:
         "200":
           description: Page of clients with computed totals.
@@ -1094,6 +1120,20 @@ paths:
         `Account.phone` on every read (never cached). Just the id, not the
         full step array — fetch the step definitions once from
         `GET /relance-tracks`.
+
+
+        **Search:** an optional `search` query param performs a
+        case-insensitive partial match across the account `custcode`, the
+        créance `reference`, and the owning client's name fields
+        (`organizationName`, `lastName`, `firstName`, `nameField1`,
+        `nameField2`) plus `registryNumber`. It is ANDed with the assignment
+        scope and any other filters.
+
+
+        **Search examples:**
+        `GET /creances?search=ACC-001`
+        `GET /creances?search=ACC-001&status=IN_PROGRESS`
+        `GET /creances?search=ACC-001&status=IN_PROGRESS&unassigned=true`
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1170,6 +1210,19 @@ paths:
             type: string
             enum: [asc, desc]
           description: Defaults to `desc` when omitted.
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            example: "ACC-001"
+          description: >
+            Optional free-text search. Case-insensitive partial match across
+            `account.custcode`, `reference`, and the owning client's
+            `organizationName`, `lastName`, `firstName`, `nameField1`,
+            `nameField2`, and `registryNumber`. Combines with the assignment
+            scope and all other filters using AND semantics. Empty or
+            whitespace-only values behave as if the parameter were omitted.
       responses:
         "200":
           description: Page of créances.
@@ -1294,6 +1347,16 @@ paths:
             type: string
             enum: [asc, desc]
           description: Defaults to `desc` when omitted.
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+            example: "ACC-001"
+          description: >
+            Optional free-text search. Behaves identically to the `search`
+            parameter on `GET /creances` and is applied before the export is
+            streamed.
         - name: format
           in: query
           required: true
