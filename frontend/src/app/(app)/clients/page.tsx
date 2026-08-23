@@ -122,12 +122,12 @@ export default function ClientsPage() {
         </section>
       )}
       {clientsQuery.data && clientsQuery.data.pagination.total > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
           <label className="flex items-center gap-2 text-sm text-muted-foreground">
             {t("common.pageSize")}
             <Select value={String(pageSize)} onValueChange={(value) => { setPageSize(Number(value)); setPage(1); }}>
-              <SelectTrigger className="h-9 w-20"><span>{pageSize}</span></SelectTrigger>
-              <SelectContent>{[10, 20, 50, 100].map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}</SelectContent>
+              <SelectTrigger aria-label={t("common.pageSize")} className="h-8 w-24 rounded-full border bg-background px-3 font-semibold text-foreground shadow-none"><span>{pageSize}</span></SelectTrigger>
+              <SelectContent position="popper" className="w-(--radix-select-trigger-width) min-w-0">{[10, 20, 50, 100].map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}</SelectContent>
             </Select>
           </label>
           <div className="flex items-center gap-3">
