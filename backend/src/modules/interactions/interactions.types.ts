@@ -20,3 +20,18 @@ export const CreanceParamsSchema = z.object({
   creanceId: z.string().uuid("creanceId must be a valid UUID"),
 });
 export type CreanceParams = z.infer<typeof CreanceParamsSchema>;
+
+export const InteractionIdParamsSchema = z.object({
+  creanceId: z.string().uuid("creanceId must be a valid UUID"),
+  id: z.string().uuid("Interaction id must be a valid UUID"),
+});
+export type InteractionIdParams = z.infer<typeof InteractionIdParamsSchema>;
+
+export const UpdateInteractionSchema = z.object({
+  type: z.enum(INTERACTION_TYPE).optional(),
+  notes: z.string().min(1).max(2000).optional(),
+  promisedAmount: z.string().optional(),
+  promisedDate: z.string().date("promisedDate must be a date (YYYY-MM-DD)").optional(),
+});
+
+export type UpdateInteractionInput = z.infer<typeof UpdateInteractionSchema>;

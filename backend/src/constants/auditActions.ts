@@ -40,6 +40,9 @@ export const AUDIT_ACTIONS = {
   RELANCE_STEP_MANUALLY_SET: "RELANCE_STEP_MANUALLY_SET",
 
   INTERACTION_LOGGED: "INTERACTION_LOGGED",
+  // Fired when an interaction is edited. Payload carries the changed fields with
+  // their old/new values so the audit trail can reconstruct what was corrected.
+  INTERACTION_MODIFIED: "INTERACTION_MODIFIED",
 
   BILLING_SYNC_COMPLETED: "BILLING_SYNC_COMPLETED",
   BILLING_SYNC_FAILED: "BILLING_SYNC_FAILED",

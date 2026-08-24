@@ -2011,6 +2011,91 @@ paths:
                 message: "Créance not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
+  /creances/{creanceId}/interactions/{id}:
+    patch:
+      tags: [Interactions]
+      summary: Edit an existing interaction
+      description: >
+        Updates one or more of an interaction's editable fields: `type`,
+        `notes`, `promisedAmount`, `promisedDate`. The interaction must belong
+        to the créance in the URL and the créance must exist; otherwise the
+        endpoint returns 404.
+
+
+        Permission is deliberately narrower than create: only the interaction's
+        original creator may edit it, plus ADMIN. A non-creator USER receives
+        403 even if they are assigned to the parent créance.
+
+
+        **No status side-effect:** editing `promisedAmount` or `promisedDate`
+        never changes the parent créance's status. The PROMISED side-effect
+        only fires when an interaction is created, not when it is edited.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceIdParam"
+        - $ref: "#/components/parameters/InteractionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInteractionRequest"
+      responses:
+        "200":
+          description: Interaction updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Interaction"
+        "400":
+          description: >
+            Validation failure — invalid `type`, empty `notes`, invalid
+            `promisedDate` format, or an empty body (no changes provided).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                noChanges:
+                  value:
+                    status: error
+                    message: "No changes provided"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            The interaction exists but the caller is neither its creator nor
+            an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "You can only edit interactions you created"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "404":
+          description: >
+            No interaction with this id exists for the given créance, or the
+            créance itself does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Interaction not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
   /creances/{creanceId}/documents:
     get:
       tags: [Documents]
@@ -2479,6 +2564,16 @@ components:
         format: uuid
         example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
       description: UUID of the parent créance (merged in from the parent route).
+
+    InteractionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+      description: UUID of the interaction.
 
     AuditLogId:
       name: id
@@ -3905,6 +4000,33 @@ components:
             side-effect.
           example: "2026-08-31"
       required: [type, notes]
+
+    UpdateInteractionRequest:
+      type: object
+      description: >
+        Partial update for an interaction. All fields are optional, but at
+        least one must be provided. Editing `promisedAmount` or
+        `promisedDate` does not change the parent créance's status.
+      properties:
+        type:
+          type: string
+          enum: [SMS, CALL, EMAIL, VISIT]
+          example: CALL
+        notes:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          example: "Updated notes after second call."
+        promisedAmount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          description: Optional corrected promised payment amount.
+        promisedDate:
+          type: string
+          format: date
+          description: Optional corrected promised payment date (YYYY-MM-DD).
+          example: "2026-09-15"
+      minProperties: 1
 
     Interaction:
       type: object

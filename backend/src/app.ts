@@ -21,6 +21,7 @@ import { BillingImportRoutes } from "./modules/billing-import/billing-import.rou
 import { ClientsRoutes } from "./modules/clients/clients.routes.js";
 import { accountsRoutes } from "./modules/accounts/accounts.routes.js";
 import { creancesRoutes } from "./modules/creances/creances.routes.js";
+import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
 import { relanceSchedulerRoutes } from "./modules/relance-scheduler/relance-scheduler.routes.js";
 import { relanceTracksRoutes } from "./modules/relance-tracks/relance-tracks.routes.js";
 import { auditLogsRoutes } from "./modules/audit-logs/audit-logs.routes.js";
@@ -64,6 +65,7 @@ app.use("/api/users", usersRoutes);
 app.use("/api/billing-imports", BillingImportRoutes);
 app.use("/api/clients", ClientsRoutes);
 app.use("/api/accounts", accountsRoutes);
+app.use("/api/notifications", notificationsRoutes);
 app.use("/api/relance-scheduler", relanceSchedulerRoutes);
 app.use("/api/relance-tracks", relanceTracksRoutes);
 app.use("/api/audit-logs", auditLogsRoutes);

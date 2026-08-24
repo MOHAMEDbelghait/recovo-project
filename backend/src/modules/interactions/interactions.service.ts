@@ -7,7 +7,7 @@ import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { CreancesService } from "../creances/creances.service.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
-import type { CreateInteractionInput, ListInteractionsQuery } from "./interactions.types.js";
+import type { CreateInteractionInput, ListInteractionsQuery, UpdateInteractionInput } from "./interactions.types.js";
 
 // Statuses that are "terminal" or "escalated" — a payment promise logged
 // against one of these does not override the status. The interaction is still
@@ -150,4 +150,88 @@ const create = async (
   return interaction;
 };
 
-export const InteractionsService = { list, create };
+const update = async (
+  user: UserContext,
+  creanceId: string,
+  interactionId: string,
+  dto: UpdateInteractionInput,
+  ipAddress: string | null,
+  userAgent: string | null,
+) => {
+  const interaction = await interactionRepo().findOne({
+    where: { id: interactionId, creanceId },
+  });
+  if (!interaction) {
+    throw new AppError("Interaction not found", 404);
+  }
+
+  // Editing is restricted to the original creator or an elevated role.
+  // This is deliberately narrower than the create permission (assignee + elevated),
+  // because editing is "correct your own record," not a general edit right.
+  if (
+    interaction.createdByUserId !== user.userId &&
+    !shouldBypassAssignmentScope(user.role)
+  ) {
+    throw new AppError("You can only edit interactions you created", 403);
+  }
+
+  // Rule 27 — empty update guard.
+  if (
+    dto.type === undefined &&
+    dto.notes === undefined &&
+    dto.promisedAmount === undefined &&
+    dto.promisedDate === undefined
+  ) {
+    throw new AppError("No changes provided", 400);
+  }
+
+  const changes: Record<string, { old: unknown; new: unknown }> = {};
+
+  if (dto.type !== undefined) {
+    changes.type = { old: interaction.type, new: dto.type };
+    interaction.type = dto.type;
+  }
+
+  if (dto.notes !== undefined) {
+    changes.notes = { old: interaction.notes, new: dto.notes };
+    interaction.notes = dto.notes;
+  }
+
+  if (dto.promisedAmount !== undefined) {
+    changes.promisedAmount = {
+      old: interaction.promisedAmount?.toFixed(2) ?? null,
+      new: dto.promisedAmount,
+    };
+    interaction.promisedAmount = new Decimal(dto.promisedAmount);
+  }
+
+  if (dto.promisedDate !== undefined) {
+    changes.promisedDate = {
+      old: interaction.promisedDate?.toISOString().split("T")[0] ?? null,
+      new: dto.promisedDate,
+    };
+    interaction.promisedDate = new Date(dto.promisedDate);
+  }
+
+  // IMPORTANT: editing an interaction — including adding, changing, or
+  // removing promisedAmount/promisedDate — NEVER changes the parent créance's
+  // status. The PROMISED side-effect only ever fires from create, not from edit.
+  // Re-evaluating status on edit would reopen the same cross-track/terminal-
+  // status complexity the original PROMISED logic was careful about.
+  const saved = await interactionRepo().save(interaction);
+
+  audit({
+    userId: user.userId,
+    username: user.username,
+    action: AUDIT_ACTIONS.INTERACTION_MODIFIED,
+    entity: "INTERACTION",
+    entityId: interactionId,
+    ipAddress,
+    userAgent,
+    payload: { creanceId, changes },
+  }).catch(() => {});
+
+  return saved;
+};
+
+export const InteractionsService = { list, create, update };

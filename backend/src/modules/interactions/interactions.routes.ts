@@ -5,7 +5,9 @@ import * as InteractionsController from "./interactions.controller.js";
 import {
   CreateInteractionSchema,
   CreanceParamsSchema,
+  InteractionIdParamsSchema,
   ListInteractionsQuerySchema,
+  UpdateInteractionSchema,
 } from "./interactions.types.js";
 
 const router = Router({ mergeParams: true });
@@ -28,6 +30,16 @@ router.post(
   validateParams(CreanceParamsSchema),
   validate(CreateInteractionSchema),
   InteractionsController.create,
+);
+
+// PATCH /api/creances/:creanceId/interactions/:id
+// Edit an existing interaction. Permission: the interaction's creator or an
+// elevated role. Editing never re-evaluates the parent créance's status.
+router.patch(
+  "/:id",
+  validateParams(InteractionIdParamsSchema),
+  validate(UpdateInteractionSchema),
+  InteractionsController.update,
 );
 
 export const interactionsRoutes = router;

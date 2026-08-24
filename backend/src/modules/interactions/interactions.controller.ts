@@ -2,7 +2,7 @@ import type { Response } from "express";
 import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { sendPaginated } from "../../utils/pagination.js";
 import { InteractionsService } from "./interactions.service.js";
-import type { CreateInteractionInput, ListInteractionsQuery } from "./interactions.types.js";
+import type { CreateInteractionInput, ListInteractionsQuery, UpdateInteractionInput } from "./interactions.types.js";
 
 export const list = async (req: AuthRequest, res: Response) => {
   const creanceId = req.params.creanceId as string;
@@ -22,4 +22,19 @@ export const create = async (req: AuthRequest, res: Response) => {
     (req.headers["user-agent"] as string) ?? null,
   );
   res.status(201).json({ success: true, data: interaction });
+};
+
+export const update = async (req: AuthRequest, res: Response) => {
+  const creanceId = req.params.creanceId as string;
+  const interactionId = req.params.id as string;
+  const dto = req.body as UpdateInteractionInput;
+  const interaction = await InteractionsService.update(
+    req.user!,
+    creanceId,
+    interactionId,
+    dto,
+    req.ip ?? null,
+    (req.headers["user-agent"] as string) ?? null,
+  );
+  res.status(200).json({ success: true, data: interaction });
 };

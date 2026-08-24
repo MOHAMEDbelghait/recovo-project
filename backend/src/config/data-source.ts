@@ -8,6 +8,7 @@ import { Client } from "../entities/Client.js";
 import { Creance } from "../entities/Creance.js";
 import { Document } from "../entities/Document.js";
 import { Interaction } from "../entities/Interaction.js";
+import { Notification } from "../entities/Notification.js";
 import { User } from "../entities/User.js";
 
 /**
@@ -27,6 +28,6 @@ export const AppDataSource = new DataSource({
   synchronize: env.NODE_ENV === "development",
   logging: env.NODE_ENV === "development" ? ["error", "warn", "schema"] : ["error"],
 
-  entities: [User, Client, Account, Creance, Document, Interaction, BillingSyncLog, AuditLog],
+  entities: [User, Client, Account, Creance, Document, Interaction, BillingSyncLog, AuditLog, Notification],
   migrations: ["src/migrations/*.ts"],
 });
