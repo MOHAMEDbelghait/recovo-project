@@ -4,6 +4,8 @@ import type { ClientDetail, ClientSummary } from "@/types/client";
 
 export interface ListClientsQuery extends ListQuery {
   sortBy?: "name" | "computedTotal" | "wilaya" | "createdAt";
+  search?: string;
+  wilaya?: string;
 }
 
 export const listClients = async (query: ListClientsQuery = {}): Promise<Paginated<ClientSummary>> => {

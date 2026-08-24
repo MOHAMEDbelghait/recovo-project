@@ -11,6 +11,19 @@ export const listUsers = async (query: ListUsersQuery = {}): Promise<Paginated<U
   return unwrapPaginated<User>(response);
 };
 
+export const listAllUsers = async (): Promise<User[]> => {
+  const users: User[] = [];
+  let page = 1;
+  let hasNext = true;
+  while (hasNext) {
+    const result = await listUsers({ page, limit: 100, sortBy: "username", order: "asc" });
+    users.push(...result.items);
+    hasNext = result.pagination.hasNext;
+    page += 1;
+  }
+  return users;
+};
+
 export interface CreateUserInput {
   username: string;
   role?: UserRole;

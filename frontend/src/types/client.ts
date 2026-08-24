@@ -18,7 +18,6 @@ export interface ClientSummary {
   /** SUM of the client's créance amounts, as a fixed-point decimal string. */
   computedTotal: string;
   accountCount: number;
-  creanceCount: number;
 }
 
 export interface ClientAccountSummary {
@@ -31,7 +30,6 @@ export interface ClientAccountSummary {
 
 export interface ClientCreanceItem {
   id: string;
-  reference?: string | null;
   accountId: string;
   custcode: string;
   amount: string;
@@ -44,7 +42,7 @@ export interface ClientCreanceItem {
   lastSyncedAt: string;
 }
 
-export type ClientDetail = Omit<ClientSummary, "accountCount" | "creanceCount"> & {
+export type ClientDetail = Omit<ClientSummary, "accountCount"> & {
   accounts: ClientAccountSummary[];
   creances: ClientCreanceItem[];
 };
