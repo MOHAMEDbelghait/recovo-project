@@ -26,6 +26,10 @@ export const fr: Messages = {
   },
   nav: {
     menu: "MENU",
+    dashboardSection: "TABLEAU DE BORD",
+    recoverySection: "RECOUVREMENT",
+    operationsSection: "OPÉRATIONS",
+    administrationSection: "ADMINISTRATION",
     collapseMenu: "Réduire le menu",
     expandMenu: "Développer le menu",
     dashboard: "Tableau de bord",

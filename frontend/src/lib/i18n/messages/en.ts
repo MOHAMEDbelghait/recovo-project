@@ -35,6 +35,10 @@ export const en = {
   },
   nav: {
     menu: "MENU",
+    dashboardSection: "DASHBOARD",
+    recoverySection: "RECOVERY",
+    operationsSection: "OPERATIONS",
+    administrationSection: "ADMINISTRATION",
     collapseMenu: "Collapse menu",
     expandMenu: "Expand menu",
     dashboard: "Dashboard",
