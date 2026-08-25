@@ -164,7 +164,6 @@ export const buildClientColumns = (colorsEnabled: boolean, t: Translator = stati
       );
     },
   },
-  { id: "referencesBl", header: "references BL", size: 140, cell: ({ row }) => row.original.creance.reference ?? "—" },
   {
     id: "status",
     accessorFn: (row) => row.creance.status,

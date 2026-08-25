@@ -87,7 +87,6 @@ export interface CreanceFull {
   blacklistReason: string | null;
   writeOffReason: WriteOffReason | null;
   status: CreanceStatus;
-  reference?: string | null;
   lastSyncedAt: string;
   createdAt: string;
   updatedAt: string;

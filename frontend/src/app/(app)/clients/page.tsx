@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, ChevronRight, DollarSign, FileText, Filter, MapPin, Search } from "lucide-react";
+import { ChevronRight, Filter, MapPin, Search } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,48 +14,31 @@ import { listClients } from "@/lib/api/clients";
 import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount, formatDate } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/locale-context";
+import { useSession } from "@/lib/auth/session-context";
+import { can } from "@/lib/auth/permissions";
 import { ApiError } from "@/types/api";
 import { useTablePageSize } from "@/hooks/use-table-page-size";
 import { ALGERIA_WILAYAS } from "@/lib/wilayas";
-
 const pillTrigger = "h-9 rounded-full border bg-background px-3.5 shadow-none";
 const CLIENTS_SCROLL_KEY = "recovo:clients-scroll-position";
 
 export default function ClientsPage() {
   const { t } = useLocale();
+  const { user } = useSession();
   const pageRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [wilaya, setWilaya] = useState("");
-  const [type, setType] = useState<"" | "INDIVIDUAL" | "ORGANIZATION">("");
-  const [unpaid, setUnpaid] = useState<"" | "HAS" | "NONE">("");
-  const [minDebt, setMinDebt] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useTablePageSize("clients", 100);
   const clientsQuery = useQuery({
-    queryKey: ["clients", { page, limit: pageSize, sortBy: "computedTotal", order: "desc" }],
-    queryFn: () => listClients({ page, limit: pageSize, sortBy: "computedTotal", order: "desc" }),
+    queryKey: ["clients", { page, limit: pageSize, sortBy: "computedTotal", order: "desc", search: query, wilaya }],
+    queryFn: () => listClients({ page, limit: pageSize, sortBy: "computedTotal", order: "desc", search: query.trim() || undefined, wilaya: wilaya || undefined }),
   });
 
-  const clients = useMemo(() => clientsQuery.data?.items ?? [], [clientsQuery.data?.items]);
-  const rows = useMemo(() => {
-    const search = query.trim().toLowerCase();
-    return clients.filter((client) => {
-      const [name, secondaryName] = resolveNamePair(client);
-      const matchesSearch = !search || [name, secondaryName, client.wilaya, client.registryNumber]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(search);
-      const matchesWilaya = !wilaya || client.wilaya === wilaya;
-      const matchesType = !type || client.type === type;
-      const matchesUnpaid = !unpaid || (unpaid === "HAS" ? client.creanceCount > 0 : client.creanceCount === 0);
-      const matchesDebt = minDebt === null || Number(client.computedTotal) >= minDebt;
-      return matchesSearch && matchesWilaya && matchesType && matchesUnpaid && matchesDebt;
-    });
-  }, [clients, minDebt, query, type, unpaid, wilaya]);
-  const activeFilterCount = [wilaya, type, unpaid, minDebt !== null, query.trim()].filter(Boolean).length;
-  const clearFilters = () => { setQuery(""); setWilaya(""); setType(""); setUnpaid(""); setMinDebt(null); setPage(1); };
-  const totalClients = clientsQuery.data?.pagination.total ?? clients.length;
+  const rows = clientsQuery.data?.items ?? [];
+  const activeFilterCount = [wilaya, query.trim()].filter(Boolean).length;
+  const clearFilters = () => { setQuery(""); setWilaya(""); setPage(1); };
+  const totalClients = clientsQuery.data?.pagination.total ?? rows.length;
 
   useEffect(() => {
     if (!clientsQuery.data) return;
@@ -104,24 +87,13 @@ export default function ClientsPage() {
             {t("clients.summary", { count: totalClients, total: "" })}
           </p>
         </div>
-        <ImportExcelDialog />
+        {can(user?.role, "IMPORT_EXCEL") && <ImportExcelDialog />}
       </div>
 
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3"><label className="relative block w-72">
-          <Search className="absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-red-600" />
-          <Input
-            value={query}
-            onChange={(event) => { setQuery(event.target.value); setPage(1); }}
-            placeholder={t("clients.searchPlaceholder")}
-            className="h-9 rounded-full border bg-background ps-9 focus-visible:border-red-500 focus-visible:ring-red-500/15"
-          />
-        </label><div className="flex items-center gap-3"><Button variant="outline" onClick={clearFilters} className="h-9 gap-2 rounded-full"><Filter className="size-4" />{t("clients.allClients")}{activeFilterCount > 0 && <span className="flex size-4 items-center justify-center rounded-full bg-red-600 text-[10px] font-semibold text-white">{activeFilterCount}</span>}</Button><span className="text-sm text-muted-foreground">{t("clients.results", { count: rows.length })}</span></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><label className="relative block w-72"><Search className="absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-red-600" /><Input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder={t("clients.searchPlaceholder")} className="h-9 rounded-full border bg-background ps-9 focus-visible:border-red-500 focus-visible:ring-red-500/15" /></label><div className="flex items-center gap-3"><Button variant="outline" onClick={clearFilters} className="h-9 gap-2 rounded-full"><Filter className="size-4" />{t("clients.allClients")}{activeFilterCount > 0 && <span className="flex size-4 items-center justify-center rounded-full bg-red-600 text-[10px] font-semibold text-white">{activeFilterCount}</span>}</Button><span className="text-sm text-muted-foreground">{t("clients.results", { count: rows.length })}</span></div></div>
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={wilaya || "ALL"} onValueChange={(value) => setWilaya(value === "ALL" ? "" : value)}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><MapPin className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("clients.wilayaLabel")}:</span><span className="font-semibold">{wilaya || t("clients.allWilayas")}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allWilayas")}</SelectItem>{ALGERIA_WILAYAS.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
-          <Select value={type || "ALL"} onValueChange={(value) => setType(value === "ALL" ? "" : value as typeof type)}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><Building2 className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("clients.typeLabel")}:</span><span className="font-semibold">{type === "INDIVIDUAL" ? t("clients.individual") : type === "ORGANIZATION" ? t("clients.organization") : t("clients.allTypes")}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allTypes")}</SelectItem><SelectItem value="INDIVIDUAL">{t("clients.individual")}</SelectItem><SelectItem value="ORGANIZATION">{t("clients.organization")}</SelectItem></SelectContent></Select>
-          <Select value={unpaid || "ALL"} onValueChange={(value) => setUnpaid(value === "ALL" ? "" : value as typeof unpaid)}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><FileText className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("clients.unpaidLabel")}:</span><span className="font-semibold">{unpaid === "HAS" ? t("clients.hasUnpaidShort") : unpaid === "NONE" ? t("clients.noUnpaidShort") : t("clients.allStatus")}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allStatus")}</SelectItem><SelectItem value="HAS">{t("clients.hasUnpaid")}</SelectItem><SelectItem value="NONE">{t("clients.noUnpaid")}</SelectItem></SelectContent></Select>
-          <Select value={minDebt === null ? "ALL" : String(minDebt)} onValueChange={(value) => setMinDebt(value === "ALL" ? null : Number(value))}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><DollarSign className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("clients.minDebtLabel")}:</span><span className="font-semibold">{minDebt === null ? t("clients.allAmounts") : `≥ ${minDebt.toLocaleString("en-US")} DZD`}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allAmounts")}</SelectItem><SelectItem value="100000">≥ 100,000 DZD</SelectItem><SelectItem value="500000">≥ 500,000 DZD</SelectItem><SelectItem value="1000000">≥ 1,000,000 DZD</SelectItem></SelectContent></Select>
+          <Select value={wilaya || "ALL"} onValueChange={(value) => { setWilaya(value === "ALL" ? "" : value); setPage(1); }}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><MapPin className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("clients.wilayaLabel")}:</span><span className="font-semibold">{wilaya || t("clients.allWilayas")}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allWilayas")}</SelectItem>{ALGERIA_WILAYAS.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
         </div>
       </div>
 

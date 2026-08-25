@@ -3,7 +3,6 @@ import type { CreanceStatus } from "@/types/creance";
 
 export interface AccountCreanceItem {
   id: string;
-  reference?: string | null;
   accountId: string;
   amount: string;
   unpaidInvoiceCount: number;

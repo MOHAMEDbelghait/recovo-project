@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,7 +8,7 @@ import { Building2, ChevronDown, ChevronRight, DollarSign, Download, FileText, F
 import { getAccount } from "@/lib/api/accounts";
 import { getClient } from "@/lib/api/clients";
 import { bulkAssignCreances, exportCreances, getCreance, getCreanceAssignmentSummary, listCreances, type CreanceExportFormat } from "@/lib/api/creances";
-import { listUsers } from "@/lib/api/users";
+import { listAllUsers } from "@/lib/api/users";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
 import { CreanceActions, InteractionsPanel } from "@/components/recovery/creance-workflow";
 import { Button } from "@/components/ui/button";
@@ -99,14 +99,13 @@ function CreanceRows({ items, expandable = false }: { items: NestedCreance[]; ex
   const { t } = useLocale();
   const [expanded, setExpanded] = useState<string | null>(null);
   return <Card className="overflow-hidden p-0">
-    <div className="grid grid-cols-[1.25fr_1fr_1fr_1fr_1fr_24px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-      <span>{t("recovery.file")}</span><span>{t("recovery.amount")}</span><span>{t("recovery.status")}</span><span>{t("recovery.assigned")}</span><span>{t("recovery.synced")}</span><span />
+    <div className="grid grid-cols-[1fr_1fr_1fr_1fr_24px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <span>{t("recovery.amount")}</span><span>{t("recovery.status")}</span><span>{t("recovery.assigned")}</span><span>{t("recovery.synced")}</span><span />
     </div>
     {items.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{t("recovery.noReceivables")}</div>}
     {items.map((item) => <div key={item.id} className="border-b last:border-0">
-      <div className="grid grid-cols-[1.25fr_1fr_1fr_1fr_1fr_24px] items-center gap-3 px-4 py-3.5 hover:bg-red-50/50 dark:hover:bg-red-950/10">
-        <Link href={`/creances/${item.id}`} className="font-mono text-sm font-semibold hover:text-red-600">{item.reference ?? "—"}</Link>
-        <span className="font-mono text-sm font-semibold">{formatAmount(item.amount)}</span>
+      <div className="grid grid-cols-[1fr_1fr_1fr_1fr_24px] items-center gap-3 px-4 py-3.5 hover:bg-red-50/50 dark:hover:bg-red-950/10">
+        <Link href={`/creances/${item.id}`} className="font-mono text-sm font-semibold hover:text-red-600">{formatAmount(item.amount)}</Link>
         <StatusPill status={item.status} />
         <span className="truncate text-sm">{assignedLabel(item.assignedUserId, t("recovery.unassignedAgent"))}</span>
         <span className="text-sm text-muted-foreground">{formatDate(item.lastSyncedAt)}</span>
@@ -223,7 +222,7 @@ export function CreanceRecoveryPage() {
   const client = item.account?.client;
   const clientDetails = clientDetailsQuery.data;
   const accountDetails = accountDetailsQuery.data;
-  const dossier = item.reference ?? "—";
+  const dossier = t("recovery.receivable");
   const agentName = item.assignedUserId ? assignmentSummaryQuery.data?.find((entry) => entry.userId === item.assignedUserId)?.username ?? assignedLabel(item.assignedUserId, t("recovery.unassignedAgent")) : t("recovery.unassignedAgent");
   const canWriteAssignedWork = user?.role === UserRole.ADMIN || item.assignedUserId === user?.id;
   return <div className="space-y-5">
@@ -267,11 +266,12 @@ export function CreancesRecoveryPage() {
     type: clientType || undefined,
     minAmount: minAmount && Number(minAmount) > 0 ? Number(minAmount) : undefined,
     atFinalStep: atFinalStep || undefined,
+    search: search.trim() || undefined,
   };
   const query = useQuery({ queryKey: ["creances", queryParams], queryFn: () => listCreances(queryParams) });
-  const usersQuery = useQuery({ queryKey: ["users", "creance-filter"], queryFn: () => listUsers({ page: 1, limit: 100, sortBy: "username", order: "asc" }), enabled: user?.role === UserRole.ADMIN });
+  const usersQuery = useQuery({ queryKey: ["users", "creance-filter"], queryFn: listAllUsers, enabled: user?.role === UserRole.ADMIN });
   const assignmentSummaryQuery = useQuery({ queryKey: ["creances", "assignment-summary"], queryFn: getCreanceAssignmentSummary });
-  const rows = useMemo(() => (query.data?.items ?? []).filter((item) => `${item.reference ?? ""} ${item.id} ${item.account?.custcode ?? ""} ${item.account?.client.displayName ?? ""}`.toLowerCase().includes(search.toLowerCase())), [query.data, search]);
+  const rows = query.data?.items ?? [];
   useEffect(() => {
     if (!query.data) return;
     const savedState = sessionStorage.getItem(CREANCES_SCROLL_KEY);
@@ -315,7 +315,7 @@ export function CreancesRecoveryPage() {
   const canBulkAssign = user?.role === UserRole.ADMIN;
   const selectionEnabled = canBulkAssign && selectionMode;
   const agentOptions = user?.role === UserRole.ADMIN
-    ? (usersQuery.data?.items.filter((entry) => entry.isActive).map((entry) => ({ id: entry.id, username: entry.username })) ?? [])
+    ? (usersQuery.data?.filter((entry) => entry.isActive).map((entry) => ({ id: entry.id, username: entry.username })) ?? [])
     : (assignmentSummaryQuery.data?.filter((entry) => entry.userId && entry.username).map((entry) => ({ id: entry.userId!, username: entry.username! })) ?? []);
   const selectedAgentName = agentOptions.find((entry) => entry.id === assignedUserId)?.username;
   const agentsLoading = user?.role === UserRole.ADMIN ? usersQuery.isLoading : assignmentSummaryQuery.isLoading;
@@ -376,16 +376,16 @@ export function CreancesRecoveryPage() {
     </div>
     {canBulkAssign && <div className="flex justify-start"><Button variant={selectionMode ? "default" : "outline"} onClick={() => { setSelectionMode((value) => !value); setSelectedIds([]); }}><ListChecks className="size-4" />{selectionMode ? t("recovery.exitSelectionMode") : t("recovery.selectionMode")}</Button></div>}
     {selectionEnabled && selectedIds.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50/70 px-4 py-3 dark:border-red-950 dark:bg-red-950/20"><span className="text-sm font-semibold">{t("recovery.selectedCount", { count: selectedIds.length })}</span><div className="flex gap-2"><Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>{t("recovery.clearSelection")}</Button><Button size="sm" onClick={() => setBulkDialogOpen(true)}><UserRound className="size-4" />{t("recovery.assignSelected")}</Button></div></div>}
-    <Dialog open={bulkDialogOpen} onOpenChange={setBulkDialogOpen}><DialogContent><DialogHeader><DialogTitle>{t("recovery.bulkAssignTitle")}</DialogTitle><DialogDescription>{t("recovery.bulkAssignDescription", { count: selectedIds.length })}</DialogDescription></DialogHeader><div><div className="mb-2 text-sm font-semibold">{t("recovery.activeUsers")}</div>{usersQuery.isLoading && <div className="rounded-lg border p-4 text-sm text-muted-foreground">{t("common.loading")}</div>}{usersQuery.isError && <div className="rounded-lg border border-destructive/30 p-4 text-sm text-destructive">{t("recovery.usersLoadFailed")}</div>}<div className="max-h-72 space-y-2 overflow-y-auto pe-1">{usersQuery.data?.items.filter((entry) => entry.isActive).map((entry) => <button type="button" key={entry.id} onClick={() => setTargetUserId(entry.id)} className={cn("flex w-full items-center gap-3 rounded-lg border p-3 text-start transition", targetUserId === entry.id ? "border-red-600 bg-red-50 ring-2 ring-red-600/15 dark:bg-red-950/30" : "hover:border-red-300 hover:bg-muted/50")}><span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-red-600 font-semibold text-white">{entry.username.charAt(0).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">{entry.username}</span><span className="block text-xs text-muted-foreground">{t(`roles.${entry.role}`)}</span></span><span className={cn("size-4 rounded-full border-2", targetUserId === entry.id ? "border-red-600 bg-red-600 ring-2 ring-white" : "border-muted-foreground/40")} /></button>)}</div>{usersQuery.data && usersQuery.data.items.filter((entry) => entry.isActive).length === 0 && <div className="rounded-lg border p-4 text-sm text-muted-foreground">{t("recovery.noActiveUsers")}</div>}</div><DialogFooter><Button variant="outline" onClick={() => setBulkDialogOpen(false)}>{t("common.cancel")}</Button><Button onClick={() => void submitBulkAssignment()} disabled={!targetUserId || assigning}>{assigning ? t("recovery.assigning") : t("common.confirm")}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={bulkDialogOpen} onOpenChange={setBulkDialogOpen}><DialogContent><DialogHeader><DialogTitle>{t("recovery.bulkAssignTitle")}</DialogTitle><DialogDescription>{t("recovery.bulkAssignDescription", { count: selectedIds.length })}</DialogDescription></DialogHeader><div><div className="mb-2 text-sm font-semibold">{t("recovery.activeUsers")}</div>{usersQuery.isLoading && <div className="rounded-lg border p-4 text-sm text-muted-foreground">{t("common.loading")}</div>}{usersQuery.isError && <div className="rounded-lg border border-destructive/30 p-4 text-sm text-destructive">{t("recovery.usersLoadFailed")}</div>}<div className="max-h-72 space-y-2 overflow-y-auto pe-1">{usersQuery.data?.filter((entry) => entry.isActive).map((entry) => <button type="button" key={entry.id} onClick={() => setTargetUserId(entry.id)} className={cn("flex w-full items-center gap-3 rounded-lg border p-3 text-start transition", targetUserId === entry.id ? "border-red-600 bg-red-50 ring-2 ring-red-600/15 dark:bg-red-950/30" : "hover:border-red-300 hover:bg-muted/50")}><span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-red-600 font-semibold text-white">{entry.username.charAt(0).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">{entry.username}</span><span className="block text-xs text-muted-foreground">{t(`roles.${entry.role}`)}</span></span><span className={cn("size-4 rounded-full border-2", targetUserId === entry.id ? "border-red-600 bg-red-600 ring-2 ring-white" : "border-muted-foreground/40")} /></button>)}</div>{usersQuery.data && usersQuery.data.filter((entry) => entry.isActive).length === 0 && <div className="rounded-lg border p-4 text-sm text-muted-foreground">{t("recovery.noActiveUsers")}</div>}</div><DialogFooter><Button variant="outline" onClick={() => setBulkDialogOpen(false)}>{t("common.cancel")}</Button><Button onClick={() => void submitBulkAssignment()} disabled={!targetUserId || assigning}>{assigning ? t("recovery.assigning") : t("common.confirm")}</Button></DialogFooter></DialogContent></Dialog>
     <Card className="overflow-hidden p-0">
-      <div className={cn("grid gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase text-muted-foreground", selectionEnabled ? "grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_1fr_24px]" : "grid-cols-[1.4fr_1fr_1fr_1fr_1fr_1fr_24px]")}>
+      <div className={cn("grid gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase text-muted-foreground", selectionEnabled ? "grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_24px]" : "grid-cols-[1.4fr_1fr_1fr_1fr_1fr_24px]")}>
         {selectionEnabled && <span><input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} aria-label={t("recovery.selectAllPage")} className="size-4 accent-red-600" /></span>}
-        <span>{t("recovery.client")}</span><span>{t("recovery.file")}</span><span>{t("recovery.account")}</span><span>{t("recovery.amount")}</span><span>{t("recovery.status")}</span><span>{t("recovery.journey")}</span><span />
+        <span>{t("recovery.client")}</span><span>{t("recovery.account")}</span><span>{t("recovery.amount")}</span><span>{t("recovery.status")}</span><span>{t("recovery.journey")}</span><span />
       </div>
       {rows.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{t("recovery.noFilterMatch")}</div>}
-      {rows.map((item: CreanceFull) => <div key={item.id} data-creance-id={item.id} className={cn("grid items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10", selectionEnabled ? "grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_1fr_24px]" : "grid-cols-[1.4fr_1fr_1fr_1fr_1fr_1fr_24px]")}>
-        {selectionEnabled && <span><input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelection(item.id)} aria-label={t("recovery.selectReceivable", { reference: item.reference ?? "—" })} className="size-4 accent-red-600" /></span>}
-        <Link href={`/creances/${item.id}`} onClick={() => rememberScrollPosition(item.id)} className="contents"><span className="flex min-w-0 items-center gap-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">{(item.account?.client.displayName?.trim().charAt(0) || "?").toUpperCase()}</span><span className="truncate font-medium">{item.account?.client.displayName ?? "—"}</span></span><span className="font-mono font-semibold">{item.reference ?? "—"}</span><span className="font-mono text-red-600">{item.account?.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.resolvedTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>
+      {rows.map((item: CreanceFull) => <div key={item.id} data-creance-id={item.id} className={cn("grid items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10", selectionEnabled ? "grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_24px]" : "grid-cols-[1.4fr_1fr_1fr_1fr_1fr_24px]")}>
+        {selectionEnabled && <span><input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelection(item.id)} aria-label={t("recovery.selectReceivable", { reference: item.account?.custcode ?? "—" })} className="size-4 accent-red-600" /></span>}
+        <Link href={`/creances/${item.id}`} onClick={() => rememberScrollPosition(item.id)} className="contents"><span className="flex min-w-0 items-center gap-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">{(item.account?.client.displayName?.trim().charAt(0) || "?").toUpperCase()}</span><span className="truncate font-medium">{item.account?.client.displayName ?? "—"}</span></span><span className="font-mono text-red-600">{item.account?.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.resolvedTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>
       </div>)}
     </Card>
     <PaginationControls page={page} pageSize={pageSize} totalPages={query.data.pagination.totalPages} hasPrevious={query.data.pagination.hasPrevious} hasNext={query.data.pagination.hasNext} onPageChange={setPage} onPageSizeChange={(value) => { setPageSize(value); setPage(1); }} />

@@ -11,6 +11,7 @@ export interface ListCreancesQuery extends ListQuery {
   type?: "INDIVIDUAL" | "ORGANIZATION";
   minAmount?: number;
   atFinalStep?: boolean;
+  search?: string;
 }
 
 export const listCreances = async (query: ListCreancesQuery = {}): Promise<Paginated<CreanceFull>> => {

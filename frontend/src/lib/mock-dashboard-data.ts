@@ -32,9 +32,19 @@ export const DASHBOARD_TODAY_ACTIONS = [
   { icon: "🚙", count: 5, key: "fieldVisits", urgent: false },
 ] as const;
 
+export const DASHBOARD_UPCOMING_PROMISES = [
+  { client: "GROUPE MAGHREB SERVICES", reference: "BL-2025-1204", amount: "290 000 DA", date: "15 août 2026", agent: "Amira", initials: "AR", color: "#2563eb", overdue: true },
+  { client: "ETS BENALI IMPORT-EXPORT", reference: "BL-2025-0712", amount: "120 000 DA", date: "10 août 2026", agent: "Mounib", initials: "MA", color: "#9333ea", overdue: true },
+  { client: "SARL TECHNO DISTRIBUTION", reference: "BL-2026-0042", amount: "150 000 DA", date: "25 août 2026", agent: "Mounib", initials: "MA", color: "#9333ea", overdue: false },
+  { client: "SARL TECHNO DISTRIBUTION", reference: "BL-2026-0123", amount: "180 000 DA", date: "30 août 2026", agent: "Sarah", initials: "SK", color: "#059669", overdue: false },
+  { client: "SARL BATI-CONSTRUCT", reference: "BL-2026-0901", amount: "80 000 DA", date: "5 sept. 2026", agent: "Amira", initials: "AR", color: "#2563eb", overdue: false },
+] as const;
+
 export const DASHBOARD_RECENT_ACTIVITY = [
-  { initials: "MA", name: "Mounib", channel: "Call", reference: "BL-2026-0042", key: "promiseConfirmed", badge: "PROMISED", time: "2h", color: "#9333ea" },
-  { initials: "SY", name: "System", channel: "SMS", reference: "BL-2026-0087", key: "automaticReminder", badge: "AUTOMATIC", time: "3h", color: "#64748b" },
-  { initials: "SK", name: "Sarah", channel: "Email", reference: "BL-2026-0310", key: "formalNotice", badge: "REMINDER", time: "5h", color: "#059669" },
-  { initials: "MA", name: "Mounib", channel: "Call", reference: "BL-2026-0001", key: "partialPromise", badge: "PROMISED", time: "6h", color: "#9333ea" },
+  { initials: "MA", name: "Mounib", channel: "call", reference: "BL-2026-0042", key: "promiseConfirmed", badge: "PROMISED", time: "2h", color: "#9333ea" },
+  { initials: "SY", name: "System", channel: "sms", reference: "BL-2026-0087", key: "automaticReminder", badge: "AUTOMATIC", time: "3h", color: "#64748b" },
+  { initials: "SK", name: "Sarah", channel: "email", reference: "BL-2026-0310", key: "formalNotice", badge: "REMINDER", time: "5h", color: "#059669" },
+  { initials: "MA", name: "Mounib", channel: "call", reference: "BL-2026-0001", key: "partialPromise", badge: "PROMISED", time: "6h", color: "#9333ea" },
+  { initials: "SY", name: "System", channel: "assignment", reference: "BL-2026-0634", key: "unassignedWarning", badge: "ATTENTION", time: "8h", color: "#64748b" },
+  { initials: "AR", name: "Amira", channel: "legalAction", reference: "BL-2025-0892", key: "sentToLegal", badge: "LEGAL", time: "yesterday1800", color: "#2563eb" },
 ] as const;
