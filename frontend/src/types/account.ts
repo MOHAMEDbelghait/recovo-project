@@ -5,6 +5,9 @@ export interface AccountCreanceItem {
   id: string;
   accountId: string;
   amount: string;
+  originalTotal: string;
+  paidAmount: string;
+  remainingAmount: string;
   unpaidInvoiceCount: number;
   engagedAmount: string;
   cardNum: string | null;

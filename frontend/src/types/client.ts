@@ -33,6 +33,9 @@ export interface ClientCreanceItem {
   accountId: string;
   custcode: string;
   amount: string;
+  originalTotal: string;
+  paidAmount: string;
+  remainingAmount: string;
   unpaidInvoiceCount: number;
   engagedAmount: string;
   cardNum: string | null;

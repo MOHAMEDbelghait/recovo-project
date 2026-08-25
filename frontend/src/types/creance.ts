@@ -81,6 +81,9 @@ export interface CreanceFull {
   assignedUserId: string | null;
   custcode?: string;
   amount: string;
+  originalTotal: string;
+  paidAmount: string;
+  remainingAmount: string;
   unpaidInvoiceCount: number;
   engagedAmount: string;
   cardNum: string | null;

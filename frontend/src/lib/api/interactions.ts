@@ -18,3 +18,14 @@ export const createInteraction = async (creanceId: string, input: CreateInteract
   const response = await apiClient.post(`/creances/${creanceId}/interactions`, input);
   return unwrap<Interaction>(response);
 };
+
+export type UpdateInteractionInput = Partial<CreateInteractionInput>;
+
+export const updateInteraction = async (
+  creanceId: string,
+  interactionId: string,
+  input: UpdateInteractionInput,
+): Promise<Interaction> => {
+  const response = await apiClient.patch(`/creances/${creanceId}/interactions/${interactionId}`, input);
+  return unwrap<Interaction>(response);
+};

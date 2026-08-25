@@ -56,8 +56,10 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
             </TabsList>
 
             <TabsContent value="overview" className="grid grid-cols-2 gap-4 pt-2 text-sm sm:grid-cols-3">
+              <Field label={t("recovery.originalTotal")} value={formatAmount(creance.originalTotal)} />
+              <Field label={t("recovery.paidAmount")} value={formatAmount(creance.paidAmount)} />
+              <Field label={t("recovery.remainingAmount")} value={formatAmount(creance.remainingAmount)} />
               <Field label={t("creanceCard.unpaidInvoices")} value={String(creance.unpaidInvoiceCount)} />
-              <Field label={t("creanceCard.engagedAmount")} value={formatAmount(creance.engagedAmount)} />
               <Field label={t("creanceCard.cardNumber")} value={creance.cardNum ?? "—"} />
               <Field label={t("creanceCard.lastSynced")} value={formatDate(creance.lastSyncedAt)} />
               <Field label={t("creanceCard.blacklistReason")} value={creance.blacklistReason ?? t("creanceCard.none")} />

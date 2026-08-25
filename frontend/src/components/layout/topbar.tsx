@@ -4,6 +4,7 @@ import { BrandLogo } from "@/components/layout/brand-logo";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { LanguageMenu } from "@/components/layout/language-menu";
 import { UserMenu } from "@/components/layout/user-menu";
+import { NotificationsMenu } from "@/components/layout/notifications-menu";
 
 export const Topbar = () => {
   return (
@@ -12,6 +13,7 @@ export const Topbar = () => {
     <div className="flex items-center gap-3">
       <ThemeToggle />
       <LanguageMenu />
+      <NotificationsMenu />
       <UserMenu />
     </div>
   </header>

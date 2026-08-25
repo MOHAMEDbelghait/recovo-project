@@ -28,7 +28,13 @@ export const Providers = ({ children }: { children: React.ReactNode }) => {
           <SessionProvider>
             <TooltipProvider>
               {children}
-              <Toaster richColors position="top-right" />
+              <Toaster
+                richColors
+                position="top-right"
+                offset={{ top: 76, right: 16 }}
+                mobileOffset={{ top: 76, right: 12, left: 12 }}
+                closeButton
+              />
             </TooltipProvider>
           </SessionProvider>
         </QueryClientProvider>

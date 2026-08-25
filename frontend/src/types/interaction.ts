@@ -1,4 +1,4 @@
-export type InteractionType = "SMS" | "CALL" | "EMAIL" | "VISIT";
+export type InteractionType = "SMS" | "CALL" | "EMAIL" | "VISIT" | "COURIER" | "MISE_EN_DEMEURE";
 
 export interface Interaction {
   id: string;
