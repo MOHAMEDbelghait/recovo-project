@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CLIENT_TYPE } from "../../entities/Client.js";
 import { CREANCE_STATUS, WRITE_OFF_REASONS, type Creance } from "../../entities/Creance.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
+import type { CreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 import type { ActorType, RelanceActionLabel, TrackId } from "../../constants/relance.js";
 
 export const CREANCE_SORT_FIELDS = ["amount", "lastSyncedAt", "custcode", "createdAt"] as const;
@@ -138,10 +139,11 @@ export interface CreanceAccountRef {
  */
 export type CreanceListItem = Omit<
   Creance,
-  "account" | "assignedUser" | "amount" | "engagedAmount"
+  "account" | "assignedUser" | "amount" | "engagedAmount" | "originalAmount"
 > & {
   amount: string;
   engagedAmount: string;
+} & CreanceAmountBreakdown & {
   // Resolved fresh via selectTrack(amount, account.phone) on every read —
   // never cached (see constants/relance.ts) — just the TrackId, not the
   // full step array. A client fetches the full step definitions once from

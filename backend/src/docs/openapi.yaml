@@ -7,7 +7,8 @@ info:
     (re)assignment, créance document upload/download backed by
     SeaweedFS, relance-track scheduling based on aging, créance
     status/blacklist updates, manual relance-step override, interactions,
-    and audit logs.
+    in-app notifications with a daily-action-digest export, and audit
+    logs.
     This document covers only the modules actually implemented in the
     codebase today.
 
@@ -58,6 +59,15 @@ tags:
       Admin-only upload of the manually exported billing .xlsx file. Replaces
       the previously planned automated daily API pull — the real data source
       is a manual export, so this is a manual, on-demand load.
+
+
+      When a re-imported row shows an existing créance's `amount` dropping
+      from a positive value to exactly zero (and its status isn't already
+      `PAID`/`WRITTEN_OFF`), a `PAYMENT_LIKELY_DETECTED` notification fires
+      to the assigned collector (or every active admin if unassigned) — see
+      the `Notifications` tag. This is purely a review prompt; the import
+      never sets `status: PAID` itself, and a notification failure never
+      fails the import row.
   - name: Clients
     description: >
       Assignment-scoped reads over imported clients and their créances.
@@ -96,10 +106,12 @@ tags:
       ADMIN bypass the check.
   - name: Interactions
     description: >
-      Contact attempts (SMS, CALL, EMAIL, VISIT) logged against a créance.
-      No extra role gate: anyone who can access the parent créance may list
-      or create interactions. Logging a promised amount and date together on
-      a PENDING/IN_PROGRESS créance may side-effect the status to PROMISED.
+      Contact attempts (`SMS`, `CALL`, `EMAIL`, `VISIT`, `COURIER`,
+      `MISE_EN_DEMEURE`) logged against a créance — see the
+      `InteractionType` schema for what each value means. No extra role
+      gate: anyone who can access the parent créance may list or create
+      interactions. Logging a promised amount and date together on a
+      PENDING/IN_PROGRESS créance may side-effect the status to PROMISED.
   - name: Audit Logs
     description: >
       Append-only audit trail written by backend actions. ADMIN-only read
@@ -252,6 +264,86 @@ tags:
       entry's payload literally says "would have sent via {actor} …
       nothing transmitted." This is unchanged from before this
       restructuring.
+  - name: Notifications
+    description: >
+      In-app notifications. Strictly personal: every row belongs to exactly
+      one user and every endpoint here is scoped to the caller — there is no
+      broadcast notification and no cross-user read access, so no separate
+      role gate is needed (`ADMIN` and `USER` share the same boundary).
+      Notifications are only ever created server-side (by the relance
+      scheduler, the manual relance-step override, and the billing import
+      pipeline) through one shared internal helper — there is no
+      user-facing create endpoint.
+
+
+      Every notification write is fire-and-forget (rule 16): a notification
+      failure never fails the scheduler run, the manual override request, or
+      the billing-import row that triggered it.
+
+
+      ### Notification types
+
+      - **`RELANCE_STEP_ADVANCED`** — fired to the créance's
+        `assignedUserId` when `relanceStepIndex` moves forward, either from
+        a `POST /relance-scheduler/run` sweep or from
+        `PATCH /creances/{id}/relance-step` (only on an increase — a manual
+        override that decreases the step never fires this). `title`/
+        `message` name the créance's `custcode` and the new step's
+        `actionLabel`; `relatedCreanceId` is the créance's id.
+
+      - **`UNASSIGNED_CREANCE_ADVANCED`** — the same trigger as
+        `RELANCE_STEP_ADVANCED`, but for a créance with no
+        `assignedUserId`. Nobody would otherwise ever see an unassigned
+        créance progressing through its track, so instead of skipping the
+        notification, every active `ADMIN` receives their own copy (one row
+        per admin, never a single shared notification).
+
+      - **`DAILY_ACTION_DIGEST`** — one aggregate notification per
+        collector after each scheduler run (not one per créance — that's
+        what `RELANCE_STEP_ADVANCED` already covers at the individual
+        level), summarizing every créance assigned to that user which
+        advanced during that specific run. `relatedCreanceId` is null since
+        the notification spans many créances, not one.
+
+
+        The message groups créances by the **(`actionLabel`, `actor`)
+        pair**, not by track — a collector cares what action is due, not
+        which of the four tracks produced it. Two créances on different
+        tracks that happen to share the same action AND actor (e.g. Track
+        A's and Track B's `REMINDER_MAIL_CALL`/`BDC`) combine into one
+        group; the same `actionLabel` with a *different* actor (e.g.
+        `REMINDER_LETTER` via `ANEP` on Track A/B vs. via `ALGERIE_POSTE` on
+        Track C/D) stays split into two groups, since a different real-world
+        party is responsible. Example message shape: "5 créance(s) need
+        action today — 5 need REMINDER_MAIL_CALL (BDC), 3 need REMINDER_SMS
+        (BDC), 2 need REMINDER_LETTER (ANEP)".
+
+
+        Unassigned créances that advanced in the same run are NOT folded
+        into any digest — they already went to every admin individually via
+        `UNASSIGNED_CREANCE_ADVANCED` above, and re-including them here
+        would be a redundant second notification for the same event. A user
+        with zero advanced créances in a given run gets no digest at all,
+        not an empty one.
+
+
+        `GET /notifications/daily-digest/export` streams the exact créances
+        behind a given day's digest as CSV/XLSX — see that endpoint for the
+        column list and sort order.
+
+      - **`PAYMENT_LIKELY_DETECTED`** — fired by the billing-import
+        pipeline (see the `Billing Import` tag) when a re-imported row shows
+        an existing créance's `amount` dropping from a positive value to
+        **exactly** zero, and the créance's current `status` is not already
+        `PAID` or `WRITTEN_OFF` (both are already-resolved terminal states —
+        re-notifying on every re-import of the same zero-balance file would
+        be pure noise; every other status, including `DISPUTED` and
+        `LEGAL`, still fires). A partial payment that reduces the amount
+        without reaching exactly zero never fires this. This is purely a
+        signal to review and manually confirm `status: PAID` — the créance's
+        status is never changed automatically. Recipient follows the same
+        assigned-user-or-every-admin pattern as the two `*_ADVANCED` types
+        above.
 
 security:
   - bearerAuth: []
@@ -817,6 +909,20 @@ paths:
         letter/call provider is wired up in this pass; the audit payload
         literally says "would have sent via {actor} … nothing
         transmitted" so the audit trail is unambiguous.
+
+
+        **Notifications (fire-and-forget, never affect this response):**
+        each créance that genuinely advances fires a `RELANCE_STEP_ADVANCED`
+        notification to its `assignedUserId`, or an
+        `UNASSIGNED_CREANCE_ADVANCED` notification to every active `ADMIN`
+        if it has none. After the whole sweep finishes, every user with at
+        least one advanced assigned créance also gets exactly one aggregate
+        `DAILY_ACTION_DIGEST` notification for the run, grouped by
+        (`actionLabel`, `actor`) — see the `Notifications` tag for the full
+        grouping rules and the companion export endpoint. None of this
+        changes the counters below: notification creation is a side effect,
+        never a change to what this endpoint reports, and a notification
+        failure can never fail the sweep or this response.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1057,8 +1163,18 @@ paths:
         Returns one account, its own fields, and the full list of its
         créances. `computedTotal` and `creanceCount` are computed at query
         time from the account's créances; `status` is the derived rollup
-        status. Readable by any authenticated user: a genuinely non-existent
-        account id returns 404.
+        status.
+
+
+        **Assignment-scoped, not role-gated** (matches the `Accounts` tag
+        description): a `USER` only sees the account if at least one of its
+        créances is assigned to them; `ADMIN` bypasses this check. Once
+        visible, the nested créance list itself is NOT filtered further — a
+        collector working an account sees every créance on it, not just
+        their own assigned ones. A genuinely non-existent account id AND an
+        out-of-scope account (a `USER` with no assigned créance on it) both
+        return the same `404` — never `403` — so a scoped-out caller cannot
+        distinguish "doesn't exist" from "not yours."
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1091,7 +1207,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           description: >
-            No account with this id exists.
+            No account with this id exists, OR the caller is a `USER` with
+            no assigned créance on this account (out-of-scope reads return
+            404, not 403 — see description above).
           content:
             application/json:
               schema:
@@ -1807,6 +1925,17 @@ paths:
           amount, or a phone number is added). `relanceStepIndex` carries
           no meaning across a track change — a value that was valid on the
           old track may not correspond to any real step on the new one.
+
+
+        **Notification side effect:** if the new step index is HIGHER than
+        the current one, this fires the same `RELANCE_STEP_ADVANCED` (or
+        `UNASSIGNED_CREANCE_ADVANCED`, if the créance has no
+        `assignedUserId`) notification the scheduler fires for an aging-
+        based advance — a manual override is still "the track hit a new
+        level," just human-initiated. A request that LOWERS the step index
+        never fires a notification (a decrease is not a "new level," and
+        the scheduler is documented to silently overwrite it back upward
+        later anyway). See the `Notifications` tag.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1876,7 +2005,7 @@ paths:
       tags: [Interactions]
       summary: List interactions for a créance
       description: >
-        Paginated list of contact attempts (SMS, CALL, EMAIL, VISIT) logged
+        Paginated list of contact attempts (see `InteractionType`) logged
         against this créance. Readable by any authenticated user for any
         existing créance; only 404s for a genuinely non-existent créance id.
       security:
@@ -2497,6 +2626,265 @@ paths:
                 message: "Audit log not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List the caller's own notifications (paginated)
+      description: >
+        Strictly personal: always scoped to `req.user`, regardless of role —
+        there is no `userId` filter param here (unlike the daily-digest
+        export below, which has one specifically for ADMIN oversight).
+        Ordered most-recent-first.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Out-of-range values are clamped, not rejected.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Out-of-range values are clamped, not rejected.
+        - name: isRead
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ["true", "false"]
+          description: Optional filter on read status. Omit to return both.
+      responses:
+        "200":
+          description: Page of the caller's own notifications.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Notification"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: Count the caller's unread notifications
+      description: >
+        Cheap counter endpoint for a UI badge — does not return the
+        notifications themselves.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Unread count for the caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      count:
+                        type: integer
+                        example: 3
+                    required: [count]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /notifications/daily-digest/export:
+    get:
+      tags: [Notifications]
+      summary: Export today's action list behind a DAILY_ACTION_DIGEST notification
+      description: >
+        Streams a CSV or XLSX file listing every créance assigned to the
+        target user whose `relanceStepUpdatedAt` falls on the current
+        server calendar day — i.e. the exact set of créances behind that
+        user's most recent `DAILY_ACTION_DIGEST` notification. No date
+        range in this pass; always "today." Streamed, not fully buffered —
+        same approach as `GET /creances/export`.
+
+
+        **Columns:** `custcode`, client display name, resolved `trackId`
+        (kept as reference context even though the digest message itself no
+        longer groups by track), the créance's current `actionLabel` and
+        `actor`, current outstanding `amount`, and `status`.
+
+
+        **Sort order:** rows are ordered by `actionLabel` first, then
+        `actor`, so every row belonging to the same (`actionLabel`, `actor`)
+        group the digest message describes is contiguous in the file, in
+        the same alphabetical order the groups would naturally read. Within
+        one group, rows keep their existing secondary order
+        (`relanceStepUpdatedAt` descending).
+
+
+        **Scoping:** defaults to the caller's own list. An `ADMIN` may pass
+        `userId` to export someone else's digest instead — the same open-
+        visibility model used elsewhere (ADMIN can see everyone's work). A
+        non-admin passing `userId` gets `403`.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [csv, xlsx]
+          description: Export format.
+        - name: userId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: >
+            Export this user's digest instead of the caller's own.
+            ADMIN-only — a non-admin caller supplying this gets `403`.
+      responses:
+        "200":
+          description: Streamed CSV or XLSX file.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                example: attachment; filename="daily-digest-2026-08-24.csv"
+              description: attachment header carrying the generated filename.
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Missing/unsupported `format`, or an invalid `userId`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: A non-admin caller supplied `userId` for another user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Forbidden"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  /notifications/read-all:
+    patch:
+      tags: [Notifications]
+      summary: Mark all of the caller's unread notifications as read
+      description: >
+        Bulk update, scoped to the caller only. Returns how many rows were
+        actually changed — already-read notifications are not
+        double-counted.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Count of notifications marked read.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    properties:
+                      count:
+                        type: integer
+                        example: 4
+                    required: [count]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark one notification as read
+      description: >
+        Scoped to the caller: a notification belonging to another user
+        returns 404, not 403 (same not-yours-vs-nonexistent pattern used
+        everywhere else in this project).
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/NotificationId"
+      responses:
+        "200":
+          description: The updated notification.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Notification"
+        "400":
+          description: The `id` path param is not a valid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "id: Notification id must be a valid UUID"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: >
+            No notification with this id exists for the caller (either it
+            doesn't exist at all, or it belongs to a different user).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Notification not found"
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2594,6 +2982,16 @@ components:
         format: uuid
         example: "356fa897-a6b6-4b0e-af21-5c732b14b436"
       description: UUID of the document (the `id` returned by the upload endpoint).
+
+    NotificationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "c1a2b3d4-e5f6-4789-90ab-cdef01234567"
+      description: UUID of the notification.
 
   responses:
     Unauthorized:
@@ -3186,8 +3584,17 @@ components:
         amount:
           allOf:
             - $ref: "#/components/schemas/DecimalString"
-          description: Total owed (Tot_Facture_In).
+          description: Current outstanding balance (Tot_Facture_In), refreshed by every billing re-import.
           example: "145230.50"
+        originalAmount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          description: >
+            Snapshot of `amount` taken ONCE at créance creation (first
+            billing import of its custcode). Never touched again by later
+            re-imports, so `originalAmount - amount` reflects genuine
+            payment/recovery progress — see `CreanceAmountBreakdown`.
+          example: "150230.50"
         unpaidInvoiceCount:
           type: integer
           description: Nbre_Facture_Impayer. Rows with 0 are never imported.
@@ -3301,63 +3708,116 @@ components:
       required:
         [id, accountId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt]
 
-    CreanceSummary:
+    CreanceAmountBreakdown:
       type: object
       description: >
-        The REDUCED créance projection returned inside `ClientDetail.creances`
-        (GET /clients/{id}). The raw billing reference columns
-        (`relanceStepIndex`, `relanceStepUpdatedAt`, `reference`) and
-        `createdAt`/`updatedAt` are NOT included here. `amount` and `engagedAmount` are serialized with
-        `.toFixed(2)` on this endpoint. Each item carries `accountId` and the
-        account `custcode` so the flattened list can be mapped to the
-        `accounts[]` section.
+        "Original total / paid / left" payment breakdown for a créance,
+        computed fresh at query time (never cached — same rationale as
+        `computedTotal`/`resolvedTrackId` elsewhere) and reused identically
+        by every endpoint that embeds a créance (`GET /creances`,
+        `GET /creances/{id}`, `ClientDetail.creances`,
+        `AccountDetail.creances`).
+
+
+        `originalTotal` is `Creance.originalAmount` — a snapshot of `amount`
+        taken ONCE when this créance was first created (first billing import
+        of its custcode) and never touched again by later re-imports.
+        `remainingAmount` is the current `amount` (Tot_Facture_In), which
+        billing re-imports DO keep refreshing to the latest outstanding
+        balance. `paidAmount` is therefore the genuine payment/recovery
+        progress made since creation: `originalTotal - remainingAmount`
+        (not related to `engagedAmount`/montant_eng, which is a separate,
+        never-summed reference figure — see the `Creance` schema).
+
+
+        Existing créances created before `originalAmount` existed were
+        backfilled with their `amount` at that migration's time — for those
+        rows only, `paidAmount` may understate real history if a payment had
+        already occurred before the backfill.
       properties:
-        id:
-          type: string
-          format: uuid
-          example: "80e93bab-c110-4e3b-ac18-ad2b499f38bf"
-        accountId:
-          type: string
-          format: uuid
-          description: UUID of the parent Account.
-          example: "a2c1b3d4-e5f6-7890-abcd-ef1234567890"
-        custcode:
-          type: string
-          description: Account custcode (from the parent Account).
-          example: "1.10025478"
-        amount:
+        originalTotal:
           allOf:
             - $ref: "#/components/schemas/DecimalString"
-          description: Total owed (Tot_Facture_In), toFixed(2) on this endpoint.
-          example: "145230.50"
-        unpaidInvoiceCount:
-          type: integer
-          description: Nbre_Facture_Impayer.
-          example: 4
-        engagedAmount:
+          description: What the account was invoiced for at créance creation, before any recovery.
+          example: "150230.50"
+        paidAmount:
           allOf:
             - $ref: "#/components/schemas/DecimalString"
-          description: montant_eng, toFixed(2) on this endpoint.
+          description: >
+            What has been paid/recovered since creation
+            (`originalTotal - remainingAmount`). Not clamped — if new
+            charges push the current amount above the original snapshot,
+            this goes negative rather than being silently floored to 0.
           example: "5000.00"
-        cardNum:
-          type: [string, "null"]
-          example: "213661000001"
-        blacklistReason:
-          type: [string, "null"]
-          example: null
-        status:
-          type: string
-          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
-          example: PENDING
-        assignedUserId:
-          type: [string, "null"]
-          format: uuid
-          example: "1107b912-331c-4319-8c28-e987ef0234b9"
-        lastSyncedAt:
-          type: string
-          format: date-time
-          example: "2026-08-09T15:20:02.563Z"
-      required: [id, accountId, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
+        remainingAmount:
+          allOf:
+            - $ref: "#/components/schemas/DecimalString"
+          description: What's still outstanding right now (alias of the current `amount`).
+          example: "145230.50"
+      required: [originalTotal, paidAmount, remainingAmount]
+
+    CreanceSummary:
+      allOf:
+        - type: object
+          description: >
+            The REDUCED créance projection returned inside
+            `ClientDetail.creances` (GET /clients/{id}) AND
+            `AccountDetail.creances` (GET /accounts/{id}) — the same shape is
+            reused by both. The raw billing reference columns
+            (`relanceStepIndex`, `relanceStepUpdatedAt`, `reference`) and
+            `createdAt`/`updatedAt` are NOT included here. `amount` and
+            `engagedAmount` are serialized with `.toFixed(2)` on this
+            endpoint. Each item carries `accountId` and the account
+            `custcode` so the flattened list can be mapped to the
+            `accounts[]` section.
+          properties:
+            id:
+              type: string
+              format: uuid
+              example: "80e93bab-c110-4e3b-ac18-ad2b499f38bf"
+            accountId:
+              type: string
+              format: uuid
+              description: UUID of the parent Account.
+              example: "a2c1b3d4-e5f6-7890-abcd-ef1234567890"
+            custcode:
+              type: string
+              description: Account custcode (from the parent Account).
+              example: "1.10025478"
+            amount:
+              allOf:
+                - $ref: "#/components/schemas/DecimalString"
+              description: Total owed (Tot_Facture_In), toFixed(2) on this endpoint.
+              example: "145230.50"
+            unpaidInvoiceCount:
+              type: integer
+              description: Nbre_Facture_Impayer.
+              example: 4
+            engagedAmount:
+              allOf:
+                - $ref: "#/components/schemas/DecimalString"
+              description: montant_eng, toFixed(2) on this endpoint.
+              example: "5000.00"
+            cardNum:
+              type: [string, "null"]
+              example: "213661000001"
+            blacklistReason:
+              type: [string, "null"]
+              example: null
+            status:
+              type: string
+              enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
+              example: PENDING
+            assignedUserId:
+              type: [string, "null"]
+              format: uuid
+              example: "1107b912-331c-4319-8c28-e987ef0234b9"
+            lastSyncedAt:
+              type: string
+              format: date-time
+              example: "2026-08-09T15:20:02.563Z"
+          required: [id, accountId, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt]
+        - $ref: "#/components/schemas/CreanceAmountBreakdown"
 
     CreanceAssignmentSummary:
       type: object
@@ -3384,77 +3844,80 @@ components:
       required: [userId, username, creanceCount, totalAmount]
 
     CreanceListItem:
-      type: object
-      description: >
-        The créance projection returned by `GET /creances`, and the base
-        shape embedded (with `relanceProgress` added) in `CreanceDetail` for
-        `GET /creances/{id}`, `PATCH /creances/{id}` (status/blacklist), and
-        `PATCH /creances/{id}/relance-step`. The raw billing reference
-        columns are NOT returned; `amount` and `engagedAmount` serialize via
-        `Decimal.toJSON()` (variable precision, see `DecimalString`). The
-        `account` embed includes `id` and `custcode`; the `client` reference
-        is nested under `account` (matching the actual entity graph).
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: "80e93bab-c110-4e3b-ac18-ad2b499f38bf"
-        assignedUserId:
-          type: [string, "null"]
-          format: uuid
-          example: "1107b912-331c-4319-8c28-e987ef0234b9"
-        amount:
-          allOf:
-            - $ref: "#/components/schemas/DecimalString"
-          description: Total owed (Tot_Facture_In).
-          example: "145230.5"
-        unpaidInvoiceCount:
-          type: integer
-          example: 4
-        engagedAmount:
-          allOf:
-            - $ref: "#/components/schemas/DecimalString"
-          example: "5000"
-        cardNum:
-          type: [string, "null"]
-          example: "213661000001"
-        blacklistReason:
-          type: [string, "null"]
-          example: null
-        status:
-          type: string
-          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
-          example: PENDING
-        writeOffReason:
-          $ref: "#/components/schemas/WriteOffReason"
-        writeOffAt:
-          type: [string, "null"]
-          format: date-time
-          description: Timestamp set server-side when status transitioned to WRITTEN_OFF. Retained as history if status changes away.
-          example: "2026-08-20T10:30:00.000Z"
-        lastSyncedAt:
-          type: string
-          format: date-time
-          example: "2026-08-09T15:20:02.563Z"
-        resolvedTrackId:
-          allOf:
-            - $ref: "#/components/schemas/RelanceTrackId"
+      allOf:
+        - type: object
           description: >
-            Resolved fresh via `selectTrack(amount, Account.phone)` on
-            every read — never cached (see the `Relance Scheduler` tag
-            description). Just the track id, not the full step array; look
-            those up once via `GET /relance-tracks`.
-        createdAt:
-          type: string
-          format: date-time
-          example: "2026-08-09T15:20:02.563Z"
-        updatedAt:
-          type: string
-          format: date-time
-          example: "2026-08-10T08:39:14.000Z"
-        account:
-          $ref: "#/components/schemas/CreanceAccountRef"
-      required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt, resolvedTrackId, createdAt, updatedAt, account]
+            The créance projection returned by `GET /creances`, and the base
+            shape embedded (with `relanceProgress` added) in `CreanceDetail`
+            for `GET /creances/{id}`, `PATCH /creances/{id}`
+            (status/blacklist), and `PATCH /creances/{id}/relance-step`. The
+            raw billing reference columns are NOT returned; `amount` and
+            `engagedAmount` serialize via `Decimal.toJSON()` (variable
+            precision, see `DecimalString`). The `account` embed includes
+            `id` and `custcode`; the `client` reference is nested under
+            `account` (matching the actual entity graph).
+          properties:
+            id:
+              type: string
+              format: uuid
+              example: "80e93bab-c110-4e3b-ac18-ad2b499f38bf"
+            assignedUserId:
+              type: [string, "null"]
+              format: uuid
+              example: "1107b912-331c-4319-8c28-e987ef0234b9"
+            amount:
+              allOf:
+                - $ref: "#/components/schemas/DecimalString"
+              description: Total owed (Tot_Facture_In).
+              example: "145230.5"
+            unpaidInvoiceCount:
+              type: integer
+              example: 4
+            engagedAmount:
+              allOf:
+                - $ref: "#/components/schemas/DecimalString"
+              example: "5000"
+            cardNum:
+              type: [string, "null"]
+              example: "213661000001"
+            blacklistReason:
+              type: [string, "null"]
+              example: null
+            status:
+              type: string
+              enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
+              example: PENDING
+            writeOffReason:
+              $ref: "#/components/schemas/WriteOffReason"
+            writeOffAt:
+              type: [string, "null"]
+              format: date-time
+              description: Timestamp set server-side when status transitioned to WRITTEN_OFF. Retained as history if status changes away.
+              example: "2026-08-20T10:30:00.000Z"
+            lastSyncedAt:
+              type: string
+              format: date-time
+              example: "2026-08-09T15:20:02.563Z"
+            resolvedTrackId:
+              allOf:
+                - $ref: "#/components/schemas/RelanceTrackId"
+              description: >
+                Resolved fresh via `selectTrack(amount, Account.phone)` on
+                every read — never cached (see the `Relance Scheduler` tag
+                description). Just the track id, not the full step array;
+                look those up once via `GET /relance-tracks`.
+            createdAt:
+              type: string
+              format: date-time
+              example: "2026-08-09T15:20:02.563Z"
+            updatedAt:
+              type: string
+              format: date-time
+              example: "2026-08-10T08:39:14.000Z"
+            account:
+              $ref: "#/components/schemas/CreanceAccountRef"
+          required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt, resolvedTrackId, createdAt, updatedAt, account]
+        - $ref: "#/components/schemas/CreanceAmountBreakdown"
 
     CreanceDetail:
       allOf:
@@ -3973,13 +4436,21 @@ components:
           example: 2
       required: [relanceStepIndex]
 
+    InteractionType:
+      type: string
+      description: >
+        Kind of contact attempt logged against a créance. `COURIER` is a
+        physical parcel/package delivery (distinct from `EMAIL`); `MISE_EN_DEMEURE`
+        is a formal notice/demand letter — a specific legal step, not a
+        generic `COURIER` or `EMAIL`.
+      enum: [SMS, CALL, EMAIL, VISIT, COURIER, MISE_EN_DEMEURE]
+      example: CALL
+
     CreateInteractionRequest:
       type: object
       properties:
         type:
-          type: string
-          enum: [SMS, CALL, EMAIL, VISIT]
-          example: CALL
+          $ref: "#/components/schemas/InteractionType"
         notes:
           type: string
           minLength: 1
@@ -4009,9 +4480,7 @@ components:
         `promisedDate` does not change the parent créance's status.
       properties:
         type:
-          type: string
-          enum: [SMS, CALL, EMAIL, VISIT]
-          example: CALL
+          $ref: "#/components/schemas/InteractionType"
         notes:
           type: string
           minLength: 1
@@ -4045,9 +4514,7 @@ components:
           format: uuid
           example: "74e9bf9e-06f1-40c9-b95b-7a2ecd3dc3d0"
         type:
-          type: string
-          enum: [SMS, CALL, EMAIL, VISIT]
-          example: CALL
+          $ref: "#/components/schemas/InteractionType"
         notes:
           type: string
           example: "Called the client and left a voicemail."
@@ -4193,3 +4660,59 @@ components:
           description: Correlation ID for this request; echoed in the `X-Request-Id` response header.
           example: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
       required: [status, message, requestId]
+
+    NotificationType:
+      type: string
+      description: See the `Notifications` tag description for what triggers each value.
+      enum:
+        - RELANCE_STEP_ADVANCED
+        - UNASSIGNED_CREANCE_ADVANCED
+        - DAILY_ACTION_DIGEST
+        - PAYMENT_LIKELY_DETECTED
+      example: RELANCE_STEP_ADVANCED
+
+    Notification:
+      type: object
+      description: >
+        One in-app notification. Always belongs to exactly one user
+        (`userId`) — never broadcast, never readable by anyone else.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "c1a2b3d4-e5f6-4789-90ab-cdef01234567"
+        userId:
+          type: string
+          format: uuid
+          description: The recipient — always the caller's own id on every endpoint here.
+          example: "8f14e45f-ceea-4f78-9772-1a1a3e6b0d3f"
+        type:
+          $ref: "#/components/schemas/NotificationType"
+        title:
+          type: string
+          example: "Créance relance advanced to step 3"
+        message:
+          type: string
+          example: "Créance CUST-001 advanced to relance step 3 (REMINDER_MAIL_CALL_2)."
+        relatedCreanceId:
+          type: [string, "null"]
+          format: uuid
+          description: >
+            The triggering créance's id for `RELANCE_STEP_ADVANCED`,
+            `UNASSIGNED_CREANCE_ADVANCED`, and `PAYMENT_LIKELY_DETECTED`.
+            Always null for `DAILY_ACTION_DIGEST`, since that notification
+            summarizes many créances rather than referencing one.
+          example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
+        isRead:
+          type: boolean
+          example: false
+        readAt:
+          type: [string, "null"]
+          format: date-time
+          example: null
+        createdAt:
+          type: string
+          format: date-time
+          example: "2026-08-24T08:37:45.849Z"
+      required:
+        [id, userId, type, title, message, relatedCreanceId, isRead, readAt, createdAt]

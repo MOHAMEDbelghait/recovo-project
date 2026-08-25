@@ -2,7 +2,11 @@ import { Not, In } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { RELANCE_EXCLUDED_STATUSES, selectTrack } from "../../constants/relance.js";
+import type { ActorType, RelanceActionLabel } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
+import { NotificationType } from "../../entities/Notification.js";
+import { User, UserRole } from "../../entities/User.js";
+import { createNotification, buildRelanceStepNotification } from "../notifications/notifications.service.js";
 import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
 import { computeTargetStep, daysSince, TRACK_ID_TO_LETTER } from "./relance-scheduler.helpers.js";
@@ -14,6 +18,76 @@ import type {
 } from "./relance-scheduler.types.js";
 
 const creanceRepo = () => AppDataSource.getRepository(Creance);
+const userRepo = () => AppDataSource.getRepository(User);
+
+const notifyRelanceAdvance = async (
+  creance: Pick<Creance, "id" | "assignedUserId" | "account">,
+  toStepIndex: number,
+  actionLabel: string,
+): Promise<void> => {
+  const isUnassigned = creance.assignedUserId === null;
+  const { type, title, message } = buildRelanceStepNotification(
+    creance.account.custcode,
+    toStepIndex,
+    actionLabel,
+    isUnassigned,
+  );
+
+  if (isUnassigned) {
+    const admins = await userRepo().find({
+      where: { role: UserRole.ADMIN, isActive: true },
+      select: { id: true },
+    });
+    for (const admin of admins) {
+      createNotification(admin.id, type, title, message, creance.id).catch(() => {});
+    }
+  } else {
+    createNotification(creance.assignedUserId!, type, title, message, creance.id).catch(() => {});
+  }
+};
+
+type AdvancedAction = { actionLabel: RelanceActionLabel; actor: ActorType };
+
+/**
+ * A collector cares about what action is due, not which track produced it —
+ * some action labels (e.g. REMINDER_LETTER) appear on multiple tracks with a
+ * DIFFERENT actor (ANEP on A/B, ALGERIE_POSTE on C/D), so the group key is
+ * the (actionLabel, actor) pair, never actionLabel alone. Two créances only
+ * share a bucket when BOTH match — this is what merges the Track A/Track B
+ * REMINDER_MAIL_CALL/BDC créances into one group while keeping the two
+ * different REMINDER_LETTER actors apart.
+ */
+const sendDailyDigests = async (
+  advancedByUser: Map<string, AdvancedAction[]>,
+): Promise<void> => {
+  for (const [userId, actions] of advancedByUser) {
+    const total = actions.length;
+    const byAction = new Map<string, { actionLabel: RelanceActionLabel; actor: ActorType; count: number }>();
+    for (const { actionLabel, actor } of actions) {
+      const key = `${actionLabel}|${actor}`;
+      const existing = byAction.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        byAction.set(key, { actionLabel, actor, count: 1 });
+      }
+    }
+
+    const breakdown = [...byAction.values()]
+      .map(({ actionLabel, actor, count }) => `${count} need ${actionLabel} (${actor})`)
+      .join(", ");
+
+    const message = `${total} créance(s) need action today — ${breakdown}`;
+
+    createNotification(
+      userId,
+      NotificationType.DAILY_ACTION_DIGEST,
+      "Daily action digest",
+      message,
+      null,
+    ).catch(() => {});
+  }
+};
 
 const emptyTrackBreakdown = (): RelanceTrackBreakdown => ({
   A: { checked: 0, advanced: 0 },
@@ -66,6 +140,7 @@ export const runRelanceCheck = async (
       id: true,
       status: true,
       amount: true,
+      assignedUserId: true,
       relanceStepIndex: true,
       createdAt: true,
       account: { id: true, custcode: true, phone: true },
@@ -78,6 +153,8 @@ export const runRelanceCheck = async (
     failed: 0,
     byTrack: emptyTrackBreakdown(),
   };
+
+  const advancedByUser = new Map<string, AdvancedAction[]>();
 
   for (const creance of creances) {
     try {
@@ -128,8 +205,23 @@ export const runRelanceCheck = async (
         payload,
       }).catch(() => {});
 
+      // Fire-and-forget notification (rule 16). Failure must never break the
+      // actual step advance or affect the run's summary counts.
+      notifyRelanceAdvance(creance, toStepIndex, target.actionLabel).catch((err) => {
+        logger.warn("Relance scheduler: notification creation failed", {
+          creanceId: creance.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      });
+
       summary.advanced += 1;
       summary.byTrack[letter].advanced += 1;
+
+      if (creance.assignedUserId !== null) {
+        const userActions = advancedByUser.get(creance.assignedUserId) ?? [];
+        userActions.push({ actionLabel: target.actionLabel, actor: target.actor });
+        advancedByUser.set(creance.assignedUserId, userActions);
+      }
     } catch (err) {
       summary.failed += 1;
       logger.warn("Relance scheduler: créance skipped after an error", {
@@ -138,6 +230,17 @@ export const runRelanceCheck = async (
         reason: err instanceof Error ? err.message : String(err),
       });
     }
+  }
+
+  // Aggregate digest: one notification per user whose assigned créances
+  // advanced this run. Unassigned créances were already handled per-créance
+  // above, so they are not folded into any admin digest.
+  if (advancedByUser.size > 0) {
+    sendDailyDigests(advancedByUser).catch((err) => {
+      logger.warn("Relance scheduler: daily digest creation failed", {
+        reason: err instanceof Error ? err.message : String(err),
+      });
+    });
   }
 
   return summary;

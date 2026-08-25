@@ -5,6 +5,7 @@ import { Account } from "../../entities/Account.js";
 import { Creance } from "../../entities/Creance.js";
 import { AppError } from "../../utils/AppError.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
+import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import type { AccountCreanceItem, AccountDetail } from "./accounts.types.js";
 
@@ -25,8 +26,11 @@ const creanceRepo = () => AppDataSource.getRepository(Creance);
  * for the unconfirmed-priority caveat).
  */
 const getById = async (user: UserContext, accountId: string): Promise<AccountDetail> => {
-  // Detail reads are open to any authenticated user; the nested créance list
-  // is not filtered by the caller's assignment.
+  // Visibility is assignment-scoped (see docstring above): a USER only sees
+  // the account at all if at least one of its créances is assigned to them.
+  // Once visible, the nested créance list itself is NOT filtered further —
+  // a collector working an account sees every créance on it, not just their
+  // own assigned ones. ADMIN bypasses the visibility check entirely.
   const [account, allCreances] = await Promise.all([
     accountRepo().findOne({
       where: { id: accountId },
@@ -61,6 +65,7 @@ const getById = async (user: UserContext, accountId: string): Promise<AccountDet
       select: {
         id: true,
         amount: true,
+        originalAmount: true,
         unpaidInvoiceCount: true,
         engagedAmount: true,
         cardNum: true,
@@ -78,6 +83,16 @@ const getById = async (user: UserContext, accountId: string): Promise<AccountDet
     throw new AppError("Account not found", 404);
   }
 
+  // Out-of-scope accounts return 404, not 403, matching the pattern used
+  // everywhere else in this project (rules 7/9) — a USER with no assigned
+  // créance on this account gets the same response as a truly missing one.
+  if (
+    !shouldBypassAssignmentScope(user.role) &&
+    !allCreances.some((creance) => creance.assignedUserId === user.userId)
+  ) {
+    throw new AppError("Account not found", 404);
+  }
+
   const computedTotal = allCreances
     .reduce((sum, creance) => sum.plus(creance.amount), new Decimal(0))
     .toFixed(2);
@@ -88,6 +103,7 @@ const getById = async (user: UserContext, accountId: string): Promise<AccountDet
     amount: creance.amount.toFixed(2),
     unpaidInvoiceCount: creance.unpaidInvoiceCount,
     engagedAmount: creance.engagedAmount.toFixed(2),
+    ...buildCreanceAmountBreakdown(creance.originalAmount, creance.amount),
     cardNum: creance.cardNum,
     blacklistReason: creance.blacklistReason,
     status: creance.status,

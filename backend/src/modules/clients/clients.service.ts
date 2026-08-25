@@ -7,6 +7,7 @@ import { Creance } from "../../entities/Creance.js";
 import { computeAccountRollupStatus } from "../../constants/accountRollupStatus.js";
 import { AppError } from "../../utils/AppError.js";
 import { buildClientSearchPredicate } from "../../utils/search.js";
+import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import type {
   ClientAccountSummary,
@@ -206,6 +207,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
       select: {
         id: true,
         amount: true,
+        originalAmount: true,
         unpaidInvoiceCount: true,
         engagedAmount: true,
         cardNum: true,
@@ -282,6 +284,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     amount: creance.amount.toFixed(2),
     unpaidInvoiceCount: creance.unpaidInvoiceCount,
     engagedAmount: creance.engagedAmount.toFixed(2),
+    ...buildCreanceAmountBreakdown(creance.originalAmount, creance.amount),
     cardNum: creance.cardNum,
     blacklistReason: creance.blacklistReason,
     status: creance.status,

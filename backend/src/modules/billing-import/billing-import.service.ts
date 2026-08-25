@@ -11,6 +11,8 @@ import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
+import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
+import { NotificationsService } from "../notifications/notifications.service.js";
 import { parseFile, SOURCE_COLUMNS } from "./billing-import.parser.service.js";
 import type {
   BillingImportActor,
@@ -100,15 +102,52 @@ type RowCounters = {
   multiCreanceAccountsFound: number;
 };
 
+type PaymentLikelyPayload = {
+  creanceId: string;
+  assignedUserId: string | null;
+  custcode: string;
+  clientDisplayName: string | null;
+  oldAmount: Decimal;
+};
+
+const buildPaymentLikelyPayload = (
+  creance: Creance,
+  newAmount: Decimal,
+): PaymentLikelyPayload | null => {
+  const oldAmount = creance.amount;
+
+  // Only fire when a previously positive balance has dropped to exactly zero
+  // and the créance is not already in a terminal resolved state.
+  if (
+    !oldAmount.greaterThan(0) ||
+    newAmount.comparedTo(0) !== 0 ||
+    creance.status === "PAID" ||
+    creance.status === "WRITTEN_OFF"
+  ) {
+    return null;
+  }
+
+  return {
+    creanceId: creance.id,
+    assignedUserId: creance.assignedUserId,
+    custcode: creance.account.custcode,
+    clientDisplayName: resolveClientDisplayName(creance.account.client),
+    oldAmount,
+  };
+};
+
 /**
  * Upserts one row. Runs inside a transaction because an account/client is a
  * multi-table write (rule 15). Idempotency is keyed on Account.custcode.
  *
  * Existing créances (looked up under the matched account) only get their
- * billing-owned fields refreshed — status, assignedUserId, relanceStepIndex
- * and relanceStepUpdatedAt are collector-owned and are never touched here.
- * Account.phone and Client.email are also never touched here — neither
- * exists in the current billing file format.
+ * billing-owned fields refreshed — status, assignedUserId, relanceStepIndex,
+ * relanceStepUpdatedAt, AND originalAmount are never touched here.
+ * originalAmount is a one-time snapshot set only when a créance is first
+ * created (below); re-imports must never overwrite it, or `originalAmount -
+ * amount` would stop reflecting genuine payment progress. Account.phone and
+ * Client.email are also never touched here — neither exists in the current
+ * billing file format.
  */
 const importRow = async (
   manager: EntityManager,
@@ -116,7 +155,7 @@ const importRow = async (
   registryCache: Map<string, string>,
   individualCache: Map<string, string>,
   counters: RowCounters,
-): Promise<void> => {
+): Promise<PaymentLikelyPayload | null> => {
   const accountRepo = manager.getRepository(Account);
   const creanceRepo = manager.getRepository(Creance);
   const clientRepo = manager.getRepository(Client);
@@ -150,7 +189,27 @@ const importRow = async (
 
     const creances = await creanceRepo.find({
       where: { accountId: existingAccount.id },
-      select: { id: true, createdAt: true },
+      relations: { account: { client: true } },
+      select: {
+        id: true,
+        amount: true,
+        status: true,
+        assignedUserId: true,
+        createdAt: true,
+        account: {
+          id: true,
+          custcode: true,
+          client: {
+            type: true,
+            lastName: true,
+            firstName: true,
+            organizationName: true,
+            contactName: true,
+            nameField1: true,
+            nameField2: true,
+          },
+        },
+      },
       order: { createdAt: "DESC" },
     });
 
@@ -158,14 +217,24 @@ const importRow = async (
       await creanceRepo.save(
         creanceRepo.create({
           ...creanceFields,
+          // First créance ever seen for this account — this IS the créance's
+          // creation, so originalAmount is captured here, and only here.
+          originalAmount: row.totFactureIn,
           accountId: existingAccount.id,
           status: "PENDING",
           reference: row.referenceBL,
         }),
       );
       counters.creancesCreated += 1;
-    } else if (creances.length === 1) {
-      await creanceRepo.update({ id: creances[0].id }, creanceFields);
+
+      return null;
+    }
+
+    const targetCreance = creances[0];
+    const paymentPayload = buildPaymentLikelyPayload(targetCreance, row.totFactureIn);
+
+    if (creances.length === 1) {
+      await creanceRepo.update({ id: targetCreance.id }, creanceFields);
       counters.creancesUpdated += 1;
     } else {
       logger.warn(
@@ -173,11 +242,11 @@ const importRow = async (
         { accountId: existingAccount.id, count: creances.length },
       );
       counters.multiCreanceAccountsFound += 1;
-      await creanceRepo.update({ id: creances[0].id }, creanceFields);
+      await creanceRepo.update({ id: targetCreance.id }, creanceFields);
       counters.creancesUpdated += 1;
     }
 
-    return;
+    return paymentPayload;
   }
 
   // Only new accounts need a client resolved — resolving before the custcode
@@ -250,12 +319,17 @@ const importRow = async (
   await creanceRepo.save(
     creanceRepo.create({
       ...creanceFields,
+      // Brand-new account — this créance is also brand new, so
+      // originalAmount is captured here, and only here.
+      originalAmount: row.totFactureIn,
       accountId: newAccount.id,
       status: "PENDING",
       reference: row.referenceBL,
     }),
   );
   counters.creancesCreated += 1;
+
+  return null;
 };
 
 const writeSyncLog = async (
@@ -352,9 +426,16 @@ const importFile = async (
         continue;
       }
 
-      await AppDataSource.transaction((manager) =>
+      const paymentPayload = await AppDataSource.transaction((manager) =>
         importRow(manager, row, registryCache, individualCache, counters),
       );
+
+      if (paymentPayload) {
+        // Fire-and-forget side effect (rule 16). Notification failure must not
+        // affect this row's success or the run's counters.
+        NotificationsService.notifyPaymentLikely(paymentPayload).catch(() => {});
+      }
+
       recordsProcessed += 1;
     } catch (err) {
       failedRows += 1;

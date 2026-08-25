@@ -21,9 +21,11 @@ import { User, UserRole } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
+import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 import { buildCreanceSearchPredicate } from "../../utils/search.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
 import { daysSince } from "../relance-scheduler/relance-scheduler.helpers.js";
+import { createNotification, buildRelanceStepNotification } from "../notifications/notifications.service.js";
 import { buildRelanceProgress } from "./creances.relanceProgress.js";
 import type {
   CreanceSortField,
@@ -140,11 +142,12 @@ const toListItem = (
   creance: Creance,
   track: TrackId = resolveCreanceTrack(creance),
 ): CreanceListItem => {
-  const { account, amount, engagedAmount, ...rest } = creance;
+  const { account, amount, engagedAmount, originalAmount, ...rest } = creance;
   return {
     ...rest,
     amount: amount.toFixed(2),
     engagedAmount: engagedAmount.toFixed(2),
+    ...buildCreanceAmountBreakdown(originalAmount, amount),
     resolvedTrackId: track,
     account: {
       id: account.id,
@@ -316,6 +319,7 @@ const CREANCE_LIST_SELECT = [
   "creance.id",
   "creance.assignedUserId",
   "creance.amount",
+  "creance.originalAmount",
   "creance.unpaidInvoiceCount",
   "creance.engagedAmount",
   "creance.cardNum",
@@ -401,6 +405,7 @@ const list = async (
       id: true,
       assignedUserId: true,
       amount: true,
+      originalAmount: true,
       unpaidInvoiceCount: true,
       engagedAmount: true,
       cardNum: true,
@@ -435,6 +440,7 @@ const getById = async (
       id: true,
       assignedUserId: true,
       amount: true,
+      originalAmount: true,
       unpaidInvoiceCount: true,
       engagedAmount: true,
       cardNum: true,
@@ -694,8 +700,9 @@ const setRelanceStep = async (
     select: {
       id: true,
       amount: true,
+      assignedUserId: true,
       relanceStepIndex: true,
-      account: { id: true, phone: true },
+      account: { id: true, custcode: true, phone: true },
     },
   });
   if (!creance) {
@@ -734,6 +741,37 @@ const setRelanceStep = async (
     entityId: creanceId,
     payload: { oldStepIndex, newStepIndex, track },
   }).catch(() => {});
+
+  // Manual override advancing to a higher step is still a track level hit,
+  // so notify the same way the scheduler does. Decreases are not advances.
+  if (newStepIndex > oldStepIndex) {
+    const trackStep = RELANCE_TRACKS[track][newStepIndex];
+    const isUnassigned = creance.assignedUserId === null;
+    const { type, title, message } = buildRelanceStepNotification(
+      creance.account.custcode,
+      newStepIndex,
+      trackStep.actionLabel,
+      isUnassigned,
+    );
+
+    (async () => {
+      try {
+        if (isUnassigned) {
+          const admins = await userRepo().find({
+            where: { role: UserRole.ADMIN, isActive: true },
+            select: { id: true },
+          });
+          for (const admin of admins) {
+            createNotification(admin.id, type, title, message, creanceId).catch(() => {});
+          }
+        } else {
+          createNotification(creance.assignedUserId!, type, title, message, creanceId).catch(() => {});
+        }
+      } catch {
+        // Notification failure must not break the manual override response.
+      }
+    })();
+  }
 
   return getById(actingUser, creanceId);
 };

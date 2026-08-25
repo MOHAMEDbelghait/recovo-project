@@ -1,8 +1,9 @@
 import type { Response } from "express";
+import type { Writable } from "node:stream";
 import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { NotificationsService } from "./notifications.service.js";
 import { sendPaginated } from "../../utils/pagination.js";
-import type { ListNotificationsQuery } from "./notifications.types.js";
+import type { DailyDigestExportQuery, ListNotificationsQuery } from "./notifications.types.js";
 
 export const list = async (req: AuthRequest, res: Response) => {
   const query = req.query as unknown as ListNotificationsQuery;
@@ -26,4 +27,23 @@ export const markAsRead = async (req: AuthRequest, res: Response) => {
 export const markAllAsRead = async (req: AuthRequest, res: Response) => {
   const result = await NotificationsService.markAllAsRead(req.user!);
   res.status(200).json({ success: true, data: result });
+};
+
+export const exportDailyDigest = async (req: AuthRequest, res: Response) => {
+  const query = req.query as unknown as DailyDigestExportQuery;
+  const timestamp = new Date().toISOString().split("T")[0];
+  const extension = query.format;
+  const fileName = `daily-digest-${timestamp}.${extension}`;
+
+  res.setHeader(
+    "Content-Type",
+    extension === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+
+  await NotificationsService.dailyDigestExport(
+    req.user!,
+    query,
+    res as unknown as Writable,
+  );
 };

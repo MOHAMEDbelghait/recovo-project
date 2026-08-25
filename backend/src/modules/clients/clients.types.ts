@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ClientType } from "../../entities/Client.js";
 import type { CreanceStatus } from "../../entities/Creance.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
+import type { CreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 
 export const CLIENT_SORT_FIELDS = ["name", "computedTotal", "wilaya", "createdAt"] as const;
 export type ClientSortField = (typeof CLIENT_SORT_FIELDS)[number];
@@ -79,7 +80,7 @@ export type ClientCreanceItem = {
   status: CreanceStatus;
   assignedUserId: string | null;
   lastSyncedAt: Date;
-};
+} & CreanceAmountBreakdown;
 
 /**
  * Client detail now carries BOTH an `accounts[]` summary (the UI's "Comptes"

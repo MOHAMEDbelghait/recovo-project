@@ -65,6 +65,7 @@ const mockCreance = (overrides: Partial<Creance> = {}): Creance => {
   creance.account = mockAccount();
   creance.assignedUserId = null;
   creance.amount = new Decimal(1000);
+  creance.originalAmount = new Decimal(1000);
   creance.unpaidInvoiceCount = 1;
   creance.engagedAmount = new Decimal(0);
   creance.cardNum = null;
@@ -666,6 +667,7 @@ describe("CreancesService — search query builder path", () => {
           id: "00000000-0000-0000-0000-000000000001",
           assignedUserId: null,
           amount: new Decimal(1000),
+          originalAmount: new Decimal(1000),
           unpaidInvoiceCount: 1,
           engagedAmount: new Decimal(0),
           cardNum: null,

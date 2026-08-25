@@ -16,7 +16,14 @@ import { User } from "./User.js";
 import { decimalTransformer } from "../utils/decimalTransformer.js";
 import { dateOnlyTransformer } from "../utils/dateOnlyTransformer.js";
 
-export const INTERACTION_TYPE = ["SMS", "CALL", "EMAIL", "VISIT"] as const;
+export const INTERACTION_TYPE = [
+  "SMS",
+  "CALL",
+  "EMAIL",
+  "VISIT",
+  "COURIER",
+  "MISE_EN_DEMEURE",
+] as const;
 
 export type InteractionType = (typeof INTERACTION_TYPE)[number];
 

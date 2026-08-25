@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ClientType } from "../../entities/Client.js";
 import type { CreanceStatus } from "../../entities/Creance.js";
+import type { CreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 
 export const AccountIdParamsSchema = z.object({
   id: z.uuid("Account id must be a valid UUID"),
@@ -27,7 +28,7 @@ export type AccountCreanceItem = {
   assignedUserId: string | null;
   lastSyncedAt: Date;
   createdAt: Date;
-};
+} & CreanceAmountBreakdown;
 
 /**
  * Account detail — mirrors how `ClientDetail` returns `creances[]` today: one
