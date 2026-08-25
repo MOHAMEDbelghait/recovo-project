@@ -1,7 +1,8 @@
 import { z } from "zod";
-import type { ClientType } from "../../entities/Client.js";
+import { CLIENT_TYPE, type ClientType } from "../../entities/Client.js";
 import type { CreanceStatus } from "../../entities/Creance.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
+import { minAmountThresholdSchema } from "../../constants/amountFilters.js";
 import type { CreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 
 export const CLIENT_SORT_FIELDS = ["name", "computedTotal", "wilaya", "createdAt"] as const;
@@ -12,6 +13,11 @@ export const ListClientsQuerySchema = pageSizeSchema.extend({
   order: z.enum(["asc", "desc"]).optional(),
   search: z.string().transform((val) => val.trim() || undefined).optional(),
   wilaya: z.string().optional(),
+  type: z.enum(CLIENT_TYPE).optional(),
+  // Preset "amount at least X" facet, filtering on computedTotal (SUM of the
+  // client's créance amounts) — see constants/amountFilters.ts for the fixed
+  // threshold list shared with GET /creances.
+  minAmount: minAmountThresholdSchema,
 });
 
 export type ListClientsQuery = z.infer<typeof ListClientsQuerySchema>;

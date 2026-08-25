@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CLIENT_TYPE } from "../../entities/Client.js";
 import { CREANCE_STATUS, WRITE_OFF_REASONS, type Creance } from "../../entities/Creance.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
+import { minAmountThresholdSchema } from "../../constants/amountFilters.js";
 import type { CreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 import type { ActorType, RelanceActionLabel, TrackId } from "../../constants/relance.js";
 
@@ -19,7 +20,9 @@ export const ListCreancesQuerySchema = pageSizeSchema.extend({
   order: z.enum(["asc", "desc"]).optional(),
   wilaya: z.string().optional(),
   type: z.enum(CLIENT_TYPE).optional(),
-  minAmount: z.coerce.number().positive().optional(),
+  // Preset "amount at least X" facet — see constants/amountFilters.ts for
+  // the fixed threshold list shared with GET /clients.
+  minAmount: minAmountThresholdSchema,
   atFinalStep: z
     .enum(["true", "false"])
     .optional()

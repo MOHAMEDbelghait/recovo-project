@@ -8,6 +8,7 @@ import {
   UpdateCreanceSchema,
 } from "../modules/creances/creances.types.js";
 import { ListClientsQuerySchema } from "../modules/clients/clients.types.js";
+import { AMOUNT_FILTER_THRESHOLDS } from "../constants/amountFilters.js";
 
 describe("Scoping & Creances Module Logic Tests", () => {
   describe("Role-based Query Scoping Helper", () => {
@@ -229,6 +230,48 @@ describe("Scoping & Creances Module Logic Tests", () => {
     test("omits search when not provided", () => {
       const parsed = ListCreancesQuerySchema.parse({});
       expect(parsed.search).toBeUndefined();
+    });
+  });
+
+  describe("minAmount preset threshold filter — shared by ListCreancesQuerySchema and ListClientsQuerySchema", () => {
+    test.each(AMOUNT_FILTER_THRESHOLDS)(
+      "accepts the preset threshold %i on créances",
+      (threshold) => {
+        const parsed = ListCreancesQuerySchema.parse({ minAmount: String(threshold) });
+        expect(parsed.minAmount).toBe(threshold);
+      },
+    );
+
+    test.each(AMOUNT_FILTER_THRESHOLDS)(
+      "accepts the preset threshold %i on clients",
+      (threshold) => {
+        const parsed = ListClientsQuerySchema.parse({ minAmount: String(threshold) });
+        expect(parsed.minAmount).toBe(threshold);
+      },
+    );
+
+    test("rejects an arbitrary value not in the preset list on créances", () => {
+      expect(() => ListCreancesQuerySchema.parse({ minAmount: "300000" })).toThrow();
+    });
+
+    test("rejects an arbitrary value not in the preset list on clients", () => {
+      expect(() => ListClientsQuerySchema.parse({ minAmount: "300000" })).toThrow();
+    });
+
+    test("omits minAmount when not provided", () => {
+      expect(ListCreancesQuerySchema.parse({}).minAmount).toBeUndefined();
+      expect(ListClientsQuerySchema.parse({}).minAmount).toBeUndefined();
+    });
+  });
+
+  describe("type filter — client type facet shared by both list endpoints", () => {
+    test("ListClientsQuerySchema accepts INDIVIDUAL and ORGANIZATION", () => {
+      expect(ListClientsQuerySchema.parse({ type: "INDIVIDUAL" }).type).toBe("INDIVIDUAL");
+      expect(ListClientsQuerySchema.parse({ type: "ORGANIZATION" }).type).toBe("ORGANIZATION");
+    });
+
+    test("ListClientsQuerySchema rejects an invalid type", () => {
+      expect(() => ListClientsQuerySchema.parse({ type: "BOGUS" })).toThrow();
     });
   });
 

@@ -1007,6 +1007,7 @@ paths:
         `GET /clients?search=technologie`
         `GET /clients?search=technologie&wilaya=Alger`
         `GET /clients?search=technologie&sortBy=computedTotal&order=desc`
+        `GET /clients?type=ORGANIZATION&minAmount=500000`
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1066,6 +1067,8 @@ paths:
           description: >
             Filter clients by wilaya. Combines with `search` and assignment
             scoping using AND semantics.
+        - $ref: "#/components/parameters/ClientTypeFilter"
+        - $ref: "#/components/parameters/MinAmountFilter"
       responses:
         "200":
           description: Page of clients with computed totals.
@@ -1084,15 +1087,24 @@ paths:
                   pagination:
                     $ref: "#/components/schemas/Pagination"
         "400":
-          description: Invalid `sortBy` or `order` enum value.
+          description: >
+            Invalid `sortBy`/`order`/`type` enum value, or a `minAmount`
+            outside the fixed preset list.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-              example:
-                status: error
-                message: "sortBy: Invalid enum value. Expected 'name' | 'computedTotal' | 'wilaya' | 'createdAt', received 'bogus'"
-                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+              examples:
+                badSortBy:
+                  value:
+                    status: error
+                    message: "sortBy: Invalid enum value. Expected 'name' | 'computedTotal' | 'wilaya' | 'createdAt', received 'bogus'"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                badMinAmount:
+                  value:
+                    status: error
+                    message: "minAmount must be one of: 100000, 200000, 500000, 1000000"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -1252,6 +1264,7 @@ paths:
         `GET /creances?search=ACC-001`
         `GET /creances?search=ACC-001&status=IN_PROGRESS`
         `GET /creances?search=ACC-001&status=IN_PROGRESS&unassigned=true`
+        `GET /creances?type=ORGANIZATION&minAmount=500000`
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1314,6 +1327,17 @@ paths:
             step 5, Track D = step 3), AND whose status is not already PAID,
             WRITTEN_OFF, or DISPUTED. This is a human review queue, not an
             automated action. Combines with the other filters.
+        - name: wilaya
+          in: query
+          required: false
+          schema:
+            type: string
+          description: >
+            Filter by the owning client's wilaya (reached through
+            `account.client`). Combines with all other filters using AND
+            semantics.
+        - $ref: "#/components/parameters/ClientTypeFilter"
+        - $ref: "#/components/parameters/MinAmountFilter"
         - name: sortBy
           in: query
           required: false
@@ -1360,8 +1384,9 @@ paths:
                     $ref: "#/components/schemas/Pagination"
         "400":
           description: >
-            Invalid query param value — a bad `status` enum, non-UUID
-            `assignedUserId`, or unrecognized `sortBy`/`order` enum.
+            Invalid query param value — a bad `status`/`type` enum,
+            non-UUID `assignedUserId`, unrecognized `sortBy`/`order` enum,
+            or a `minAmount` outside the fixed preset list.
           content:
             application/json:
               schema:
@@ -1376,6 +1401,11 @@ paths:
                   value:
                     status: error
                     message: "sortBy: Invalid enum value. Expected 'amount' | 'lastSyncedAt' | 'custcode' | 'createdAt', received 'bogus'"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                badMinAmount:
+                  value:
+                    status: error
+                    message: "minAmount must be one of: 100000, 200000, 500000, 1000000"
                     requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -1451,6 +1481,17 @@ paths:
             step 5, Track D = step 3), AND whose status is not already PAID,
             WRITTEN_OFF, or DISPUTED. This is a human review queue, not an
             automated action. Combines with the other filters.
+        - name: wilaya
+          in: query
+          required: false
+          schema:
+            type: string
+          description: >
+            Filter by the owning client's wilaya (reached through
+            `account.client`). Combines with all other filters using AND
+            semantics.
+        - $ref: "#/components/parameters/ClientTypeFilter"
+        - $ref: "#/components/parameters/MinAmountFilter"
         - name: sortBy
           in: query
           required: false
@@ -2993,6 +3034,33 @@ components:
         example: "c1a2b3d4-e5f6-4789-90ab-cdef01234567"
       description: UUID of the notification.
 
+    MinAmountFilter:
+      name: minAmount
+      in: query
+      required: false
+      schema:
+        type: integer
+        enum: [100000, 200000, 500000, 1000000]
+      description: >
+        "Amount at least X" facet filter — a fixed preset list of
+        thresholds, NOT a free-form number (any other value is rejected
+        with `400`). Shared identically by `GET /clients` and
+        `GET /creances` (`constants/amountFilters.ts`) so the two lists can
+        never drift onto different threshold sets. On `GET /clients` this
+        filters the aggregate `computedTotal` (SUM of the client's créance
+        amounts); on `GET /creances` it filters the créance's own `amount`.
+
+    ClientTypeFilter:
+      name: type
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/ClientType"
+      description: >
+        Filter by client type. On `GET /creances` this filters the owning
+        client's type (reached through `account.client`); on `GET /clients`
+        it filters the client directly.
+
   responses:
     Unauthorized:
       description: Missing, invalid, or expired session (no/garbled token or cookie).
@@ -3043,6 +3111,15 @@ components:
             requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
   schemas:
+    ClientType:
+      type: string
+      enum: [INDIVIDUAL, ORGANIZATION]
+      description: >
+        A client is either a real person (`INDIVIDUAL`) or an organization
+        (`ORGANIZATION`) — see the `Client` schema for which name fields are
+        populated per type.
+      example: ORGANIZATION
+
     UserRole:
       type: string
       enum: [ADMIN, USER]

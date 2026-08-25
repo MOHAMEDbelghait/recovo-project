@@ -2,7 +2,6 @@ import { vi } from "vitest";
 import { AppDataSource } from "../config/data-source.js";
 import { UserRole } from "../entities/User.js";
 import { ClientsService } from "../modules/clients/clients.service.js";
-import type { ListClientsQuery } from "../modules/clients/clients.types.js";
 
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
@@ -41,7 +40,15 @@ const createMockQueryBuilder = () => {
     innerJoin: vi.fn(() => qb),
     select: vi.fn(() => qb),
     addSelect: vi.fn(() => qb),
+    groupBy: vi.fn((...args: unknown[]) => {
+      pushCall("groupBy", args);
+      return qb;
+    }),
     addGroupBy: vi.fn(() => qb),
+    having: vi.fn((...args: unknown[]) => {
+      pushCall("having", args);
+      return qb;
+    }),
     orderBy: vi.fn(() => qb),
     addOrderBy: vi.fn(() => qb),
     offset: vi.fn(() => qb),
@@ -199,5 +206,73 @@ describe("ClientsService — list search", () => {
     const calls = qb.getCalls();
     expect(calls.setParameter?.some((args) => args[0] === "userId")).toBe(true);
     expect(findSearchAndWhereCall(calls)).toBeDefined();
+  });
+});
+
+describe("ClientsService — type and minAmount filters", () => {
+  let qb: ReturnType<typeof createMockQueryBuilder>;
+
+  beforeEach(() => {
+    qb = createMockQueryBuilder();
+    vi.mocked(AppDataSource.getRepository).mockReturnValue({
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    } as unknown as ReturnType<typeof AppDataSource.getRepository>);
+    vi.clearAllMocks();
+  });
+
+  const findTypeAndWhereCall = (calls: Record<string, unknown[][]>) =>
+    (calls.andWhere ?? []).find(
+      (call) => typeof call[0] === "string" && call[0].includes("client.type"),
+    );
+
+  test("type filter adds a client.type predicate", async () => {
+    await ClientsService.list(adminUser, {
+      page: 1,
+      limit: 20,
+      type: "ORGANIZATION",
+    });
+
+    const typeCall = findTypeAndWhereCall(qb.getCalls());
+    expect(typeCall).toBeDefined();
+    expect(typeCall![1]).toEqual({ type: "ORGANIZATION" });
+  });
+
+  test("no type filter when omitted", async () => {
+    await ClientsService.list(adminUser, { page: 1, limit: 20 });
+
+    expect(findTypeAndWhereCall(qb.getCalls())).toBeUndefined();
+  });
+
+  test("minAmount filter adds a HAVING clause on the aggregate computedTotal", async () => {
+    await ClientsService.list(adminUser, {
+      page: 1,
+      limit: 20,
+      minAmount: 500_000,
+    });
+
+    const calls = qb.getCalls();
+    const havingCall = (calls.having ?? [])[0];
+    expect(havingCall).toBeDefined();
+    expect(havingCall[0]).toContain("SUM(cr.amount)");
+    expect(havingCall[1]).toEqual({ minAmount: 500_000 });
+  });
+
+  test("no HAVING clause when minAmount is omitted", async () => {
+    await ClientsService.list(adminUser, { page: 1, limit: 20 });
+
+    expect(qb.getCalls().having).toBeUndefined();
+  });
+
+  test("minAmount total count uses a grouped-by-client query, not the plain count", async () => {
+    qb.getRawMany.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+
+    const result = await ClientsService.list(adminUser, {
+      page: 1,
+      limit: 20,
+      minAmount: 100_000,
+    });
+
+    expect(qb.getCount).not.toHaveBeenCalled();
+    expect(result.total).toBe(2);
   });
 });

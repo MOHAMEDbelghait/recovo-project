@@ -104,7 +104,7 @@ const list = async (
   user: UserContext,
   query: ListClientsQuery,
 ): Promise<PaginatedClients> => {
-  const { page, limit, sortBy, order, search, wilaya } = query;
+  const { page, limit, sortBy, order, search, wilaya, type, minAmount } = query;
 
   let baseQb = clientRepo().createQueryBuilder("client");
   if (!shouldBypassAssignmentScope(user.role)) {
@@ -118,6 +118,10 @@ const list = async (
 
   if (wilaya) {
     baseQb = baseQb.andWhere("client.wilaya = :wilaya", { wilaya });
+  }
+
+  if (type) {
+    baseQb = baseQb.andWhere("client.type = :type", { type });
   }
 
   // Default sort (createdAt desc, id asc tiebreaker) is preserved when sortBy
@@ -146,9 +150,32 @@ const list = async (
     rowsQb.addSelect(`client.${column}`, column).addGroupBy(`client.${column}`);
   }
 
+  // minAmount filters on the AGGREGATE computedTotal (SUM of the client's
+  // créance amounts), so it must be a HAVING clause — a plain WHERE can't
+  // reference an aggregate. Applied after the per-client GROUP BY above.
+  if (minAmount !== undefined) {
+    rowsQb.having("SUM(cr.amount) >= :minAmount", { minAmount });
+  }
+
+  // The plain baseQb.clone().getCount() has no join/aggregation, so it can't
+  // express the minAmount HAVING filter — when minAmount is set, count the
+  // same grouped-by-client query's row count instead of the cheaper plain count.
+  const totalPromise: Promise<number> =
+    minAmount === undefined
+      ? baseQb.clone().getCount()
+      : baseQb
+          .clone()
+          .innerJoin(Account, "acc", "acc.clientId = client.id")
+          .innerJoin(Creance, "cr", "cr.accountId = acc.id")
+          .select("client.id", "id")
+          .groupBy("client.id")
+          .having("SUM(cr.amount) >= :minAmount", { minAmount })
+          .getRawMany()
+          .then((matchedClients) => matchedClients.length);
+
   const [rows, total] = await Promise.all([
     rowsQb.getRawMany<Record<string, unknown>>(),
-    baseQb.clone().getCount(),
+    totalPromise,
   ]);
 
   const items: ClientSummary[] = rows.map((row) => {
