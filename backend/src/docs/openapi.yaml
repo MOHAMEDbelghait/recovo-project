@@ -270,10 +270,10 @@ tags:
       restructuring.
   - name: Notifications
     description: >
-      In-app notifications. Strictly personal: every row belongs to exactly
-      one user and every endpoint here is scoped to the caller — there is no
-      broadcast notification and no cross-user read access, so no separate
-      role gate is needed (`ADMIN` and `USER` share the same boundary).
+      In-app notifications. Every row belongs to exactly one user; list and
+      read-state endpoints remain scoped to that owner. Digest export also
+      permits ADMIN to export another user's digest after service-level
+      authorization. Notifications are never broadcast.
       Notifications are only ever created server-side (by the relance
       scheduler, the manual relance-step override, and the billing import
       pipeline) through one shared internal helper — there is no
@@ -307,7 +307,8 @@ tags:
         what `RELANCE_STEP_ADVANCED` already covers at the individual
         level), summarizing every créance assigned to that user which
         advanced during that specific run. `relatedCreanceId` is null since
-        the notification spans many créances, not one.
+        the notification spans many créances; `relatedCreanceIds` permanently
+        stores the exact ids included by that run for later export.
 
 
         The message groups créances by the **(`actionLabel`, `actor`)
@@ -331,9 +332,9 @@ tags:
         not an empty one.
 
 
-        `GET /notifications/daily-digest/export` streams the exact créances
-        behind a given day's digest as CSV/XLSX — see that endpoint for the
-        column list and sort order.
+        `GET /notifications/{id}/export` streams the ids recorded by that
+        specific digest as CSV/XLSX, so exporting an older notification never
+        substitutes a later day's scheduler results.
 
       - **`PAYMENT_LIKELY_DETECTED`** — fired by the billing-import
         pipeline (see the `Billing Import` tag) when a re-imported row shows
@@ -2743,41 +2744,32 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
-  /notifications/daily-digest/export:
+  /notifications/{id}/export:
     get:
       tags: [Notifications]
-      summary: Export today's action list behind a DAILY_ACTION_DIGEST notification
+      summary: Export the créances recorded by one daily digest
       description: >
-        Streams a CSV or XLSX file listing every créance assigned to the
-        target user whose `relanceStepUpdatedAt` falls on the current
-        server calendar day — i.e. the exact set of créances behind that
-        user's most recent `DAILY_ACTION_DIGEST` notification. No date
-        range in this pass; always "today." Streamed, not fully buffered —
-        same approach as `GET /creances/export`.
+        Streams CSV or XLSX rows for the exact créance ids permanently stored
+        in this `DAILY_ACTION_DIGEST` notification's `relatedCreanceIds`.
+        Membership is never recomputed from the current date, assignment, or
+        `relanceStepUpdatedAt`. Amount, status, action, actor, client, and
+        persisted track are read live when the export is requested. A stored
+        créance id that no longer exists is silently omitted.
 
 
-        **Columns:** `custcode`, client display name, resolved `trackId`
-        (kept as reference context even though the digest message itself no
-        longer groups by track), the créance's current `actionLabel` and
-        `actor`, current outstanding `amount`, and `status`.
+        **Columns:** `custcode`, client display name, `trackId`,
+        `actionLabel`, `actor`, current outstanding `amount`, and `status`.
+        Rows are sorted by (`actionLabel`, `actor`).
 
 
-        **Sort order:** rows are ordered by `actionLabel` first, then
-        `actor`, so every row belonging to the same (`actionLabel`, `actor`)
-        group the digest message describes is contiguous in the file, in
-        the same alphabetical order the groups would naturally read. Within
-        one group, rows keep their existing secondary order
-        (`relanceStepUpdatedAt` descending).
-
-
-        **Scoping:** defaults to the caller's own list. An `ADMIN` may pass
-        `userId` to export someone else's digest instead — the same open-
-        visibility model used elsewhere (ADMIN can see everyone's work). A
-        non-admin passing `userId` gets `403`.
+        **Visibility:** the notification owner or any `ADMIN` may export it.
+        Another `USER` receives `403`. A missing notification or a
+        notification whose type is not `DAILY_ACTION_DIGEST` returns `404`.
       security:
         - bearerAuth: []
         - cookieAuth: []
       parameters:
+        - $ref: "#/components/parameters/NotificationId"
         - name: format
           in: query
           required: true
@@ -2785,15 +2777,6 @@ paths:
             type: string
             enum: [csv, xlsx]
           description: Export format.
-        - name: userId
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
-          description: >
-            Export this user's digest instead of the caller's own.
-            ADMIN-only — a non-admin caller supplying this gets `403`.
       responses:
         "200":
           description: Streamed CSV or XLSX file.
@@ -2801,8 +2784,7 @@ paths:
             Content-Disposition:
               schema:
                 type: string
-                example: attachment; filename="daily-digest-2026-08-24.csv"
-              description: attachment header carrying the generated filename.
+                example: attachment; filename="daily-digest-510b09ec-52c1-476f-a9ad-9a180b29f6b7.csv"
           content:
             text/csv:
               schema:
@@ -2813,7 +2795,7 @@ paths:
                 type: string
                 format: binary
         "400":
-          description: Missing/unsupported `format`, or an invalid `userId`.
+          description: Invalid notification id or missing/unsupported `format`.
           content:
             application/json:
               schema:
@@ -2821,15 +2803,17 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: A non-admin caller supplied `userId` for another user.
+          description: The digest belongs to another user and the caller is not ADMIN.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-              example:
-                status: error
-                message: "Forbidden"
-                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "404":
+          description: The notification does not exist or is not a DAILY_ACTION_DIGEST.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /notifications/read-all:
     patch:
@@ -4730,9 +4714,19 @@ components:
           description: >
             The triggering créance's id for `RELANCE_STEP_ADVANCED`,
             `UNASSIGNED_CREANCE_ADVANCED`, and `PAYMENT_LIKELY_DETECTED`.
-            Always null for `DAILY_ACTION_DIGEST`, since that notification
-            summarizes many créances rather than referencing one.
+            Always null for `DAILY_ACTION_DIGEST`.
           example: "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
+        relatedCreanceIds:
+          type: [array, "null"]
+          description: >
+            Exact créance membership captured when a `DAILY_ACTION_DIGEST`
+            is created. Null for single-créance notification types.
+          items:
+            type: string
+            format: uuid
+          example:
+            - "510b09ec-52c1-476f-a9ad-9a180b29f6b7"
+            - "7fd643a5-87c8-48ef-a746-c47ecb0b79cc"
         isRead:
           type: boolean
           example: false
@@ -4745,4 +4739,4 @@ components:
           format: date-time
           example: "2026-08-24T08:37:45.849Z"
       required:
-        [id, userId, type, title, message, relatedCreanceId, isRead, readAt, createdAt]
+        [id, userId, type, title, message, relatedCreanceId, relatedCreanceIds, isRead, readAt, createdAt]

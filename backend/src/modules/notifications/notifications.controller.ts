@@ -3,7 +3,7 @@ import type { Writable } from "node:stream";
 import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { NotificationsService } from "./notifications.service.js";
 import { sendPaginated } from "../../utils/pagination.js";
-import type { DailyDigestExportQuery, ListNotificationsQuery } from "./notifications.types.js";
+import type { NotificationExportQuery, ListNotificationsQuery } from "./notifications.types.js";
 
 export const list = async (req: AuthRequest, res: Response) => {
   const query = req.query as unknown as ListNotificationsQuery;
@@ -29,11 +29,11 @@ export const markAllAsRead = async (req: AuthRequest, res: Response) => {
   res.status(200).json({ success: true, data: result });
 };
 
-export const exportDailyDigest = async (req: AuthRequest, res: Response) => {
-  const query = req.query as unknown as DailyDigestExportQuery;
-  const timestamp = new Date().toISOString().split("T")[0];
+export const exportNotification = async (req: AuthRequest, res: Response) => {
+  const query = req.query as unknown as NotificationExportQuery;
+  const notificationId = req.params.id as string;
   const extension = query.format;
-  const fileName = `daily-digest-${timestamp}.${extension}`;
+  const fileName = `daily-digest-${notificationId}.${extension}`;
 
   res.setHeader(
     "Content-Type",
@@ -41,8 +41,9 @@ export const exportDailyDigest = async (req: AuthRequest, res: Response) => {
   );
   res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
 
-  await NotificationsService.dailyDigestExport(
+  await NotificationsService.exportNotification(
     req.user!,
+    notificationId,
     query,
     res as unknown as Writable,
   );

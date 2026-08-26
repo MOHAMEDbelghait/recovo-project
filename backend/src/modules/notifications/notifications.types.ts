@@ -15,12 +15,11 @@ export const ListNotificationsQuerySchema = pageSizeSchema.extend({
 
 export type ListNotificationsQuery = z.infer<typeof ListNotificationsQuerySchema>;
 
-export const DailyDigestExportQuerySchema = z.object({
+export const NotificationExportQuerySchema = z.object({
   format: z.enum(["csv", "xlsx"]),
-  userId: z.string().uuid().optional(),
 });
 
-export type DailyDigestExportQuery = z.infer<typeof DailyDigestExportQuerySchema>;
+export type NotificationExportQuery = z.infer<typeof NotificationExportQuerySchema>;
 
 export type NotificationResponse = {
   id: string;
@@ -29,6 +28,7 @@ export type NotificationResponse = {
   title: string;
   message: string;
   relatedCreanceId: string | null;
+  relatedCreanceIds: string[] | null;
   isRead: boolean;
   readAt: Date | null;
   createdAt: Date;

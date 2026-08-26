@@ -46,7 +46,7 @@ const notifyRelanceAdvance = async (
   }
 };
 
-type AdvancedAction = { actionLabel: RelanceActionLabel; actor: ActorType };
+type AdvancedAction = { creanceId: string; actionLabel: RelanceActionLabel; actor: ActorType };
 
 /**
  * A collector cares about what action is due, not which track produced it —
@@ -85,6 +85,7 @@ const sendDailyDigests = async (
       "Daily action digest",
       message,
       null,
+      actions.map(({ creanceId }) => creanceId),
     ).catch(() => {});
   }
 };
@@ -211,7 +212,7 @@ export const runRelanceCheck = async (
 
       if (creance.assignedUserId !== null) {
         const userActions = advancedByUser.get(creance.assignedUserId) ?? [];
-        userActions.push({ actionLabel: target.actionLabel, actor: target.actor });
+        userActions.push({ creanceId: creance.id, actionLabel: target.actionLabel, actor: target.actor });
         advancedByUser.set(creance.assignedUserId, userActions);
       }
     } catch (err) {

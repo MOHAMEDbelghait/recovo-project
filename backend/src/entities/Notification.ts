@@ -26,8 +26,9 @@ const typeCheck = Object.values(NotificationType)
  * In-app notification for a single user. Notifications are never broadcast:
  * every row belongs to exactly one user and is only readable by that user.
  *
- * `relatedCreanceId` links the notification to one créance when applicable;
- * digest-style notifications may leave it null because they span many records.
+ * `relatedCreanceId` links single-créance notifications to one record.
+ * `relatedCreanceIds` permanently records the exact créance set represented by
+ * a digest notification so later exports never infer membership from live dates.
  *
  * Oracle has no native enum type and TypeORM's Oracle driver does not emit the
  * varchar+CHECK fallback, so the constraint is declared explicitly (rule 22).
@@ -62,6 +63,26 @@ export class Notification {
   @ManyToOne(() => Creance, { onDelete: "CASCADE", nullable: true })
   @JoinColumn({ name: "relatedCreanceId" })
   relatedCreance!: Creance | null;
+
+  @Column({
+    type: "clob",
+    nullable: true,
+    transformer: {
+      to: (value: string[] | null) => (value === null ? null : JSON.stringify(value)),
+      from: (value: string | null) => {
+        if (value === null) return null;
+        try {
+          const parsed: unknown = JSON.parse(value);
+          return Array.isArray(parsed) && parsed.every((id) => typeof id === "string")
+            ? parsed
+            : null;
+        } catch {
+          return null;
+        }
+      },
+    },
+  })
+  relatedCreanceIds!: string[] | null;
 
   // Oracle has no native BOOLEAN type; stored as NUMBER (1 = true, 0 = false).
   // The transformer normalizes every read to a real JS boolean regardless of

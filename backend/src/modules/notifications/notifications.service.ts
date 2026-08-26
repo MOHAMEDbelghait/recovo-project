@@ -1,4 +1,5 @@
 import type { Writable } from "node:stream";
+import { In } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
 import { RELANCE_TRACKS } from "../../constants/relance.js";
 import type { TrackId } from "../../constants/relance.js";
@@ -16,7 +17,7 @@ import { buildPaginationMeta } from "../../utils/pagination.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import type { UserContext } from "../../utils/queryScoping.js";
 import type {
-  DailyDigestExportQuery,
+  NotificationExportQuery,
   ListNotificationsQuery,
   NotificationResponse,
 } from "./notifications.types.js";
@@ -32,6 +33,7 @@ const toResponse = (notification: Notification): NotificationResponse => ({
   title: notification.title,
   message: notification.message,
   relatedCreanceId: notification.relatedCreanceId,
+  relatedCreanceIds: notification.relatedCreanceIds,
   isRead: notification.isRead,
   readAt: notification.readAt,
   createdAt: notification.createdAt,
@@ -47,6 +49,7 @@ export const createNotification = async (
   title: string,
   message: string,
   relatedCreanceId?: string | null,
+  relatedCreanceIds?: string[] | null,
 ): Promise<NotificationResponse> => {
   const notification = notificationRepo().create({
     userId,
@@ -54,6 +57,7 @@ export const createNotification = async (
     title,
     message,
     relatedCreanceId: relatedCreanceId ?? null,
+    relatedCreanceIds: relatedCreanceIds ?? null,
     isRead: false,
   });
 
@@ -177,60 +181,41 @@ const DAILY_DIGEST_COLUMNS: ExportColumn<DailyDigestRow>[] = [
   { key: "status", label: "Status", resolve: (row) => row.status },
 ];
 
-const dailyDigestExport = async (
+const exportNotification = async (
   callingUser: UserContext,
-  query: DailyDigestExportQuery,
+  notificationId: string,
+  query: NotificationExportQuery,
   writable: Writable,
 ): Promise<void> => {
-  if (query.userId !== undefined && callingUser.role !== UserRole.ADMIN) {
+  const notification = await notificationRepo().findOne({ where: { id: notificationId } });
+  if (!notification || notification.type !== NotificationType.DAILY_ACTION_DIGEST) {
+    throw new AppError("Notification not found", 404);
+  }
+  if (notification.userId !== callingUser.userId && callingUser.role !== UserRole.ADMIN) {
     throw new AppError("Forbidden", 403);
   }
 
-  const targetUserId = query.userId ?? callingUser.userId;
+  const relatedCreanceIds = notification.relatedCreanceIds ?? [];
+  const creances = relatedCreanceIds.length === 0
+    ? []
+    : await creanceRepo().find({
+        where: { id: In(relatedCreanceIds) },
+        relations: { account: { client: true } },
+      });
 
-  const now = new Date();
-  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-
-  const creances = await creanceRepo()
-    .createQueryBuilder("creance")
-    .leftJoinAndSelect("creance.account", "account")
-    .leftJoinAndSelect("account.client", "client")
-    .where("creance.assignedUserId = :targetUserId", { targetUserId })
-    .andWhere("creance.relanceStepUpdatedAt >= :startOfDay", { startOfDay })
-    .andWhere("creance.relanceStepUpdatedAt < :endOfDay", { endOfDay })
-    .orderBy("creance.relanceStepUpdatedAt", "DESC")
-    .getMany();
-
-  // actionLabel/actor are resolved in JS from each créance's persisted track +
-  // relanceStepIndex, so the actionLabel-then-actor grouping
-  // that mirrors the digest notification's (actionLabel, actor) buckets can't
-  // be expressed as a SQL ORDER BY — sorted here instead. This export is
-  // already scoped to one user's single day of activity (unlike the
-  // unbounded créance list export), so building the full row set before
-  // sorting/streaming is negligible. Array.prototype.sort is stable, so the
-  // prior relanceStepUpdatedAt DESC order is preserved as the secondary
-  // order within each (actionLabel, actor) group, unchanged from before.
   const rows = creances.map(buildDailyDigestRow).sort((a, b) => {
     const actionCompare = a.actionLabel.localeCompare(b.actionLabel);
     return actionCompare !== 0 ? actionCompare : a.actor.localeCompare(b.actor);
   });
-
-  const fetchPage = async (page: number, limit: number): Promise<DailyDigestRow[]> => {
-    return rows.slice((page - 1) * limit, (page - 1) * limit + limit);
-  };
+  const fetchPage = async (page: number, limit: number): Promise<DailyDigestRow[]> =>
+    rows.slice((page - 1) * limit, page * limit);
 
   if (query.format === "csv") {
     await writeCsv(DAILY_DIGEST_COLUMNS, fetchPage, writable);
     return;
   }
 
-  if (query.format === "xlsx") {
-    await writeXlsx(DAILY_DIGEST_COLUMNS, fetchPage, writable);
-    return;
-  }
-
-  throw new AppError("Unsupported export format", 400);
+  await writeXlsx(DAILY_DIGEST_COLUMNS, fetchPage, writable);
 };
 
 export interface PaymentLikelyPayload {
@@ -271,6 +256,6 @@ export const NotificationsService = {
   unreadCount,
   markAsRead,
   markAllAsRead,
-  dailyDigestExport,
+  exportNotification,
   notifyPaymentLikely,
 };

@@ -1,17 +1,26 @@
+import fs from "node:fs";
+import { PassThrough } from "node:stream";
+import { Decimal } from "decimal.js";
 import { vi, describe, test, expect, beforeEach } from "vitest";
 import { AppDataSource } from "../config/data-source.js";
+import { Creance } from "../entities/Creance.js";
 import { Notification, NotificationType } from "../entities/Notification.js";
-import { UserRole } from "../entities/User.js";
+import { User, UserRole } from "../entities/User.js";
 import {
   NotificationsService,
   createNotification,
 } from "../modules/notifications/notifications.service.js";
+import { RelanceSchedulerService } from "../modules/relance-scheduler/relance-scheduler.service.js";
 import { AppError } from "../utils/AppError.js";
 
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
     getRepository: vi.fn(),
   },
+}));
+
+vi.mock("../utils/auditLogger.js", () => ({
+  audit: vi.fn().mockResolvedValue(undefined),
 }));
 
 const userA = {
@@ -26,6 +35,12 @@ const userB = {
   role: UserRole.USER,
 };
 
+const admin = {
+  userId: "30000000-0000-0000-0000-000000000003",
+  username: "admin",
+  role: UserRole.ADMIN,
+};
+
 const makeNotification = (overrides: Partial<Notification> = {}): Notification => {
   const notification = new Notification();
   notification.id = "00000000-0000-0000-0000-000000000000";
@@ -34,6 +49,7 @@ const makeNotification = (overrides: Partial<Notification> = {}): Notification =
   notification.title = "Relance advanced";
   notification.message = "A créance moved to the next relance step.";
   notification.relatedCreanceId = null;
+  notification.relatedCreanceIds = null;
   notification.isRead = false;
   notification.readAt = null;
   notification.createdAt = new Date("2026-08-23T10:00:00Z");
@@ -47,7 +63,7 @@ const createMockRepo = () => {
   return {
     create: vi.fn((input: Partial<Notification>) => {
       const n = new Notification();
-      Object.assign(n, { readAt: null, relatedCreanceId: null, isRead: false }, input);
+      Object.assign(n, { readAt: null, relatedCreanceId: null, relatedCreanceIds: null, isRead: false }, input);
       return n;
     }),
     save: vi.fn((input: Notification | Notification[]) => {
@@ -130,6 +146,68 @@ let listSkip = 0;
 let listTake = 20;
 
 const mockRepo = createMockRepo();
+let schedulerRows: Creance[] = [];
+const creancesById = new Map<string, Creance>();
+const creanceRepo = {
+  find: vi.fn((options?: { where?: { id?: { _value?: string[] } } }) => {
+    const ids = options?.where?.id?._value;
+    return Promise.resolve(ids ? ids.flatMap((id) => creancesById.get(id) ?? []) : schedulerRows);
+  }),
+  update: vi.fn((where: { id: string }, values: Partial<Creance>) => {
+    const creance = creancesById.get(where.id);
+    if (creance) Object.assign(creance, values);
+    return Promise.resolve({ affected: creance ? 1 : 0 });
+  }),
+};
+const userRepo = { find: vi.fn().mockResolvedValue([]) };
+
+const makeCreance = (
+  id: string,
+  createdAt: Date,
+  relanceTrackId: Creance["relanceTrackId"] = "TRACK_B",
+): Creance => Object.assign(new Creance(), {
+  id,
+  accountId: `account-${id}`,
+  account: {
+    id: `account-${id}`,
+    custcode: `CUST-${id.slice(0, 4)}`,
+    client: {
+      id: `client-${id}`,
+      type: "INDIVIDUAL",
+      lastName: `Client-${id.slice(0, 4)}`,
+      firstName: "Test",
+      organizationName: null,
+      contactName: null,
+      nameField1: null,
+      nameField2: null,
+    },
+  },
+  assignedUserId: userA.userId,
+  amount: new Decimal(50_000),
+  originalAmount: new Decimal(50_000),
+  unpaidInvoiceCount: 1,
+  engagedAmount: new Decimal(0),
+  cardNum: null,
+  blacklistReason: null,
+  status: "PENDING",
+  writeOffReason: null,
+  writeOffAt: null,
+  lastSyncedAt: createdAt,
+  relanceTrackId,
+  relanceStepIndex: 0,
+  relanceStepUpdatedAt: null,
+  reference: null,
+  createdAt,
+  updatedAt: createdAt,
+});
+
+const streamText = async (run: (stream: PassThrough) => Promise<void>): Promise<string> => {
+  const stream = new PassThrough();
+  let output = "";
+  stream.on("data", (chunk) => { output += chunk.toString(); });
+  await run(stream);
+  return output;
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -137,9 +215,13 @@ beforeEach(() => {
   listWhere = {};
   listSkip = 0;
   listTake = 20;
+  schedulerRows = [];
+  creancesById.clear();
 
   vi.mocked(AppDataSource.getRepository).mockImplementation((entity) => {
     if (entity === Notification) return mockRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
+    if (entity === Creance) return creanceRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
+    if (entity === User) return userRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     throw new Error(`Unexpected repository requested: ${String(entity)}`);
   });
 });
@@ -250,5 +332,102 @@ describe("NotificationsService — personal scope", () => {
     expect(mockRepo.getStored().find((n) => n.id === "a-1")?.isRead).toBe(true);
     expect(mockRepo.getStored().find((n) => n.id === "a-2")?.isRead).toBe(true);
     expect(mockRepo.getStored().find((n) => n.id === "b-1")?.isRead).toBe(false);
+  });
+});
+
+describe("NotificationsService — digest export membership", () => {
+  test("routes expose notification-specific export and remove the old daily endpoint", () => {
+    const routes = fs.readFileSync(
+      new URL("../modules/notifications/notifications.routes.ts", import.meta.url),
+      "utf8",
+    );
+    expect(routes).toContain('"/:id/export"');
+    expect(routes).not.toContain('"/daily-digest/export"');
+  });
+
+  test("an older digest keeps the first scheduler run's créances after a later run", async () => {
+    const firstId = "11111111-1111-1111-1111-111111111111";
+    const secondId = "22222222-2222-2222-2222-222222222222";
+    const first = makeCreance(firstId, new Date("2026-08-01T00:00:00Z"));
+    const second = makeCreance(secondId, new Date("2026-08-20T00:00:00Z"));
+    creancesById.set(firstId, first);
+    creancesById.set(secondId, second);
+
+    schedulerRows = [first];
+    await RelanceSchedulerService.runRelanceCheck(undefined, new Date("2026-08-10T00:00:00Z"));
+    await vi.waitFor(() => {
+      expect(mockRepo.getStored().filter((n) => n.type === NotificationType.DAILY_ACTION_DIGEST)).toHaveLength(1);
+    });
+    const firstDigest = mockRepo.getStored().find((n) => n.type === NotificationType.DAILY_ACTION_DIGEST)!;
+    expect(firstDigest.relatedCreanceIds).toEqual([firstId]);
+
+    const immediate = await streamText((stream) =>
+      NotificationsService.exportNotification(userA, firstDigest.id, { format: "csv" }, stream),
+    );
+    expect(immediate).toContain("CUST-1111");
+
+    schedulerRows = [second];
+    await RelanceSchedulerService.runRelanceCheck(undefined, new Date("2026-09-01T00:00:00Z"));
+    await vi.waitFor(() => {
+      expect(mockRepo.getStored().filter((n) => n.type === NotificationType.DAILY_ACTION_DIGEST)).toHaveLength(2);
+    });
+
+    const olderExport = await streamText((stream) =>
+      NotificationsService.exportNotification(userA, firstDigest.id, { format: "csv" }, stream),
+    );
+    expect(olderExport).toContain("CUST-1111");
+    expect(olderExport).not.toContain("CUST-2222");
+  });
+
+  test("missing stored créance ids are silently skipped", async () => {
+    const existingId = "11111111-1111-1111-1111-111111111111";
+    creancesById.set(existingId, makeCreance(existingId, new Date("2026-08-01T00:00:00Z")));
+    const digest = makeNotification({
+      id: "digest-a",
+      type: NotificationType.DAILY_ACTION_DIGEST,
+      relatedCreanceIds: [existingId, "99999999-9999-9999-9999-999999999999"],
+    });
+    mockRepo.getStored().push(digest);
+
+    const output = await streamText((stream) =>
+      NotificationsService.exportNotification(userA, digest.id, { format: "csv" }, stream),
+    );
+    expect(output).toContain("CUST-1111");
+  });
+
+  test("a different USER receives 403", async () => {
+    const digest = makeNotification({
+      id: "digest-a",
+      type: NotificationType.DAILY_ACTION_DIGEST,
+      relatedCreanceIds: [],
+    });
+    mockRepo.getStored().push(digest);
+
+    await expect(
+      NotificationsService.exportNotification(userB, digest.id, { format: "csv" }, new PassThrough()),
+    ).rejects.toMatchObject({ statusCode: 403, message: "Forbidden" });
+  });
+
+  test("ADMIN can export another user's digest", async () => {
+    const digest = makeNotification({
+      id: "digest-a",
+      type: NotificationType.DAILY_ACTION_DIGEST,
+      relatedCreanceIds: [],
+    });
+    mockRepo.getStored().push(digest);
+
+    const output = await streamText((stream) =>
+      NotificationsService.exportNotification(admin, digest.id, { format: "csv" }, stream),
+    );
+    expect(output).toContain("Custcode");
+  });
+
+  test("exporting a non-digest notification returns 404", async () => {
+    const notification = makeNotification({ id: "single-a", type: NotificationType.RELANCE_STEP_ADVANCED });
+    mockRepo.getStored().push(notification);
+
+    await expect(
+      NotificationsService.exportNotification(userA, notification.id, { format: "csv" }, new PassThrough()),
+    ).rejects.toMatchObject({ statusCode: 404, message: "Notification not found" });
   });
 });
