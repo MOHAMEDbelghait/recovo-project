@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronDown, ChevronRight, DollarSign, Download, FileText, Filter, Flag, ListChecks, MapPin, Search, TriangleAlert, UserRound } from "lucide-react";
 import { getAccount } from "@/lib/api/accounts";
 import { getClient } from "@/lib/api/clients";
+import { listInteractions } from "@/lib/api/interactions";
 import { bulkAssignCreances, exportCreances, getCreance, getCreanceAssignmentSummary, listCreances, type CreanceExportFormat } from "@/lib/api/creances";
 import { listAllUsers } from "@/lib/api/users";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
@@ -95,30 +96,62 @@ const PaginationControls = ({ page, pageSize, totalPages, hasPrevious, hasNext, 
 
 type NestedCreance = ClientCreanceItem | AccountCreanceItem;
 
-function CreanceRows({ items, expandable = false }: { items: NestedCreance[]; expandable?: boolean }) {
+const interactionLabelKey = (type: "SMS" | "CALL" | "EMAIL" | "VISIT" | "COURIER" | "MISE_EN_DEMEURE") => ({ CALL: "call", EMAIL: "email", SMS: "sms", VISIT: "visit", COURIER: "courier", MISE_EN_DEMEURE: "miseEnDemeure" } as const)[type];
+
+function NestedCreanceDetails({ item }: { item: NestedCreance }) {
+  const { t } = useLocale();
+  const interactionsQuery = useQuery({ queryKey: ["interactions", item.id], queryFn: () => listInteractions(item.id) });
+  const interactions = interactionsQuery.data?.items.slice(0, 3) ?? [];
+  return <div className="border-t bg-muted/20 px-5 py-5 animate-in fade-in slide-in-from-top-1 duration-200 sm:px-7">
+    <div className="grid gap-6 lg:grid-cols-2 lg:divide-x rtl:lg:divide-x-reverse">
+      <div className="lg:pe-7">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("workflow.interactionHistory")}</h4>
+        {interactionsQuery.isLoading && <p className="mt-4 text-sm text-muted-foreground">{t("common.loading")}</p>}
+        {interactionsQuery.isError && <p className="mt-4 text-sm text-destructive">{t("workflow.interactionsLoadFailed")}</p>}
+        {!interactionsQuery.isLoading && !interactionsQuery.isError && interactions.length === 0 && <p className="mt-4 text-sm italic text-muted-foreground">{t("workflow.noInteractions")}</p>}
+        <div className="mt-2 divide-y">{interactions.map((interaction) => <div key={interaction.id} className="py-3 first:pt-2"><div className="flex items-center justify-between gap-3"><strong className="text-sm">{t(`workflow.${interactionLabelKey(interaction.type)}`)}</strong><span className="text-xs text-muted-foreground">{formatDate(interaction.createdAt)}</span></div><p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{interaction.notes}</p></div>)}</div>
+      </div>
+      <div className="space-y-3 lg:ps-7">
+        <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.originalTotal")}</span><strong className="font-mono">{formatAmount(item.originalTotal)}</strong></div>
+        <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.paidAmount")}</span><strong className="font-mono text-emerald-600">{formatAmount(item.paidAmount)}</strong></div>
+        <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.remainingAmount")}</span><strong className="font-mono">{formatAmount(item.remainingAmount)}</strong></div>
+        <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.unpaidInvoices")}</span><strong>{item.unpaidInvoiceCount}</strong></div>
+        <div className="flex justify-end border-t pt-3"><Link href={`/creances/${item.id}`} className="inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700">{t("recovery.openFile")}<ChevronRight className="size-4" /></Link></div>
+      </div>
+    </div>
+  </div>;
+}
+
+function CreanceRows({ items, expandable = false, embedded = false }: { items: NestedCreance[]; expandable?: boolean; embedded?: boolean }) {
   const { t } = useLocale();
   const [expanded, setExpanded] = useState<string | null>(null);
-  return <Card className="overflow-hidden p-0">
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  useEffect(() => {
+    if (!expanded) return;
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => rowRefs.current[expanded]?.scrollIntoView({ behavior: "smooth", block: "start" })));
+    return () => cancelAnimationFrame(frame);
+  }, [expanded]);
+  const rows = <>
     <div className="grid grid-cols-[1fr_1fr_1fr_1fr_24px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
       <span>{t("recovery.amount")}</span><span>{t("recovery.status")}</span><span>{t("recovery.assigned")}</span><span>{t("recovery.synced")}</span><span />
     </div>
     {items.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{t("recovery.noReceivables")}</div>}
-    {items.map((item) => <div key={item.id} className="border-b last:border-0">
-      <div className="grid grid-cols-[1fr_1fr_1fr_1fr_24px] items-center gap-3 px-4 py-3.5 hover:bg-red-50/50 dark:hover:bg-red-950/10">
-        <Link href={`/creances/${item.id}`} className="font-mono text-sm font-semibold hover:text-red-600">{formatAmount(item.amount)}</Link>
+    {items.map((item) => <div key={item.id} ref={(node) => { rowRefs.current[item.id] = node; }} className="scroll-mt-28 border-b last:border-0">
+      <div role={expandable ? "button" : undefined} tabIndex={expandable ? 0 : undefined} aria-expanded={expandable ? expanded === item.id : undefined} onClick={expandable ? () => setExpanded(expanded === item.id ? null : item.id) : undefined} onKeyDown={expandable ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setExpanded(expanded === item.id ? null : item.id); } } : undefined} className={cn("group grid grid-cols-[1fr_1fr_1fr_1fr_24px] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-red-50/50 dark:hover:bg-red-950/10", expandable && "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-500", expanded === item.id && "bg-red-50/65 dark:bg-red-950/20")}>
+        <Link href={`/creances/${item.id}`} onClick={(event) => event.stopPropagation()} className="w-fit font-mono text-sm font-semibold hover:text-red-600 hover:underline">{formatAmount(item.amount)}</Link>
         <StatusPill status={item.status} />
         <span className="truncate text-sm">{assignedLabel(item.assignedUserId, t("recovery.unassignedAgent"))}</span>
         <span className="text-sm text-muted-foreground">{formatDate(item.lastSyncedAt)}</span>
-        {expandable ? <button onClick={() => setExpanded(expanded === item.id ? null : item.id)} aria-label={t("recovery.showDetails")}><ChevronDown className={cn("size-4 transition", expanded === item.id && "rotate-180")} /></button> : <Link href={`/creances/${item.id}`}><ChevronRight className="size-4 text-muted-foreground" /></Link>}
+        {expandable ? <span className="flex size-7 items-center justify-center rounded-full transition-colors group-hover:bg-background" aria-label={t("recovery.showDetails")}><ChevronDown className={cn("size-4 transition-transform duration-200", expanded === item.id && "rotate-180 text-red-600")} /></span> : <Link href={`/creances/${item.id}`}><ChevronRight className="size-4 text-muted-foreground" /></Link>}
       </div>
-      {expanded === item.id && <div className="flex items-center justify-between bg-muted/30 px-10 py-4 text-sm"><span className="text-muted-foreground">{t("recovery.unpaidInvoicesCount", { count: item.unpaidInvoiceCount })}</span><Link href={`/creances/${item.id}`} className="rounded-lg bg-red-600 px-4 py-2 font-semibold text-white hover:bg-red-700">{t("recovery.openFile")}</Link></div>}
+      {expanded === item.id && <NestedCreanceDetails item={item} />}
     </div>)}
-  </Card>;
+  </>;
+  return embedded ? <div className="overflow-hidden">{rows}</div> : <Card className="overflow-hidden p-0">{rows}</Card>;
 }
 
-function ClientAccountRow({ account }: { account: ClientAccountSummary }) {
+function ClientAccountRow({ account, expanded, hasActiveAccount, onToggle }: { account: ClientAccountSummary; expanded: boolean; hasActiveAccount: boolean; onToggle: () => void }) {
   const { t } = useLocale();
-  const [expanded, setExpanded] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
   const detailsQuery = useQuery({
     queryKey: ["account", account.id],
@@ -134,27 +167,28 @@ function ClientAccountRow({ account }: { account: ClientAccountSummary }) {
     return () => cancelAnimationFrame(frame);
   }, [detailsQuery.data, expanded]);
 
-  return <div ref={accountRef} className="scroll-mt-24 border-b-2 border-red-200 last:border-0 dark:border-red-950">
-    <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className={cn("grid w-full grid-cols-[1.4fr_.8fr_1fr_1fr_28px] items-center gap-3 px-4 py-3.5 text-start transition-colors hover:bg-red-50/50 dark:hover:bg-red-950/10", expanded && "bg-red-50/70 dark:bg-red-950/20")}>
-      <span className="font-mono text-sm font-semibold text-red-600">{account.custcode}</span>
-      <span>{account.creanceCount}</span>
-      <span className="font-mono font-semibold">{formatAmount(account.total)}</span>
+  return <div ref={accountRef} className={cn("scroll-mt-28 border-b border-s-4 border-s-transparent transition-all last:border-b-0", expanded && "border-y border-y-red-200 border-s-red-600 bg-red-50/25 dark:border-y-red-900 dark:bg-red-950/10", hasActiveAccount && !expanded && "opacity-60 hover:opacity-100")}>
+    <button type="button" aria-expanded={expanded} onClick={onToggle} className={cn("grid w-full grid-cols-[1.4fr_.7fr_1fr_1fr_28px] items-center gap-4 px-5 py-4 text-start transition-colors hover:bg-red-50/40 dark:hover:bg-red-950/10", expanded && "bg-red-50/75 dark:bg-red-950/25")}>
+      <strong className="font-mono text-sm text-red-600">{account.custcode}</strong>
+      <span className="text-sm">{account.creanceCount}</span>
+      <strong className="font-mono text-sm">{formatAmount(account.total)}</strong>
       <StatusPill status={account.status} />
-      <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", expanded && "rotate-180")} />
+      <ChevronDown className={cn("size-4 text-muted-foreground transition-transform duration-200", expanded && "rotate-180 text-red-600")} />
     </button>
-    {expanded && <div className="space-y-4 border-t bg-muted/20 p-4 sm:p-5">
+    {expanded && <div className="space-y-5 border-t bg-muted/15 px-5 py-5 animate-in fade-in slide-in-from-top-1 duration-200 sm:px-7">
       {detailsQuery.isLoading && <div className="h-24 animate-pulse rounded-xl bg-muted" />}
       {detailsQuery.isError && <ErrorState message={detailsQuery.error instanceof Error ? detailsQuery.error.message : undefined} />}
       {detailsQuery.data && <>
-        <div className="grid gap-4 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="flex items-center gap-2 border-b border-red-100 pb-3 text-sm dark:border-red-950"><span className="size-2 rounded-full bg-red-600" /><span className="font-medium text-muted-foreground">Custcode</span><strong className="font-mono text-red-600">{detailsQuery.data.custcode}</strong></div>
+        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4 xl:[&>div:not(:first-child)]:border-s xl:[&>div:not(:first-child)]:ps-6">
           <Info label="Custcode" value={detailsQuery.data.custcode} />
           <Info label={t("recovery.commercialCode")} value={detailsQuery.data.commercialCode ?? "—"} />
           <Info label={t("recovery.activation")} value={formatDate(detailsQuery.data.accountActiveDate)} />
           <Info label={t("recovery.paidInvoices")} value={detailsQuery.data.paidInvoiceCount?.toString() ?? "—"} />
         </div>
-        <div>
-          <h3 className="mb-3 font-semibold">{t("recovery.accountReceivables")} <span className="ms-2 text-sm font-normal text-muted-foreground">{detailsQuery.data.creances.length}</span></h3>
-          <CreanceRows items={detailsQuery.data.creances} expandable />
+        <div className="overflow-hidden border-t pt-4">
+          <h3 className="pb-3 font-semibold">{t("recovery.accountReceivables")} <span className="ms-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-600 dark:bg-red-950/40 dark:text-red-300">{detailsQuery.data.creances.length}</span></h3>
+          <CreanceRows items={detailsQuery.data.creances} expandable embedded />
         </div>
       </>}
     </div>}
@@ -164,6 +198,7 @@ function ClientAccountRow({ account }: { account: ClientAccountSummary }) {
 export function ClientRecoveryPage() {
   const { t } = useLocale();
   const { id } = useParams<{ id: string }>();
+  const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
   const query = useQuery({ queryKey: ["client", id], queryFn: () => getClient(id), enabled: Boolean(id) });
   if (query.isLoading) return <Loading />;
   if (!query.data) return <ErrorState message={query.error instanceof Error ? query.error.message : undefined} />;
@@ -177,7 +212,7 @@ export function ClientRecoveryPage() {
       <div className="flex flex-wrap gap-3"><Metric label={t("recovery.totalDue")} value={formatAmount(client.computedTotal)} accent /><Metric label={t("recovery.accounts")} value={String(client.accounts.length)} /><Metric label={t("recovery.receivables")} value={String(client.creances.length)} /></div>
     </div>
     <Card><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5"><Info label={t("recovery.type")} value={client.type === "ORGANIZATION" ? t("recovery.organization") : t("recovery.individual")} /><Info label={t("recovery.contact")} value={client.contactName ?? "—"} /><Info label={t("recovery.wilaya")} value={client.wilaya ?? "—"} /><Info label={t("recovery.address")} value={client.address ?? "—"} /><Info label={t("recovery.createdOn")} value={formatDate(client.createdAt)} /></div></Card>
-    <section><h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Building2 className="size-5 text-red-600" />{t("recovery.accounts")} <span className="text-sm font-normal text-muted-foreground">{client.accounts.length}</span></h2><Card className="overflow-hidden p-0"><div className="grid grid-cols-[1.4fr_.8fr_1fr_1fr_28px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase text-muted-foreground"><span>Custcode</span><span>{t("recovery.receivables")}</span><span>{t("recovery.totalDue")}</span><span>{t("recovery.status")}</span><span /></div>{client.accounts.map((account) => <ClientAccountRow key={account.id} account={account} />)}</Card></section>
+    <section><Card className="overflow-hidden p-0"><div className="flex items-center gap-2 border-b px-5 py-4 font-semibold"><Building2 className="size-5 text-red-600" />{t("recovery.accounts")} <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{client.accounts.length}</span></div><div className="grid grid-cols-[1.4fr_.7fr_1fr_1fr_28px] gap-4 border-b bg-muted/45 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><span>Custcode</span><span>{t("recovery.receivables")}</span><span>{t("recovery.totalDue")}</span><span>{t("recovery.status")}</span><span /></div>{client.accounts.map((account) => <ClientAccountRow key={account.id} account={account} expanded={expandedAccountId === account.id} hasActiveAccount={expandedAccountId !== null} onToggle={() => setExpandedAccountId((current) => current === account.id ? null : account.id)} />)}</Card></section>
   </div>;
 }
 
@@ -227,7 +262,7 @@ export function CreanceRecoveryPage() {
   const canWriteAssignedWork = user?.role === UserRole.ADMIN || item.assignedUserId === user?.id;
   return <div className="space-y-5">
     <div className="text-sm text-muted-foreground"><Link href={client ? `/clients/${client.id}` : "/clients"} className="text-red-600">{client?.displayName ?? "Clients"}</Link><span className="mx-2">›</span>{dossier}</div>
-    <Card><div className="flex flex-wrap items-start justify-between gap-5"><div><div className="flex items-center gap-3"><h1 className="font-mono text-2xl font-bold">{dossier}</h1><StatusPill status={item.status} /></div><p className="mt-2 text-sm"><Link href={`/clients/${client?.id}`} className="font-medium text-red-600">{client?.displayName ?? "—"}</Link><span className="mx-2 text-muted-foreground">·</span><Link href={`/accounts/${item.account?.id}`} className="font-mono text-muted-foreground">{item.account?.custcode ?? "—"}</Link></p></div><div className="flex flex-wrap justify-end gap-2"><span className="h-fit rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t("recovery.track", { track: item.resolvedTrackId.replace("TRACK_", "") })}</span><CreanceActions creance={item} /></div></div><div className="mt-5 flex flex-wrap gap-3"><Metric label={t("recovery.originalTotal")} value={formatAmount(item.originalTotal)} /><Metric label={t("recovery.paidAmount")} value={formatAmount(item.paidAmount)} /><Metric label={t("recovery.remainingAmount")} value={formatAmount(item.remainingAmount)} accent /><Metric label={t("recovery.unpaidInvoices")} value={String(item.unpaidInvoiceCount)} /><Metric label={t("recovery.synced")} value={formatDate(item.lastSyncedAt)} /></div></Card>
+    <Card><div className="flex flex-wrap items-start justify-between gap-5"><div><div className="flex items-center gap-3"><h1 className="font-mono text-2xl font-bold">{dossier}</h1><StatusPill status={item.status} /></div><p className="mt-2 text-sm"><Link href={`/clients/${client?.id}`} className="font-medium text-red-600">{client?.displayName ?? "—"}</Link><span className="mx-2 text-muted-foreground">·</span><Link href={`/accounts/${item.account?.id}`} className="font-mono text-muted-foreground">{item.account?.custcode ?? "—"}</Link></p></div><div className="flex flex-wrap justify-end gap-2"><span className="h-fit rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span><CreanceActions creance={item} /></div></div><div className="mt-5 flex flex-wrap gap-3"><Metric label={t("recovery.originalTotal")} value={formatAmount(item.originalTotal)} /><Metric label={t("recovery.paidAmount")} value={formatAmount(item.paidAmount)} /><Metric label={t("recovery.remainingAmount")} value={formatAmount(item.remainingAmount)} accent /><Metric label={t("recovery.unpaidInvoices")} value={String(item.unpaidInvoiceCount)} /><Metric label={t("recovery.synced")} value={formatDate(item.lastSyncedAt)} /></div></Card>
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]"><div className="space-y-5"><Card><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{t("recovery.recoveryProgress")}</h2><span className="text-xs text-muted-foreground">{t("recovery.daysSinceCreation", { count: item.relanceProgress.daysSinceCreation })}</span></div><Timeline steps={item.relanceProgress.steps} nextPercent={item.relanceProgress.nextStep?.progressPercent ?? null} />{item.relanceProgress.nextStep && <div className="mt-5 rounded-lg border border-red-100 bg-red-50/60 p-3 text-sm dark:border-red-950 dark:bg-red-950/20"><span className="font-semibold">{t("recovery.nextStep")}</span> {t(ACTION_KEYS[item.relanceProgress.nextStep.actionLabel])} · {ACTOR_KEYS[item.relanceProgress.nextStep.actor] ? t(ACTOR_KEYS[item.relanceProgress.nextStep.actor]!) : item.relanceProgress.nextStep.actor} · {t("recovery.inDays", { count: item.relanceProgress.nextStep.daysRemaining })}</div>}</Card><Card><InteractionsPanel creanceId={item.id} canAdd={canWriteAssignedWork} /></Card><Card><h2 className="mb-4 font-semibold">{t("recovery.documents")}</h2><CreanceDocuments creanceId={item.id} canUpload={canWriteAssignedWork} /></Card></div>
       <aside className="space-y-5"><Card><h2 className="font-semibold">{t("recovery.fileInformation")}</h2><div className="mt-4 space-y-3"><Info label={t("recovery.createdOn")} value={formatDate(item.createdAt)} /></div></Card><Card><h2 className="font-semibold">{t("recovery.clientInformation")}</h2>{clientDetailsQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">{t("common.loading")}</p> : clientDetailsQuery.isError ? <p className="mt-4 text-sm text-destructive">{t("recovery.loadError")}</p> : <div className="mt-4 space-y-3"><Info label={t("recovery.clientUuid")} value={clientDetails?.id ?? "—"} /><Info label={t("recovery.type")} value={clientDetails?.type === "ORGANIZATION" ? t("recovery.organization") : clientDetails?.type === "INDIVIDUAL" ? t("recovery.individual") : "—"} /><Info label={t("recovery.registryNumber")} value={clientDetails?.registryNumber ?? "—"} /><Info label={t("recovery.contact")} value={clientDetails?.contactName ?? "—"} /><Info label={t("recovery.wilaya")} value={clientDetails?.wilaya ?? "—"} /><Info label={t("recovery.address")} value={clientDetails?.address ?? "—"} /></div>}</Card><Card><h2 className="font-semibold">{t("recovery.accountInformation")}</h2>{accountDetailsQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">{t("common.loading")}</p> : accountDetailsQuery.isError ? <p className="mt-4 text-sm text-destructive">{t("recovery.loadError")}</p> : <div className="mt-4 space-y-3"><Info label={t("recovery.commercialCode")} value={accountDetails?.commercialCode ?? "—"} /><Info label={t("recovery.accountGroup")} value={accountDetails?.csGroup ?? "—"} /><Info label={t("recovery.activation")} value={formatDate(accountDetails?.accountActiveDate)} /><Info label={t("recovery.totalInvoices")} value={formatAmount(accountDetails?.totalFactureRaw)} /><Info label={t("recovery.directPaymentInvoices")} value={formatAmount(accountDetails?.totalFactureDp)} /><Info label={t("recovery.collectionInvoices")} value={formatAmount(accountDetails?.totalFactureCo)} /><Info label={t("recovery.paidInvoices")} value={accountDetails?.paidInvoiceCount?.toString() ?? "—"} /><Info label={t("recovery.totalGuarantees")} value={formatAmount(accountDetails?.totalGcRaw)} /></div>}</Card><Card><h2 className="font-semibold">{t("recovery.assignment")}</h2><div className="mt-4 flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-full bg-red-600 font-semibold text-white">{agentName === t("recovery.unassignedAgent") ? "?" : agentName.charAt(0).toUpperCase()}</span><div><div className="font-semibold">{agentName}</div><div className="text-xs text-muted-foreground">{t("recovery.recoveryAgent")}</div></div></div></Card></aside></div>
   </div>;
@@ -385,7 +420,7 @@ export function CreancesRecoveryPage() {
       {rows.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{t("recovery.noFilterMatch")}</div>}
       {rows.map((item: CreanceFull) => <div key={item.id} data-creance-id={item.id} className={cn("grid items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10", selectionEnabled ? "grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_24px]" : "grid-cols-[1.4fr_1fr_1fr_1fr_1fr_24px]")}>
         {selectionEnabled && <span><input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelection(item.id)} aria-label={t("recovery.selectReceivable", { reference: item.account?.custcode ?? "—" })} className="size-4 accent-red-600" /></span>}
-        <Link href={`/creances/${item.id}`} onClick={() => rememberScrollPosition(item.id)} className="contents"><span className="flex min-w-0 items-center gap-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">{(item.account?.client.displayName?.trim().charAt(0) || "?").toUpperCase()}</span><span className="truncate font-medium">{item.account?.client.displayName ?? "—"}</span></span><span className="font-mono text-red-600">{item.account?.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.resolvedTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>
+        <Link href={`/creances/${item.id}`} onClick={() => rememberScrollPosition(item.id)} className="contents"><span className="flex min-w-0 items-center gap-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">{(item.account?.client.displayName?.trim().charAt(0) || "?").toUpperCase()}</span><span className="truncate font-medium">{item.account?.client.displayName ?? "—"}</span></span><span className="font-mono text-red-600">{item.account?.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>
       </div>)}
     </Card>
     <PaginationControls page={page} pageSize={pageSize} totalPages={query.data.pagination.totalPages} hasPrevious={query.data.pagination.hasPrevious} hasNext={query.data.pagination.hasNext} onPageChange={setPage} onPageSizeChange={(value) => { setPageSize(value); setPage(1); }} />

@@ -94,7 +94,7 @@ export interface CreanceFull {
   createdAt: string;
   updatedAt: string;
   relanceStepIndex?: number;
-  resolvedTrackId: RelanceTrackId;
+  relanceTrackId: RelanceTrackId;
 }
 
 export type CreanceDetail = CreanceFull & { relanceProgress: RelanceProgress };
