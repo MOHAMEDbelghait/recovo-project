@@ -3,8 +3,8 @@ info:
   title: Web Project API
   description: >
     API for authentication, user (whitelist) management, billing-export
-    import, assignment-scoped client/account/créance reads, créance
-    (re)assignment, créance document upload/download backed by
+    import, client/account/créance reads with endpoint-specific assignment
+    scoping, créance (re)assignment, créance document upload/download backed by
     SeaweedFS, relance-track scheduling based on aging, créance
     status/blacklist updates, manual relance-step override, interactions,
     in-app notifications with a daily-action-digest export, and audit
@@ -41,6 +41,13 @@ info:
       one créance per account except the documented defensive self-heal
       case.
 
+    Detail reads by id for clients, accounts, and créances are open to every
+    authenticated user regardless of assignment. Client and créance list
+    defaults remain assignment-scoped for USER, while explicit assignment
+    filters are honored for every role. Writes retain their documented
+    assignment and role gates.
+
+
     See `Account` and `Creance` schemas for the unconfirmed account
     rollup-status priority. See the `Relance Scheduler` tag description
     for the full relance track model (track selection, the four step
@@ -70,15 +77,15 @@ tags:
       fails the import row.
   - name: Clients
     description: >
-      Assignment-scoped reads over imported clients and their créances.
-      Not role-gated: any authenticated user may call these, but a client is
-      only visible when at least one of its créances is assigned to the
-      caller.
+      Authenticated reads over imported clients and their créances. The list
+      is assignment-scoped by default for USER, but detail reads are open:
+      any authenticated user may fetch any existing client by id, including
+      all nested accounts and créances, regardless of assignment.
   - name: Accounts
     description: >
-      Assignment-scoped reads over imported accounts. Not role-gated: any
-      authenticated user may call these, but an account is only visible when
-      at least one of its créances is assigned to the caller.
+      Open detail reads over imported accounts. Any authenticated user may
+      fetch any existing account by id, including all of its créances,
+      regardless of assignment.
   - name: Créances
     description: >
       Assignment-scoped créance listing, export, ADMIN-level
@@ -86,8 +93,10 @@ tags:
       ADMIN manual relance-step override. Listing is not
       role-gated — ADMIN see every créance and may filter by
       assignee, while USER only ever sees créances assigned to them.
-      Assignment and status/blacklist edits are gated to ADMIN only
-      (ADMIN cannot assign or edit status); the relance-step override is
+      Detail reads are open to every authenticated user, including reads of
+      another user's assigned créance; those cross-user USER reads emit a
+      `CREANCE_VIEWED_OTHER_USER` audit entry. Assignment,
+      status/blacklist/write-off edits, and manual relance-step override are
       gated to ADMIN.
 
 
@@ -100,18 +109,19 @@ tags:
     description: >
       Documents attached to a créance (one créance, many documents). File
       bytes live in SeaweedFS (reached through its Filer API); only the
-      metadata record is stored in the database. Access follows the exact
-      same assignment scoping as créances — a USER not assigned to the
-      créance gets the same 404 as for a nonexistent créance, and
-      ADMIN bypass the check.
+      metadata record is stored in the database. Any authenticated user may
+      list or download documents for any existing créance. Upload remains
+      assignment-restricted for USER, while ADMIN bypasses that write check.
   - name: Interactions
     description: >
       Contact attempts (`SMS`, `CALL`, `EMAIL`, `VISIT`, `COURIER`,
       `MISE_EN_DEMEURE`) logged against a créance — see the
-      `InteractionType` schema for what each value means. No extra role
-      gate: anyone who can access the parent créance may list or create
-      interactions. Logging a promised amount and date together on a
-      PENDING/IN_PROGRESS créance may side-effect the status to PROMISED.
+      `InteractionType` schema for what each value means. Any authenticated
+      user may list interactions for an existing parent créance; creation is
+      restricted to its assignee or ADMIN, and editing is restricted to the
+      interaction's creator or ADMIN. Logging a promised amount and date
+      together on a PENDING/IN_PROGRESS créance may side-effect the status to
+      PROMISED.
   - name: Audit Logs
     description: >
       Append-only audit trail written by backend actions. ADMIN-only read
@@ -1178,15 +1188,11 @@ paths:
         status.
 
 
-        **Assignment-scoped, not role-gated** (matches the `Accounts` tag
-        description): a `USER` only sees the account if at least one of its
-        créances is assigned to them; `ADMIN` bypasses this check. Once
-        visible, the nested créance list itself is NOT filtered further — a
-        collector working an account sees every créance on it, not just
-        their own assigned ones. A genuinely non-existent account id AND an
-        out-of-scope account (a `USER` with no assigned créance on it) both
-        return the same `404` — never `403` — so a scoped-out caller cannot
-        distinguish "doesn't exist" from "not yours."
+        **Open to every authenticated user:** assignment is not checked for
+        this detail read. A USER may fetch any existing account by id and
+        receives its complete nested créance list, matching client and
+        créance detail visibility. Only a genuinely nonexistent account id
+        returns `404`.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1218,10 +1224,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          description: >
-            No account with this id exists, OR the caller is a `USER` with
-            no assigned créance on this account (out-of-scope reads return
-            404, not 403 — see description above).
+          description: No account with this id exists.
           content:
             application/json:
               schema:
@@ -1734,9 +1737,11 @@ paths:
       tags: [Créances]
       summary: Assign or reassign a créance to a user
       description: >
-        Sets `assignedUserId` on the créance, which drives all read scoping
-        for USER callers (créance list, client visibility, document access).
-        Gated to ADMIN only (ADMIN cannot assign). The target user must
+        Sets `assignedUserId` on the créance, which drives default USER list
+        scoping and assignment-restricted writes such as interaction creation
+        and document upload. Client/créance detail reads and document reads are
+        open to any authenticated user.
+        Gated to ADMIN only (USER cannot assign). The target user must
         exist and be active. Audited as CREANCE_REASSIGNED with the previous
         and new assignee.
 
@@ -1832,7 +1837,7 @@ paths:
       summary: Bulk assign créances to a user
       description: >
         Sets `assignedUserId` on multiple créances in a single atomic
-        operation. Gated to ADMIN only (ADMIN cannot assign). The
+        operation. Gated to ADMIN only (USER cannot assign). The
         target user must exist and be active. All requested créances must
         exist; if any are missing the entire operation is rolled back and no
         assignments are changed.
@@ -3128,8 +3133,8 @@ components:
         `shouldBypassAssignmentScope` and the per-route `requireRole` gates):
 
 
-        - **ADMIN** — bypasses assignment-based read scoping (sees all
-          clients/créances/documents). Gates user-management endpoints
+        - **ADMIN** — sees all list results by default and may perform gated
+          administrative actions. Gates user-management endpoints
           (`/users` CRUD), audit-log reads, billing import, créance
           (re)assignment and bulk assignment, créance status/blacklist edits,
           and the relance-scheduler manual trigger.
@@ -3140,9 +3145,9 @@ components:
           users.
 
 
-        ADMIN bypasses all assignment-based read scoping; USER is scoped by
-        default but can deliberately view other users' work via explicit
-        filters or direct id fetches.
+        Detail reads by id are open to both roles. USER list results are
+        assignment-scoped by default but can deliberately browse other users'
+        work through explicit filters.
       example: ADMIN
 
     User:
@@ -3705,7 +3710,7 @@ components:
         assignedUserId:
           type: [string, "null"]
           format: uuid
-          description: The user this créance is assigned to; drives all read scoping.
+          description: The assigned user; drives default list scoping and assignment-gated writes, not detail reads by id.
           example: "1107b912-331c-4319-8c28-e987ef0234b9"
         lastSyncedAt:
           type: string

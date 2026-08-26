@@ -61,8 +61,8 @@ export class Creance {
   @JoinColumn({ name: "accountId" })
   account!: Account;
 
-  // Drives the per-user access boundary: services must filter every read/write
-  // on this entity by assignedUserId = req.user!.userId (rule 7).
+  // Drives default USER list scoping and assignment-gated writes. Detail reads
+  // by id remain open to every authenticated user (rule 7).
   @Index()
   @Column({ type: "varchar2", length: 36, nullable: true })
   assignedUserId!: string | null;

@@ -198,27 +198,22 @@ const list = async (
  * section) AND a flattened `creances[]` list (UI "Toutes les créances"
  * section). Both views are used on the same page — this is not redundant.
  *
- * Scoping (unchanged from before the Account restructure in behavior, just
- * re-pointed through the new join):
- * - ADMIN sees every account + every créance, including accounts
- *   with 0 créances (which don't occur by construction but are handled).
- * - USER is scoped strictly to créances assigned to their userId. The client
- *   is visible iff at least one of its créances is assigned (404, not 403,
- *   otherwise — same pattern used everywhere else in this project). The
- *   `accounts[]` summary for a USER is derived from their assigned créances
- *   only, so unassigned accounts/totals never leak to a scoped caller.
+ * Detail reads follow the broad-read policy: any authenticated user may fetch
+ * any existing client by id, regardless of assignment, and receives all of the
+ * client's créances and their account summaries. ADMIN additionally includes
+ * defensive account skeletons with zero créances; those do not occur through
+ * the current import flow.
  *
- * `computedTotal` stays exactly as before: SUM across ALL of the client's
- * créances visible to the caller (all of them for ADMIN, assigned
- * ones for USER), computed at query time, never cached.
+ * `computedTotal` is the SUM across all of the client's créances, computed at
+ * query time and never cached.
  */
 const getById = async (user: UserContext, clientId: string): Promise<ClientDetail> => {
   const bypassScope = shouldBypassAssignmentScope(user.role);
 
-  // One round trip: client + (ADMIN only) all accounts skeleton + scoped créances.
-  // For USER, accounts[] is derived from scoped créances only, so we don't
-  // load the all-accounts skeleton — that would surface account custcodes the
-  // caller has no assigned créance on (a scoping leak).
+  // One round trip: client + (ADMIN only) defensive zero-créance account
+  // skeletons + every créance belonging to the client. USER receives the same
+  // real account/créance data; the skeleton branch only covers an import state
+  // that does not currently occur.
   const [client, allAccounts, scopedCreances] = await Promise.all([
     clientRepo().findOne({ where: { id: clientId } }),
     bypassScope
@@ -255,7 +250,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
   // Detail reads are open to any authenticated user; the nested lists below
   // are no longer filtered by the caller's assignment.
 
-  // Group scoped créances by account to compute per-account summaries.
+  // Group the client's créances by account to compute per-account summaries.
   const creancesByAccount = new Map<
     string,
     { custcode: string; creances: typeof scopedCreances }
@@ -270,9 +265,9 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     entry.creances.push(creance);
   }
 
-  // accounts[]: for ADMIN, start from the full account skeleton (so accounts
-  // with 0 créances still appear); for USER, only accounts with assigned
-  // créances. Both paths then enrich from the grouped créances.
+  // ADMIN starts from the defensive full account skeleton so zero-créance
+  // accounts still appear. USER derives the same current account set from all
+  // client créances; current imports always create accounts with a créance.
   const accountRows = bypassScope
     ? allAccounts.map((acc) => ({
         id: acc.id,
@@ -298,8 +293,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     // Stable order by custcode — matches the creances[] ordering below.
     .sort((a, b) => a.custcode.localeCompare(b.custcode));
 
-  // Client-level computedTotal: SUM across ALL scoped créances (unchanged
-  // behavior — all for ADMIN, assigned for USER).
+  // Client-level computedTotal: SUM across all of the client's créances.
   const computedTotal = scopedCreances
     .reduce((sum, creance) => sum.plus(creance.amount), new Decimal(0))
     .toFixed(2);

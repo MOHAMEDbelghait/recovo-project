@@ -7,9 +7,8 @@ export interface UserContext {
 }
 
 /**
- * Returns true if the requesting user's role bypasses assignment-based
- * read scoping (ADMIN), granting visibility to all items. USER role returns
- * false, restricting reads to items assigned to the user.
+ * Returns true when a role bypasses assignment gates used by default list
+ * scopes and protected writes. Detail reads by id do not use this helper.
  */
 export const shouldBypassAssignmentScope = (role: UserRole): boolean => {
   return role === UserRole.ADMIN;

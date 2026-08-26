@@ -6,9 +6,8 @@ import * as ClientsController from "./clients.controller.js";
 
 const router = Router();
 
-// No role gate: visibility is assignment-scoped inside ClientsService — a
-// client only surfaces when one of its créances is assigned to the caller
-// (rules 7/9).
+// No role gate. The list defaults to the caller's assignments for USER, while
+// detail reads by id are open to any authenticated user (rules 7/9).
 router.use(protect);
 
 router.get("/", validateQuery(ListClientsQuerySchema), ClientsController.list);

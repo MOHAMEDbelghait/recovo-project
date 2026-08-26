@@ -1,13 +1,9 @@
 import { vi, describe, test, expect } from "vitest";
 import { UserRole } from "../entities/User.js";
-import { shouldBypassAssignmentScope } from "../utils/queryScoping.js";
 
-// AccountsService.getById hits the DB; we mock the DataSource so the test
-// exercises the scoping decision logic (which throws AppError 404 when a USER
-// has no assigned créance on the account) without needing a real Oracle
-// connection. The mock returns empty creance lists, so a USER always lands on
-// the "no assigned créance → 404" branch — which is the scoping guarantee we
-// want to pin.
+// AccountsService.getById hits the DB; the DataSource mock returns an existing
+// account with no créances so this test pins open detail visibility without a
+// real Oracle connection.
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
     getRepository: vi.fn(() => ({
@@ -41,9 +37,8 @@ vi.mock("../config/data-source.js", () => ({
 }));
 
 import { AccountsService } from "../modules/accounts/accounts.service.js";
-import { AppError } from "../utils/AppError.js";
 
-describe("Accounts module — GET /api/accounts/:id scoping (404, not 403)", () => {
+describe("Accounts module — GET /api/accounts/:id open visibility", () => {
   const userWithNoAssignment = {
     userId: "00000000-0000-0000-0000-000000000001",
     username: "collector_unassigned",
@@ -62,17 +57,15 @@ describe("Accounts module — GET /api/accounts/:id scoping (404, not 403)", () 
     role: UserRole.ADMIN,
   };
 
-  test("USER with no assigned créance on the account gets 404, not 403", async () => {
-    expect.assertions(2);
-    try {
-      await AccountsService.getById(userWithNoAssignment, "acc-1");
-    } catch (err) {
-      expect(err).toBeInstanceOf(AppError);
-      expect((err as AppError).statusCode).toBe(404);
-    }
+  test("USER with no assigned créance can fetch the account", async () => {
+    const result = await AccountsService.getById(userWithNoAssignment, "acc-1");
+    expect(result.id).toBe("acc-1");
+    expect(result.creances).toEqual([]);
+    expect(result.creanceCount).toBe(0);
+    expect(result.status).toBe(null);
   });
 
-  test("ADMIN bypasses assignment scope — returns the account even with 0 assigned créances", async () => {
+  test("ADMIN can fetch the account even with 0 assigned créances", async () => {
     const result = await AccountsService.getById(admin, "acc-1");
     expect(result.id).toBe("acc-1");
     expect(result.creances).toEqual([]);
@@ -81,13 +74,8 @@ describe("Accounts module — GET /api/accounts/:id scoping (404, not 403)", () 
     expect(result.status).toBe(null);
   });
 
-  test("Another ADMIN bypasses assignment scope — returns the account even with 0 assigned créances", async () => {
+  test("Another ADMIN can fetch the account even with 0 assigned créances", async () => {
     const result = await AccountsService.getById(anotherAdmin, "acc-1");
     expect(result.id).toBe("acc-1");
-  });
-
-  test("shouldBypassAssignmentScope is the gate the service relies on (parity with clients/creances)", () => {
-    expect(shouldBypassAssignmentScope(UserRole.USER)).toBe(false);
-    expect(shouldBypassAssignmentScope(UserRole.ADMIN)).toBe(true);
   });
 });

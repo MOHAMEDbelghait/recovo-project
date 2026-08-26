@@ -6,7 +6,7 @@ import { Creance } from "../../entities/Creance.js";
 import { AppError } from "../../utils/AppError.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
-import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
+import type { UserContext } from "../../utils/queryScoping.js";
 import type { AccountCreanceItem, AccountDetail } from "./accounts.types.js";
 
 const accountRepo = () => AppDataSource.getRepository(Account);
@@ -16,21 +16,16 @@ const creanceRepo = () => AppDataSource.getRepository(Creance);
  * Account detail — mirrors how `ClientDetail` returns `creances[]` today: one
  * account's own fields plus the full list of its own créances.
  *
- * Scoping (same pattern used everywhere else in this project — 404, not 403,
- * when out of scope): an account is visible to a USER iff at least one of its
- * créances is assigned to the caller. ADMIN bypasses this check.
+ * Detail visibility follows the broad-read policy used by clients and
+ * créances: any authenticated user may fetch any existing account by id,
+ * regardless of assignment. Only a genuinely nonexistent account returns 404.
  *
  * `computedTotal` is SUM of this account's créance amounts, computed at query
  * time, never cached. `status` is the account rollup status derived from its
  * créances' statuses via `ACCOUNT_ROLLUP_STATUS_PRIORITY` (see that constant
  * for the unconfirmed-priority caveat).
  */
-const getById = async (user: UserContext, accountId: string): Promise<AccountDetail> => {
-  // Visibility is assignment-scoped (see docstring above): a USER only sees
-  // the account at all if at least one of its créances is assigned to them.
-  // Once visible, the nested créance list itself is NOT filtered further —
-  // a collector working an account sees every créance on it, not just their
-  // own assigned ones. ADMIN bypasses the visibility check entirely.
+const getById = async (_user: UserContext, accountId: string): Promise<AccountDetail> => {
   const [account, allCreances] = await Promise.all([
     accountRepo().findOne({
       where: { id: accountId },
@@ -80,16 +75,6 @@ const getById = async (user: UserContext, accountId: string): Promise<AccountDet
   ]);
 
   if (!account) {
-    throw new AppError("Account not found", 404);
-  }
-
-  // Out-of-scope accounts return 404, not 403, matching the pattern used
-  // everywhere else in this project (rules 7/9) — a USER with no assigned
-  // créance on this account gets the same response as a truly missing one.
-  if (
-    !shouldBypassAssignmentScope(user.role) &&
-    !allCreances.some((creance) => creance.assignedUserId === user.userId)
-  ) {
     throw new AppError("Account not found", 404);
   }
 

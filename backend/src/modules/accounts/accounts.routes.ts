@@ -6,10 +6,8 @@ import { AccountIdParamsSchema } from "./accounts.types.js";
 
 const router = Router();
 
-// No role gate: visibility is assignment-scoped inside AccountsService — an
-// account only surfaces when at least one of its créances is assigned to the
-// caller (rules 7/9). Out-of-scope returns 404, not 403, matching the
-// client-detail pattern used everywhere else in this project.
+// No role or assignment gate: any authenticated user may fetch any existing
+// account by id, matching client and créance detail visibility (rules 7/9).
 router.use(protect);
 
 router.get("/:id", validateParams(AccountIdParamsSchema), AccountsController.getById);

@@ -132,9 +132,14 @@ Access user properties via `req.user!.userId`, `req.user!.username`, etc.
 
 Never use `req.user.id` — it is strictly mapped to `req.user.userId`.
 
-`req.user` includes `userId`, `username`, and `role`. Use `requireRole(...)` from `rbac.middleware.ts` to gate ADMIN-only endpoints (e.g. user management). Only `ADMIN` and `USER` roles exist; `ADMIN` has full application access while `USER` is scoped to assigned créances.
+`req.user` includes `userId`, `username`, and `role`. Use `requireRole(...)` from `rbac.middleware.ts` to gate ADMIN-only endpoints (e.g. user management). Only `ADMIN` and `USER` roles exist.
 
-There **is** still an access boundary, just not a role-based one: resources can be *assigned* to a specific user (e.g. `assignedUserId` on a case/record), and that user's endpoints must filter by it. This scoping check belongs in the **service layer**, not the controller — every read/write on an assignable resource filters by `assignedUserId = req.user!.userId` so a new endpoint can't accidentally skip it. Reassignment (changing who a resource is assigned to) is gated to ADMIN via requireRole, consistent with how any future assignable resource in this project handles it.
+The current visibility model is **broad read, narrow write**:
+- Detail reads by id (`GET .../:id`) for créances, clients, and accounts are open to every authenticated user regardless of assignment. Only a genuinely nonexistent id returns 404.
+- List endpoints default to records assigned to the calling `USER`. An explicit assignment filter such as `assignedUserId=<another user>` or `unassigned=true` is honored for every role; this is the intentional browse-by-user capability.
+- Writes remain assignment- and/or role-gated. Reassignment, status/blacklist/write-off changes, and manual relance-step overrides are ADMIN-only. Interaction/document creation and document upload enforce their existing assignment or role checks in the service layer.
+
+Keep assignment checks for writes in the service layer, not controllers. Do not add assignment checks to detail reads by id.
 
 ---
 
@@ -168,7 +173,7 @@ router.use(protect)          // Always place first on protected route files — 
 router.use(requireRole(UserRole.ADMIN))  // Use for routes where every endpoint is admin-only; otherwise apply per-endpoint
 ```
 
-`protect` establishes that the caller is authenticated. Add `requireRole(UserRole.ADMIN)` on admin-only routes or endpoints (e.g. user management). Only `ADMIN` and `USER` roles exist; `USER` is strictly assignment-scoped. Apply any additional domain-specific gate (e.g. a resource-ownership check, an assignment check) strictly to the specific endpoints that need it, not globally — centralize the check's logic even if it's only used in one place, so it's easy to find and reuse.
+`protect` establishes that the caller is authenticated. Add `requireRole(UserRole.ADMIN)` on admin-only routes or endpoints (e.g. user management). Only `ADMIN` and `USER` roles exist. Do not apply assignment middleware to detail reads by id: authenticated client, account, and créance detail reads are open across users. List services apply the default assigned-to-me scope for `USER` only when no explicit assignment filter is supplied. Apply domain-specific assignment or ownership gates only to the write endpoints that require them, and centralize the check's logic even if it is currently used in one place.
 
 ---
 
@@ -558,7 +563,7 @@ Tests live alongside the module or in a mirrored `tests/` structure — pick one
 
 This file is a stack-level template (Express + TypeScript + TypeORM + Oracle). When starting a new project from it:
 
-- Replace resource/entity names and audit action lists with the ones specific to the new project's domain. This project uses RBAC: roles are `ADMIN` and `USER` (`SCREAMING_SNAKE_CASE`, see rule 22). Any new module should gate admin-level actions with `requireRole(UserRole.ADMIN)` from `rbac.middleware.ts` rather than reinventing a per-module check. `ADMIN` bypasses assignment-based read scoping; `USER` is strictly scoped to assigned créances.
+- Replace resource/entity names and audit action lists with the ones specific to the new project's domain. This project uses RBAC: roles are `ADMIN` and `USER` (`SCREAMING_SNAKE_CASE`, see rule 22). Any new module should gate admin-level actions with `requireRole(UserRole.ADMIN)` from `rbac.middleware.ts` rather than reinventing a per-module check. Follow the broad-read, narrow-write policy in §§7/9: detail reads are open, list defaults are assignment-scoped unless an explicit assignment filter is supplied, and writes retain their assignment/role gates.
 - Determine actual latest stable versions of Express, TypeORM, Zod, TypeScript, and Node at scaffold time, then pin to what's installed rather than re-checking "latest" on every session.
 - Pick a single ID strategy, deletion policy, and test-folder convention per project and apply it consistently — don't mix approaches within one codebase.
 - Keep the structural rules (module layout, error handling, response format, transactions, idempotency, env validation, security defaults) as-is; these are stack conventions, not project-specific ones.
