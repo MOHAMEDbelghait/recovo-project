@@ -56,6 +56,11 @@ export const fr: Messages = {
     exportXlsx: "Télécharger XLSX",
     exportSuccess: "Le récapitulatif quotidien a été téléchargé.",
     exportFailed: "Impossible de télécharger le récapitulatif quotidien.",
+    seeAll: "Voir toutes les notifications",
+    subtitle: "Consultez vos alertes personnelles et l’activité quotidienne de recouvrement.",
+    all: "Toutes les notifications",
+    unreadOnly: "Non lues uniquement",
+    openCreance: "Ouvrir la créance",
   },
   auditLogs: {
     title: "Journal d’audit",

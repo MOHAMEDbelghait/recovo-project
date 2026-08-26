@@ -4,8 +4,14 @@ import type { Notification } from "@/types/notification";
 
 export type DailyDigestExportFormat = "csv" | "xlsx";
 
-export const listNotifications = async (): Promise<Paginated<Notification>> => {
-  const response = await apiClient.get("/notifications", { params: { page: 1, limit: 20 } });
+export interface ListNotificationsParams {
+  page?: number;
+  limit?: number;
+  isRead?: boolean;
+}
+
+export const listNotifications = async (params: ListNotificationsParams = {}): Promise<Paginated<Notification>> => {
+  const response = await apiClient.get("/notifications", { params: { page: params.page ?? 1, limit: params.limit ?? 20, ...(params.isRead === undefined ? {} : { isRead: String(params.isRead) }) } });
   return unwrapPaginated<Notification>(response);
 };
 

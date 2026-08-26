@@ -65,6 +65,11 @@ export const en = {
     exportXlsx: "Download XLSX",
     exportSuccess: "Daily action digest downloaded.",
     exportFailed: "Unable to download the daily action digest.",
+    seeAll: "See all notifications",
+    subtitle: "Review personal alerts and daily recovery activity.",
+    all: "All notifications",
+    unreadOnly: "Unread only",
+    openCreance: "Open receivable",
   },
   auditLogs: {
     title: "Audit logs",
