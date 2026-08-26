@@ -103,9 +103,9 @@ describe("buildRelanceProgress — créance detail timeline (GET /creances/:id)"
     });
   });
 
-  describe("currentStepIndex without a matching step on the track (cross-track carryover)", () => {
-    // Track D's max index is 3 — an index of 4 can't correspond to any real
-    // step (e.g. carried over from a track with more steps). Must not throw
+  describe("legacy currentStepIndex without a matching step on the backfilled track", () => {
+    // Track D's max index is 3 — a migrated legacy index of 4 cannot
+    // correspond to a real step. Must not throw
     // or produce NaN; nextStep is simply null.
     test("does not throw and returns a null nextStep", () => {
       expect(() => buildRelanceProgress("TRACK_D", 4, 200)).not.toThrow();

@@ -13,6 +13,7 @@ import { Decimal } from "decimal.js";
 import { Account } from "./Account.js";
 import { User } from "./User.js";
 import { decimalTransformer } from "../utils/decimalTransformer.js";
+import type { TrackId } from "../constants/relance.js";
 
 export const CREANCE_STATUS = [
   "PENDING",
@@ -49,6 +50,7 @@ const writeOffReasonCheck = WRITE_OFF_REASONS.map((value) => `'${value}'`).join(
 @Entity("creances")
 @Check("CHK_CREANCE_STATUS", `"status" IN (${statusCheck})`)
 @Check("CHK_CREANCE_WRITE_OFF_REASON", `"writeOffReason" IS NULL OR "writeOffReason" IN (${writeOffReasonCheck})`)
+@Check("CHK_CREANCE_RELANCE_TRACK", `"relanceTrackId" IN ('TRACK_A', 'TRACK_B', 'TRACK_C', 'TRACK_D')`)
 export class Creance {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
@@ -139,17 +141,14 @@ export class Creance {
   @Column({ type: "timestamp" })
   lastSyncedAt!: Date;
 
-  // Position within whichever relance track currently applies (see
-  // constants/relance.ts — track is selected fresh every time it's evaluated,
-  // from amount + Account.phone, never cached). Anchored on createdAt —
-  // "days since we started tracking this case," NOT true days since the
-  // invoice became overdue (Cust_Deact_Date is a constant snapshot date
-  // across every source row and was deliberately never imported). Known
-  // approximation; do not treat it as more precise than that anywhere.
-  // Default 0 = no step reached yet. NOT comparable across a track change
-  // (e.g. a re-import moving the créance from Track B to Track A) — a
-  // deliberate simplification, not a bug; a créance that crosses tracks does
-  // not preserve any notion of "equivalent progress" in the new track.
+  // Assigned once when the recovery case is created. Amount/payment changes
+  // and Account.phone changes never modify this persisted track identity.
+  @Column({ type: "varchar2", length: 16 })
+  relanceTrackId!: TrackId;
+
+  // Position within relanceTrackId. Aging is anchored on createdAt — "days
+  // since we started tracking this case," not true days overdue because the
+  // source's Cust_Deact_Date is a constant export snapshot date.
   @Column({ type: "int", default: 0 })
   relanceStepIndex!: number;
 

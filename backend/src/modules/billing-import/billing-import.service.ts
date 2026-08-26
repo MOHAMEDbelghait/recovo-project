@@ -8,6 +8,7 @@ import { Client } from "../../entities/Client.js";
 import type { ClientType } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
+import { selectTrack } from "../../constants/relance.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
@@ -141,8 +142,8 @@ const buildPaymentLikelyPayload = (
  * multi-table write (rule 15). Idempotency is keyed on Account.custcode.
  *
  * Existing créances (looked up under the matched account) only get their
- * billing-owned fields refreshed — status, assignedUserId, relanceStepIndex,
- * relanceStepUpdatedAt, AND originalAmount are never touched here.
+ * billing-owned fields refreshed — status, assignedUserId, relanceTrackId,
+ * relanceStepIndex, relanceStepUpdatedAt, AND originalAmount are never touched.
  * originalAmount is a one-time snapshot set only when a créance is first
  * created (below); re-imports must never overwrite it, or `originalAmount -
  * amount` would stop reflecting genuine payment progress. Account.phone and
@@ -180,7 +181,7 @@ const importRow = async (
 
   const existingAccount = await accountRepo.findOne({
     where: { custcode: row.custcode },
-    select: { id: true },
+    select: { id: true, phone: true },
   });
 
   if (existingAccount) {
@@ -220,6 +221,7 @@ const importRow = async (
           // First créance ever seen for this account — this IS the créance's
           // creation, so originalAmount is captured here, and only here.
           originalAmount: row.totFactureIn,
+          relanceTrackId: selectTrack(row.totFactureIn, Boolean(existingAccount.phone)),
           accountId: existingAccount.id,
           status: "PENDING",
           reference: row.referenceBL,
@@ -322,6 +324,7 @@ const importRow = async (
       // Brand-new account — this créance is also brand new, so
       // originalAmount is captured here, and only here.
       originalAmount: row.totFactureIn,
+      relanceTrackId: selectTrack(row.totFactureIn, Boolean(newAccount.phone)),
       accountId: newAccount.id,
       status: "PENDING",
       reference: row.referenceBL,

@@ -49,8 +49,8 @@ export class Account {
   commercialCode!: string | null;
 
   // Contact phone number. Not populated by today's billing import — added so
-  // collectors can capture it later. This is what "has contact" means for
-  // relance track selection (Track C vs Track D): a non-null, non-empty value.
+  // collectors can capture it later. At new créance initialization only, a
+  // non-null, non-empty value selects Track C instead of Track D.
   @Column({ type: "varchar2", length: 32, nullable: true })
   phone!: string | null;
 

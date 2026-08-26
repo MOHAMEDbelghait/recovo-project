@@ -127,11 +127,11 @@ describe("Relance Scheduler — track selection, threshold & idempotency logic",
       expect(shouldAdvance("TRACK_D", maxStepIndex, 10_000)).toBe(false);
     });
 
-    test("track change does not preserve prior stepIndex — only compared against the new track", () => {
-      // A créance previously on Track B at step 4 drops (partial payment) to
-      // Track D, whose highest stepIndex is 3 — no attempt is made to
-      // translate the old value, it's just a plain `>` comparison.
-      expect(shouldAdvance("TRACK_D", 4, 150)).toBe(false);
+    test("amount changes do not alter which persisted track is evaluated", () => {
+      const persistedTrack = "TRACK_B" as const;
+      const amountAfterPartialPayment = new Decimal(20_000);
+      expect(selectTrack(amountAfterPartialPayment, false)).toBe("TRACK_D");
+      expect(shouldAdvance(persistedTrack, 1, 30)).toBe(true);
     });
   });
 

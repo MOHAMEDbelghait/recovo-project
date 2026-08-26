@@ -5,12 +5,10 @@
 // approximation of "days since the invoice became overdue" — never treat
 // it as more precise than that in naming, comments, or docs.
 //
-// This replaces the old universal RELANCE_STAGES model. There are now four
-// distinct tracks, selected PURELY by amount (Track C vs D additionally by
-// whether a phone is on file) — never by individual/organization type.
-// Track selection must be recomputed fresh every time it's evaluated (at
-// scheduler run time), never cached at créance creation, because amount can
-// change on a billing re-import and phone can be added later by a collector.
+// This replaces the old universal RELANCE_STAGES model. There are four
+// distinct tracks, initialized by amount (Track C vs D additionally by whether
+// a phone is on file) — never by individual/organization type. Selection runs
+// once when a recovery case is created; the persisted track is then immutable.
 import type { Decimal } from "decimal.js";
 import type { CreanceStatus } from "../entities/Creance.js";
 
@@ -118,8 +116,7 @@ const TRACK_D: readonly RelanceTrackStep[] = [
 ] as const;
 
 // Each track is an ordered list of steps (ascending by daysSinceCreation),
-// keyed by TrackId so a scheduler can look up the applicable sequence after
-// calling selectTrack(...).
+// keyed by the persisted TrackId used by the scheduler.
 export const RELANCE_TRACKS: Readonly<Record<TrackId, readonly RelanceTrackStep[]>> = {
   TRACK_A,
   TRACK_B,
@@ -128,14 +125,9 @@ export const RELANCE_TRACKS: Readonly<Record<TrackId, readonly RelanceTrackStep[
 } as const;
 
 /**
- * Selects which track applies for a créance, purely from amount and whether
- * the owning account has a phone on file. Must be called fresh every time
- * it's evaluated (at scheduler run time) rather than cached, since amount can
- * change on a billing re-import and phone can be added later by a collector.
- *
- * Calling code (the scheduler that actually invokes this against real
- * créances) lands in a later prompt — this signature/implementation only
- * proves the constant shape above is usable.
+ * Selects the initial track when a créance first enters recovery, from its
+ * initial amount and whether the owning account has a phone on file. Runtime
+ * reads and scheduler runs must use Creance.relanceTrackId instead.
  */
 export const selectTrack = (amount: Decimal, hasPhone: boolean): TrackId => {
   if (amount.greaterThanOrEqualTo(TRACK_A_MIN_AMOUNT)) {

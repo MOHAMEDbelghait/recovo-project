@@ -100,7 +100,7 @@ tags:
       gated to ADMIN.
 
 
-      Each list row also carries `resolvedTrackId` (which of the four
+      Each list row also carries `relanceTrackId` (which of the four
       relance tracks currently applies — see the `Relance Tracks`/`Relance
       Scheduler` tags), and the detail endpoint additionally embeds a full
       `relanceProgress` timeline so a UI can render it without a second
@@ -137,7 +137,7 @@ tags:
       no créance-specific data. Intended to be fetched once by the
       frontend and cached indefinitely rather than re-fetched per créance
       view. `GET /creances` and `GET /creances/{id}` add the per-créance
-      pieces on top of this (`resolvedTrackId` and, on the detail endpoint,
+      pieces on top of this (`relanceTrackId` and, on the detail endpoint,
       the full `relanceProgress` timeline) so a client only needs this
       endpoint plus one créance read to render the full picture — no
       second round-trip.
@@ -170,17 +170,11 @@ tags:
       4. amount < 30,000 DZD AND `Account.phone` is null → **Track D**
 
 
-      Track selection is recomputed **fresh on every scheduler run** (and
-      on every manual override), never cached on the créance. A créance
-      can move between tracks over its lifetime — e.g. a partial payment
-      drops its amount below 30,000, or a collector adds a phone number to
-      the account. `relanceStepIndex` carries **no meaning across a track
-      change**: two créances both at `relanceStepIndex` 2 could be at
-      completely different points in completely different sequences, and a
-      créance that crosses tracks does not preserve any notion of
-      "equivalent progress" in its new track — the scheduler simply
-      compares the new track's steps against the existing index using the
-      same "advance only if greater" rule.
+      These rules run exactly once when the créance first enters recovery.
+      The result is persisted as `relanceTrackId` and remains fixed for the
+      lifetime of the case. Later amount changes, partial/full payments, and
+      changes to `Account.phone` or other account data do not change it.
+      `relanceStepIndex` is interpreted only within this persisted track.
 
 
       **⚠️ Known, deliberate, temporary limitation — Track C is presently
@@ -890,10 +884,9 @@ paths:
         triggers.
 
 
-        Each créance's track (A/B/C/D) is resolved fresh on this run from
-        its current amount and `Account.phone` — see the `Relance
-        Scheduler` tag description for the full track model, the four
-        step tables, and the Track C unreachability limitation.
+        Each créance advances within its persisted `relanceTrackId`; the run
+        never recalculates track identity from amount or `Account.phone`.
+        See the `Relance Scheduler` tag for the four step tables.
 
 
         Aging is anchored on `Creance.createdAt` — "days since we started
@@ -1248,10 +1241,9 @@ paths:
         optional sorting by `amount`, `lastSyncedAt`, `custcode` (the account
         custcode), or `createdAt`; defaults to `createdAt desc` when `sortBy`
         is omitted. Each item embeds the account (`id` + `custcode`) and the
-        client nested under the account, plus `resolvedTrackId` — the track
-        (A/B/C/D) resolved fresh from the créance's current amount and
-        `Account.phone` on every read (never cached). Just the id, not the
-        full step array — fetch the step definitions once from
+        client nested under the account, plus its persisted immutable
+        `relanceTrackId`. Just the id, not the full step array — fetch the
+        step definitions once from
         `GET /relance-tracks`.
 
 
@@ -1944,15 +1936,12 @@ paths:
         step index is rejected as a no-op (`400`).
 
 
-        **The valid range depends on the créance's currently applicable
-        track** (see the `Relance Scheduler` tag description for the full
-        track model): the créance's track is resolved fresh from its
-        current amount and `Account.phone` at request time, and
+        **The valid range depends on the créance's persisted
+        `relanceTrackId`** (see the `Relance Scheduler` tag description).
         `relanceStepIndex` must be between 0 and that track's highest
-        `stepIndex` (7 for Track A, 5 for Track B or C, 3 for Track D). A
-        value above that bound is rejected with `400` and an error message
-        naming the resolved track, e.g. "relanceStepIndex must be between
-        0 and 3 for this créance's current track (TRACK_D)".
+        `stepIndex` (7 for Track A, 5 for Track B or C, 3 for Track D). The
+        endpoint changes only the step and timestamp; it never changes the
+        persisted track. A value above the bound is rejected with `400`.
 
 
         **Important limitations:**
@@ -1965,12 +1954,6 @@ paths:
           sticks permanently, because the scheduler only ever advances
           (`target.stepIndex > creance.relanceStepIndex`) and never
           reverts.
-
-        - The track itself can change between when this is set and when
-          the scheduler next checks it (e.g. a re-import changes the
-          amount, or a phone number is added). `relanceStepIndex` carries
-          no meaning across a track change — a value that was valid on the
-          old track may not correspond to any real step on the new one.
 
 
         **Notification side effect:** if the new step index is HIGHER than
@@ -3717,52 +3700,21 @@ components:
           format: date-time
           description: Last time a billing import touched this row.
           example: "2026-08-09T15:20:02.563Z"
+        relanceTrackId:
+          $ref: "#/components/schemas/RelanceTrackId"
+          description: >
+            Persisted track assigned once when the recovery case is created.
+            It remains fixed for the créance's lifetime: later amount or
+            payment changes and Account.phone changes do not modify it.
         relanceStepIndex:
           type: integer
           minimum: 0
           default: 0
           description: >
-            Position within whichever relance **track** currently applies
-            to this créance, driven by the relance-scheduler job. Default
-            0 = no step reached yet.
-
-
-            **This is NOT a universal 0-3 scale** like the old
-            `relanceStage` field it replaced. Its meaning depends entirely
-            on which of the four tracks (A/B/C/D) currently applies to
-            this créance — resolved fresh from the créance's amount and
-            `Account.phone`, never cached. Two créances both at
-            `relanceStepIndex` 2 could be at completely different points
-            in completely different sequences. See the `Relance
-            Scheduler` tag description for the full track model (track
-            selection rules, the four step tables, and the Track C
-            unreachability limitation) — do not read this field in
-            isolation from that.
-
-
-            **Known approximation:** aging is anchored on `createdAt` —
-            "days since we started tracking this case," NOT true days
-            since the invoice became overdue. `Cust_Deact_Date` is a
-            constant snapshot date across every row of the source file
-            and was deliberately never imported, so this counter is
-            honest about being a coarse proxy. Do not treat it as more
-            precise than that.
-
-
-            **Not comparable across a track change:** if a créance's
-            amount (or its account's phone) changes such that it resolves
-            to a different track, `relanceStepIndex` does not carry any
-            notion of "equivalent progress" into the new track — the
-            scheduler simply compares the new track's steps against the
-            existing index using the same "advance only if greater" rule.
-
-
-            **Manual-override limitation:** a manually decreased step index
-            can be overwritten upward by the next scheduler run, because
-            the scheduler only ever advances
-            (`target.stepIndex > creance.relanceStepIndex`) and never
-            reverts. A manually increased step index is permanent (unless
-            it also then falls out of range for a newly-resolved track).
+            Position within the persisted `relanceTrackId`. This is not a
+            universal scale: the same index represents different actions on
+            different tracks. Aging is anchored on `createdAt`, and a manually
+            decreased index may be advanced again by the next scheduler run.
           example: 1
         relanceStepUpdatedAt:
           type: [string, "null"]
@@ -3788,14 +3740,14 @@ components:
           format: date-time
           example: "2026-08-10T08:39:14.000Z"
       required:
-        [id, accountId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt]
+        [id, accountId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt, relanceTrackId]
 
     CreanceAmountBreakdown:
       type: object
       description: >
         "Original total / paid / left" payment breakdown for a créance,
         computed fresh at query time (never cached — same rationale as
-        `computedTotal`/`resolvedTrackId` elsewhere) and reused identically
+        `computedTotal`/`relanceTrackId` elsewhere) and reused identically
         by every endpoint that embeds a créance (`GET /creances`,
         `GET /creances/{id}`, `ClientDetail.creances`,
         `AccountDetail.creances`).
@@ -3980,14 +3932,13 @@ components:
               type: string
               format: date-time
               example: "2026-08-09T15:20:02.563Z"
-            resolvedTrackId:
+            relanceTrackId:
               allOf:
                 - $ref: "#/components/schemas/RelanceTrackId"
               description: >
-                Resolved fresh via `selectTrack(amount, Account.phone)` on
-                every read — never cached (see the `Relance Scheduler` tag
-                description). Just the track id, not the full step array;
-                look those up once via `GET /relance-tracks`.
+                Persisted immutable track identity assigned when the créance
+                first enters recovery. Just the id, not the full step array;
+                look definitions up via `GET /relance-tracks`.
             createdAt:
               type: string
               format: date-time
@@ -3998,7 +3949,7 @@ components:
               example: "2026-08-10T08:39:14.000Z"
             account:
               $ref: "#/components/schemas/CreanceAccountRef"
-          required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt, resolvedTrackId, createdAt, updatedAt, account]
+          required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt, relanceTrackId, createdAt, updatedAt, account]
         - $ref: "#/components/schemas/CreanceAmountBreakdown"
 
     CreanceDetail:
@@ -4019,9 +3970,8 @@ components:
     RelanceTrackId:
       type: string
       description: >
-        Which of the four relance tracks currently applies. See the
-        `Relance Scheduler` tag description for the amount/phone thresholds
-        and full step tables.
+        Immutable track assigned at recovery-case creation using the initial
+        amount/phone rules. See the `Relance Scheduler` tag for definitions.
       enum: [TRACK_A, TRACK_B, TRACK_C, TRACK_D]
       example: TRACK_D
 
@@ -4154,10 +4104,9 @@ components:
           description: >
             `null` when `currentStepIndex` is already the track's last
             step — nothing further to progress toward within this track —
-            or when `currentStepIndex` doesn't correspond to any real step
-            on the current track (e.g. carried over from a different track
-            with more steps; `relanceStepIndex` carries no meaning across a
-            track change). Never throws or produces `NaN` in either case.
+            or when migrated legacy data has a `currentStepIndex` that does
+            not correspond to a real step on its backfilled persisted track.
+            Never throws or produces `NaN` in either case.
       required: [trackId, daysSinceCreation, currentStepIndex, steps, nextStep]
 
     CreanceFull:
@@ -4503,18 +4452,17 @@ components:
       description: >
         Manual relance-step override. Only `minimum: 0` is enforced at the
         schema level — there is no fixed upper bound, because the valid
-        range depends on which relance track (A/B/C/D) currently applies
-        to the target créance (Track A has 8 steps, Track B and C have 6,
-        Track D has 4). The service resolves the créance's current track
-        (from its amount and `Account.phone`) and validates the upper
-        bound against it at request time; see
+        range depends on the target créance's persisted `relanceTrackId`
+        (Track A has 8 steps, Track B and C have 6, Track D has 4). The
+        service loads that immutable value and validates the upper bound
+        against it; see
         `PATCH /creances/{id}/relance-step` and the `Relance Scheduler`
         tag description for the full track model.
       properties:
         relanceStepIndex:
           type: integer
           minimum: 0
-          description: Target step index within the créance's current track.
+          description: Target step index within the créance's persisted track.
           example: 2
       required: [relanceStepIndex]
 

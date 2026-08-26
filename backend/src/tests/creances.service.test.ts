@@ -74,6 +74,7 @@ const mockCreance = (overrides: Partial<Creance> = {}): Creance => {
   creance.writeOffReason = null;
   creance.writeOffAt = null;
   creance.lastSyncedAt = new Date();
+  creance.relanceTrackId = "TRACK_D";
   creance.relanceStepIndex = 0;
   creance.relanceStepUpdatedAt = null;
   creance.reference = null;
@@ -399,6 +400,10 @@ describe("CreancesService — atFinalStep query builder path", () => {
 
     expect(qb.where).toHaveBeenCalledTimes(1);
     const [predicate] = qb.where.mock.calls[0] as [string, Record<string, unknown>];
+
+    expect(predicate).toContain("creance.relanceTrackId");
+    expect(predicate).not.toContain("creance.amount");
+    expect(predicate).not.toContain("account.phone");
 
     for (const line of predicate.split("\n")) {
       const trimmed = line.trimEnd();

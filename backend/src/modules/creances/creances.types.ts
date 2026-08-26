@@ -81,10 +81,9 @@ export const UpdateCreanceSchema = z
 
 export type UpdateCreanceInput = z.infer<typeof UpdateCreanceSchema>;
 
-// No fixed upper bound here — the valid range depends on which track
-// currently applies to the target créance (Track A has 8 steps, Track D has
-// 4), which can only be resolved once the créance itself is loaded. The
-// service validates the upper bound against the créance's current track.
+// No fixed upper bound here — the valid range depends on the target
+// créance's persisted track (Track A has 8 steps, Track D has 4). The service
+// validates the upper bound after loading the créance.
 export const SetRelanceStepSchema = z.object({
   relanceStepIndex: z.number().int().min(0),
 });
@@ -147,12 +146,6 @@ export type CreanceListItem = Omit<
   amount: string;
   engagedAmount: string;
 } & CreanceAmountBreakdown & {
-  // Resolved fresh via selectTrack(amount, account.phone) on every read —
-  // never cached (see constants/relance.ts) — just the TrackId, not the
-  // full step array. A client fetches the full step definitions once from
-  // GET /relance-tracks and looks this id up there (rule 32/list-embed
-  // pattern — don't repeat the full track shape on every paginated row).
-  resolvedTrackId: TrackId;
   account: CreanceAccountRef;
 };
 

@@ -14,10 +14,9 @@ const clamp = (value: number, min: number, max: number): number =>
  * are completed/current, and — when there's a next step — how far along the
  * créance is toward it, time-wise.
  *
- * `currentStepIndex` may not correspond to any real step on `trackId` (a
- * créance's relanceStepIndex carries no cross-track continuity when its
- * track changes — see Creance.ts). When that happens there is no valid
- * step to anchor an interval on, so `nextStep` is `null` rather than
+ * `currentStepIndex` may not correspond to any real step on `trackId` for
+ * legacy rows whose step predates the one-time track backfill. In that case
+ * there is no valid step to anchor an interval on, so `nextStep` is `null` rather than
  * throwing or producing NaN.
  */
 export const buildRelanceProgress = (

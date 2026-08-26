@@ -1,6 +1,6 @@
 import type { Writable } from "node:stream";
 import { AppDataSource } from "../../config/data-source.js";
-import { RELANCE_TRACKS, selectTrack } from "../../constants/relance.js";
+import { RELANCE_TRACKS } from "../../constants/relance.js";
 import type { TrackId } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { Notification, NotificationType } from "../../entities/Notification.js";
@@ -146,7 +146,7 @@ const markAllAsRead = async (user: UserContext): Promise<{ count: number }> => {
 type DailyDigestRow = {
   custcode: string;
   clientDisplayName: string | null;
-  resolvedTrackId: TrackId;
+  relanceTrackId: TrackId;
   actionLabel: string;
   actor: string;
   amount: string;
@@ -154,12 +154,12 @@ type DailyDigestRow = {
 };
 
 const buildDailyDigestRow = (creance: Creance): DailyDigestRow => {
-  const track = selectTrack(creance.amount, Boolean(creance.account.phone));
+  const track = creance.relanceTrackId;
   const step = RELANCE_TRACKS[track][creance.relanceStepIndex];
   return {
     custcode: creance.account.custcode,
     clientDisplayName: resolveClientDisplayName(creance.account.client),
-    resolvedTrackId: track,
+    relanceTrackId: track,
     actionLabel: step.actionLabel,
     actor: step.actor,
     amount: creance.amount.toFixed(2),
@@ -170,7 +170,7 @@ const buildDailyDigestRow = (creance: Creance): DailyDigestRow => {
 const DAILY_DIGEST_COLUMNS: ExportColumn<DailyDigestRow>[] = [
   { key: "custcode", label: "Custcode", resolve: (row) => row.custcode },
   { key: "clientDisplayName", label: "Client", resolve: (row) => row.clientDisplayName },
-  { key: "resolvedTrackId", label: "Track", resolve: (row) => row.resolvedTrackId },
+  { key: "relanceTrackId", label: "Track", resolve: (row) => row.relanceTrackId },
   { key: "actionLabel", label: "Action", resolve: (row) => row.actionLabel },
   { key: "actor", label: "Actor", resolve: (row) => row.actor },
   { key: "amount", label: "Amount", resolve: (row) => row.amount, numeric: true },
@@ -202,8 +202,8 @@ const dailyDigestExport = async (
     .orderBy("creance.relanceStepUpdatedAt", "DESC")
     .getMany();
 
-  // actionLabel/actor are resolved in JS from each créance's current track +
-  // relanceStepIndex (not DB columns), so the actionLabel-then-actor grouping
+  // actionLabel/actor are resolved in JS from each créance's persisted track +
+  // relanceStepIndex, so the actionLabel-then-actor grouping
   // that mirrors the digest notification's (actionLabel, actor) buckets can't
   // be expressed as a SQL ORDER BY — sorted here instead. This export is
   // already scoped to one user's single day of activity (unlike the

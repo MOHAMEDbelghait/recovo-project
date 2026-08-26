@@ -1,7 +1,7 @@
 import { Not, In } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import { RELANCE_EXCLUDED_STATUSES, selectTrack } from "../../constants/relance.js";
+import { RELANCE_EXCLUDED_STATUSES } from "../../constants/relance.js";
 import type { ActorType, RelanceActionLabel } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { NotificationType } from "../../entities/Notification.js";
@@ -98,15 +98,8 @@ const emptyTrackBreakdown = (): RelanceTrackBreakdown => ({
 
 /**
  * Advances relanceStepIndex on every active créance whose age has crossed a
- * threshold, within whichever track currently applies to it, that it hasn't
- * reached yet.
- *
- * Track is resolved fresh per créance on every run (selectTrack from amount +
- * Account.phone — never cached, see constants/relance.ts). If a créance's
- * track has changed since its last check, its prior relanceStepIndex is not
- * translated or preserved — it's simply compared against the NEW track's
- * steps using the same "advance only if greater" rule. No cross-track
- * continuity logic is built (a deliberate simplification, see Creance.ts).
+ * threshold in its persisted relanceTrackId. Track identity is assigned once
+ * when the case is created and is never recalculated by the scheduler.
  *
  * Idempotent (rule 17): a créance already at or past the highest crossed
  * step on a second run is not re-advanced and not re-logged — only genuine
@@ -130,20 +123,19 @@ export const runRelanceCheck = async (
   },
   now: Date = new Date(),
 ): Promise<RelanceRunSummary> => {
-  // No point staging reminders on a resolved/escalated case.
-  // Account is joined (not queried per créance, rule 11) since both the
-  // track resolution (phone) and the per-row error log (custcode) need it.
+  // No point staging reminders on a resolved/escalated case. Account is
+  // joined only for custcode in notifications and per-row error logs.
   const creances = await creanceRepo().find({
     where: { status: Not(In([...RELANCE_EXCLUDED_STATUSES])) },
     relations: { account: true },
     select: {
       id: true,
       status: true,
-      amount: true,
       assignedUserId: true,
+      relanceTrackId: true,
       relanceStepIndex: true,
       createdAt: true,
-      account: { id: true, custcode: true, phone: true },
+      account: { id: true, custcode: true },
     },
   });
 
@@ -158,7 +150,7 @@ export const runRelanceCheck = async (
 
   for (const creance of creances) {
     try {
-      const track = selectTrack(creance.amount, Boolean(creance.account.phone));
+      const track = creance.relanceTrackId;
       const letter = TRACK_ID_TO_LETTER[track];
       summary.byTrack[letter].checked += 1;
 

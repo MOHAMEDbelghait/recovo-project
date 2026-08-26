@@ -9,13 +9,7 @@ import {
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import {
-  RELANCE_TRACKS,
-  selectTrack,
-  TRACK_A_MIN_AMOUNT,
-  TRACK_B_MIN_AMOUNT,
-  type TrackId,
-} from "../../constants/relance.js";
+import { RELANCE_TRACKS } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { User, UserRole } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
@@ -45,15 +39,11 @@ const userRepo = () => AppDataSource.getRepository(User);
  * Fields selected on the embedded account + its nested client for every
  * créance list/detail query. Defined once so list and getById can't drift on
  * which client name fields they load (rule 11 — only what's needed to resolve
- * a display name, not the whole Client). `phone` is included (but never
- * embedded in the response) because both the list's resolvedTrackId and the
- * detail's relanceProgress need it for selectTrack — reusing this same join
- * instead of adding a second query (rule 11).
+ * a display name, not the whole Client).
  */
 const ACCOUNT_CLIENT_SELECT = {
   id: true,
   custcode: true,
-  phone: true,
   client: {
     id: true,
     type: true,
@@ -65,13 +55,6 @@ const ACCOUNT_CLIENT_SELECT = {
     nameField2: true,
   },
 } as const;
-
-/**
- * Track selection is purely amount + Account.phone, recomputed fresh every
- * time (never cached — see constants/relance.ts).
- */
-const resolveCreanceTrack = (creance: Creance): TrackId =>
-  selectTrack(creance.amount, Boolean(creance.account.phone));
 
 const buildListWhere = (
   requestingUser: UserContext,
@@ -138,17 +121,13 @@ const buildListOrder = (
  * fixed-point strings here (rule 19) so the JSON response never carries a
  * float.
  */
-const toListItem = (
-  creance: Creance,
-  track: TrackId = resolveCreanceTrack(creance),
-): CreanceListItem => {
+const toListItem = (creance: Creance): CreanceListItem => {
   const { account, amount, engagedAmount, originalAmount, ...rest } = creance;
   return {
     ...rest,
     amount: amount.toFixed(2),
     engagedAmount: engagedAmount.toFixed(2),
     ...buildCreanceAmountBreakdown(originalAmount, amount),
-    resolvedTrackId: track,
     account: {
       id: account.id,
       custcode: account.custcode,
@@ -166,15 +145,14 @@ const toListItem = (
  * never needs a second round-trip to GET /relance-tracks to render it.
  */
 const toDetailItem = (creance: Creance, now: Date = new Date()): CreanceDetail => {
-  const track = resolveCreanceTrack(creance);
   const relanceProgress = buildRelanceProgress(
-    track,
+    creance.relanceTrackId,
     creance.relanceStepIndex,
     daysSince(creance.createdAt, now),
   );
 
   return {
-    ...toListItem(creance, track),
+    ...toListItem(creance),
     relanceProgress,
   };
 };
@@ -239,10 +217,8 @@ const applyListOrder = (
 };
 
 /**
- * SQL predicate that is true when a créance is at the last step of whichever
- * track currently applies, derived from the same selectTrack logic the
- * scheduler uses. Track last-step indices and amount thresholds are taken from
- * constants/relance.ts so they cannot drift from the scheduler's rules.
+ * SQL predicate that is true when a créance is at the last step of its
+ * persisted, immutable track.
  */
 // NOTE: creance.relanceStepIndex is deliberately the left-hand operand.
 // TypeORM's raw-condition alias replacement (replacePropertyNamesForTheWholeQuery)
@@ -255,17 +231,14 @@ const applyListOrder = (
 // followed by a space/operator on the same line (never at end-of-line)
 // avoids the bug.
 const finalStepPredicate = `
-  creance.relanceStepIndex = CASE
-    WHEN creance.amount >= :trackAMin THEN :trackALastIndex
-    WHEN creance.amount >= :trackBMin THEN :trackBLastIndex
-    WHEN account.phone IS NOT NULL THEN :trackCLastIndex
-    ELSE :trackDLastIndex
+  creance.relanceStepIndex = CASE creance.relanceTrackId WHEN 'TRACK_A' THEN :trackALastIndex
+    WHEN 'TRACK_B' THEN :trackBLastIndex
+    WHEN 'TRACK_C' THEN :trackCLastIndex
+    WHEN 'TRACK_D' THEN :trackDLastIndex
   END
 `;
 
 const FINAL_STEP_PARAMS = {
-  trackAMin: TRACK_A_MIN_AMOUNT,
-  trackBMin: TRACK_B_MIN_AMOUNT,
   trackALastIndex: RELANCE_TRACKS.TRACK_A.length - 1,
   trackBLastIndex: RELANCE_TRACKS.TRACK_B.length - 1,
   trackCLastIndex: RELANCE_TRACKS.TRACK_C.length - 1,
@@ -274,9 +247,8 @@ const FINAL_STEP_PARAMS = {
 
 /**
  * QueryBuilder path for GET /creances?atFinalStep=true. The final-step
- * condition depends on amount + account.phone and is therefore expressed as
- * a CASE in SQL rather than through find-options. All other filters and
- * scoping rules mirror the standard list path.
+ * condition depends on the persisted track's length and is expressed as a
+ * CASE in SQL. All other filters and scoping rules mirror the standard path.
  */
 const listAtFinalStep = async (
   requestingUser: UserContext,
@@ -414,6 +386,7 @@ const list = async (
       writeOffReason: true,
       writeOffAt: true,
       lastSyncedAt: true,
+      relanceTrackId: true,
       createdAt: true,
       updatedAt: true,
       account: ACCOUNT_CLIENT_SELECT,
@@ -449,6 +422,7 @@ const getById = async (
       writeOffReason: true,
       writeOffAt: true,
       lastSyncedAt: true,
+      relanceTrackId: true,
       relanceStepIndex: true,
       createdAt: true,
       updatedAt: true,
@@ -677,12 +651,8 @@ const bulkAssign = async (
  * reverts. A true "restart the sequence" feature would need an aging-anchor
  * reset, which is out of scope here.
  *
- * Added nuance vs. the old single-stage model: the valid range itself is
- * track-dependent (Track A has 8 steps, Track D has 4) and is resolved fresh
- * from the créance's CURRENT amount/phone. If the track changes between when
- * this is manually set and when the scheduler next checks it, the value that
- * was valid at write time may no longer correspond to a real step on the new
- * track — same "no cross-track continuity" simplification the scheduler uses.
+ * The valid range is track-dependent (Track A has 8 steps, Track D has 4)
+ * and is validated against the créance's persisted immutable track.
  */
 const setRelanceStep = async (
   actingUser: UserContext,
@@ -699,17 +669,17 @@ const setRelanceStep = async (
     relations: { account: true },
     select: {
       id: true,
-      amount: true,
       assignedUserId: true,
+      relanceTrackId: true,
       relanceStepIndex: true,
-      account: { id: true, custcode: true, phone: true },
+      account: { id: true, custcode: true },
     },
   });
   if (!creance) {
     throw new AppError("Créance not found", 404);
   }
 
-  const track = selectTrack(creance.amount, Boolean(creance.account.phone));
+  const track = creance.relanceTrackId;
   const maxStepIndex = RELANCE_TRACKS[track].length - 1;
 
   if (newStepIndex > maxStepIndex) {

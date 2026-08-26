@@ -216,8 +216,8 @@ const update = async (
   // IMPORTANT: editing an interaction — including adding, changing, or
   // removing promisedAmount/promisedDate — NEVER changes the parent créance's
   // status. The PROMISED side-effect only ever fires from create, not from edit.
-  // Re-evaluating status on edit would reopen the same cross-track/terminal-
-  // status complexity the original PROMISED logic was careful about.
+  // Re-evaluating status on edit would reopen the same terminal-status
+  // complexity the original PROMISED logic was careful about.
   const saved = await interactionRepo().save(interaction);
 
   audit({
