@@ -1,4 +1,43 @@
 import type { Decimal } from "decimal.js";
+import type { PaymentImportStatus } from "../../entities/PaymentImport.js";
+
+/**
+ * Request metadata the service needs for the audit trail — passed as plain
+ * data so the service never touches req/res (rule 3).
+ */
+export type PaymentImportActor = {
+  userId: string;
+  username: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+};
+
+/**
+ * The persisted result of a payment import run, returned to the caller.
+ */
+export type PaymentImportSummary = {
+  importId: string;
+  filename: string;
+  fileDate: Date;
+  status: PaymentImportStatus;
+  recordsProcessed: number;
+  recordsImported: number;
+  recordsUnmatched: number;
+  recordsFailed: number;
+};
+
+/**
+ * A valid parsed payment row that could not be matched to an Account by its
+ * grand_compte (Account.custcode). Kept in the import result so the admin
+ * can identify the unmatched records.
+ */
+export type UnmatchedPaymentRow = {
+  rowNumber: number;
+  grandCompte: string;
+  amount: Decimal;
+  paymentDate: Date;
+  reason: string;
+};
 
 /**
  * One validated payment row lifted out of the IT payment CSV

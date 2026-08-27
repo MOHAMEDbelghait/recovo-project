@@ -78,6 +78,16 @@ tags:
       the `Notifications` tag. This is purely a review prompt; the import
       never sets `status: PAID` itself, and a notification failure never
       fails the import row.
+  - name: Payment Import
+    description: >
+      Admin-only upload of the IT payment export `FI119_TRAITE_POS_YYYYMMDD.csv`.
+      Each CSV row creates one immutable Payment linked to an Account by
+      `grand_compte` = `Account.custcode`. The endpoint does not modify
+      Créance amounts, statuses, or relance fields.
+
+
+      Idempotency is enforced by a UNIQUE constraint on `PaymentImport.filename`.
+      Re-uploading the same filename is rejected.
   - name: Clients
     description: >
       Authenticated reads over imported clients and their créances. The list
@@ -884,6 +894,93 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /payment-imports:
+    post:
+      tags: [Payment Import]
+      summary: Import a manually uploaded IT payment .csv file
+      description: >
+        Parses the IT payment file `FI119_TRAITE_POS_YYYYMMDD.csv` and creates
+        one immutable Payment record per valid CSV row. ADMIN only.
+
+
+        **Matching:** each row's `grand_compte` is matched to `Account.custcode`
+        (exact, after the parser's whitespace normalization). Unmatched rows are
+        counted in `recordsUnmatched` and reported in the import result, but no
+        Payment, Account, or Creance is created for them.
+
+
+        **No Creance changes:** this endpoint does not modify `Creance.amount`,
+        `originalAmount`, `engagedAmount`, `status`, `relanceTrackId`,
+        `relanceStepIndex`, or `relanceStepUpdatedAt`.
+
+
+        **Idempotency:** `PaymentImport.filename` is UNIQUE. Re-uploading the
+        same filename is rejected with 409, even if the first import was
+        partial. The UNIQUE constraint is the final guard against concurrent
+        duplicate imports.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: >
+                    The IT payment export as .csv, uploaded as-is. Filename
+                    must be `FI119_TRAITE_POS_YYYYMMDD.csv` (e.g.
+                    `FI119_TRAITE_POS_20260823.csv`). Exactly one file, in the
+                    `file` field.
+              required: [file]
+      responses:
+        "200":
+          description: >
+            Import finished. The status indicates whether all rows were
+            imported (SUCCESS), some were imported but others were unmatched
+            or had parse errors (PARTIAL), or no rows could be imported
+            (FAILED).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/PaymentImportResult"
+        "400":
+          description: >
+            No file sent, wrong field name, file too large, not a .csv, invalid
+            filename format, unparseable CSV, or missing required columns
+            (grand_compte, date_payment, montant_payer).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: >
+            The same payment filename has already been imported. The original
+            import may have been successful, partial, or failed; either way,
+            duplicate imports are not allowed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Payment file \"FI119_TRAITE_POS_20260823.csv\" has already been imported (partial). Duplicate imports are not allowed."
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
   /relance-scheduler/run:
     post:
@@ -4289,6 +4386,52 @@ components:
       required:
         [recordsProcessed, recordsSkipped, clientsCreated, accountsCreated,
          accountsUpdated, creancesCreated, creancesUpdated, multiCreanceAccountsFound]
+
+    PaymentImportResult:
+      type: object
+      description: Counters describing what one payment import run actually did.
+      properties:
+        importId:
+          type: string
+          format: uuid
+          description: The PaymentImport record's unique id.
+          example: "8c4f4e3a-1b2c-4d5e-6f7a-8b9c0d1e2f3a"
+        filename:
+          type: string
+          description: The original filename, exactly as uploaded.
+          example: "FI119_TRAITE_POS_20260823.csv"
+        fileDate:
+          type: string
+          format: date
+          description: The business date extracted from the filename.
+          example: "2026-08-23"
+        status:
+          type: string
+          enum: [SUCCESS, PARTIAL, FAILED]
+          description: >
+            SUCCESS = every valid row imported and no unmatched/failed rows.
+            PARTIAL = at least one valid row imported, but some rows were
+            unmatched or failed. FAILED = no Payment rows could be inserted.
+          example: "PARTIAL"
+        recordsProcessed:
+          type: integer
+          description: Total data rows encountered (valid + invalid).
+          example: 428
+        recordsImported:
+          type: integer
+          description: Valid rows matched to an Account and inserted as Payment.
+          example: 421
+        recordsUnmatched:
+          type: integer
+          description: Valid rows whose grand_compte had no matching Account.
+          example: 7
+        recordsFailed:
+          type: integer
+          description: Rows rejected because of parser validation errors.
+          example: 0
+      required:
+        [importId, filename, fileDate, status, recordsProcessed,
+         recordsImported, recordsUnmatched, recordsFailed]
 
     RelanceTrackCounts:
       type: object
