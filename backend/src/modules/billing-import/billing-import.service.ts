@@ -13,6 +13,7 @@ import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
+import { CreancesService } from "../creances/creances.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { parseFile, SOURCE_COLUMNS } from "./billing-import.parser.service.js";
 import type {
@@ -215,6 +216,11 @@ const importRow = async (
     });
 
     if (creances.length === 0) {
+      // One-active-créance-per-account guard — should never fire here (zero
+      // créances means no active one), but checked defensively within the
+      // transaction to prevent races.
+      await CreancesService.guardOneActiveCreancePerAccount(existingAccount.id, manager);
+
       await creanceRepo.save(
         creanceRepo.create({
           ...creanceFields,

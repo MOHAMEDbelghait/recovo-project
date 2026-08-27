@@ -35,11 +35,14 @@ info:
       optional, non-unique, display-only `reference` (references BL)
       that is NOT a business key and is never used for import matching
       or any lookup. `custcode` lives on `Account`, not on `Creance`.
-      Today's billing import can still only produce one Creance per
-      Account because the source data has no per-invoice granularity,
-      but the schema supports more. Nothing currently creates more than
-      one créance per account except the documented defensive self-heal
-      case.
+      An Account may have multiple historical Creances over its lifetime,
+      but at most ONE may be in an **active** status at any time.
+      Active statuses: `PENDING`, `IN_PROGRESS`, `PROMISED`, `DISPUTED`,
+      `LEGAL`. Terminal (resolved) statuses: `PAID`, `UNRECOVERED`,
+      `WRITTEN_OFF`. A new Creance can only be created for an Account
+      once all previous ones are terminal. The billing import enforces
+      this rule — attempting to create a second active Creance returns
+      409 Conflict.
 
     Detail reads by id for clients, accounts, and créances are open to every
     authenticated user regardless of assignment. Client and créance list
@@ -789,6 +792,15 @@ paths:
           `relanceStepIndex`) and the client link are **never** overwritten.
           `Account.phone` and `Client.email` are also never touched by
           import — see the `Account`/`Client` schemas.
+
+        - **One-active-créance-per-account rule:** an account may have at
+          most one créance in an active status (`PENDING`, `IN_PROGRESS`,
+          `PROMISED`, `DISPUTED`, `LEGAL`) at any time. If the import would
+          create a new créance for an account that already has an active one,
+          the row fails with a 409 Conflict error and is counted in
+          `recordsSkipped`. Existing re-imports of the same créance (same
+          custcode, account already has créances) are unaffected — they update
+          the existing créance's billing fields without creating a new one.
 
         - A defensive self-heal exists for accounts that somehow have more
           than one créance: only the most recently created créance is updated,
@@ -3236,9 +3248,11 @@ components:
       description: >
         Billing account — the per-custcode grouping layer between Client and
         Creance. One Client may own many Accounts, and one Account may own
-        many Creances. Today's billing import still produces exactly one
-        Creance per Account (the source is one aggregate row per custcode),
-        but the schema now supports more.
+        many Creances over its lifetime. However, at most ONE Creance per
+        Account may be in an active status at any time (active = `PENDING`,
+        `IN_PROGRESS`, `PROMISED`, `DISPUTED`, `LEGAL`). A new active
+        Creance can only be created once all prior ones have reached a
+        terminal status (`PAID`, `UNRECOVERED`, `WRITTEN_OFF`).
 
 
         `custcode` lives here and is UNIQUE per account. The import upserts
@@ -3619,7 +3633,10 @@ components:
 
 
         `status` is collector-owned state — billing imports never overwrite it
-        after first creation.
+        after first creation. Statuses are classified as **active** (`PENDING`,
+        `IN_PROGRESS`, `PROMISED`, `DISPUTED`, `LEGAL`) or **terminal**
+        (`PAID`, `UNRECOVERED`, `WRITTEN_OFF`). An account may have at most
+        one créance in an active status at any time.
       properties:
         id:
           type: string

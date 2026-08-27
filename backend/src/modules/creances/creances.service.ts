@@ -5,10 +5,12 @@ import {
   type FindOptionsOrder,
   type FindOptionsWhere,
   type SelectQueryBuilder,
+  type EntityManager,
 } from "typeorm";
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
+import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
 import { RELANCE_TRACKS } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { User, UserRole } from "../../entities/User.js";
@@ -805,6 +807,48 @@ const canReadCreance = async (
   return !!exists;
 };
 
+/**
+ * Returns the current active créance for the given account, or null if none
+ * exists. "Active" means the créance's status is in ACTIVE_CREANCE_STATUSES
+ * (the case is still open). An optional EntityManager can be passed to run
+ * inside an existing transaction — critical for the one-active-créance guard,
+ * where the check and the subsequent insert must share the same transaction
+ * boundary.
+ */
+const findActiveCreanceForAccount = async (
+  accountId: string,
+  manager?: EntityManager,
+): Promise<Creance | null> => {
+  const repo = manager
+    ? manager.getRepository(Creance)
+    : creanceRepo();
+  return repo.findOne({
+    where: {
+      accountId,
+      status: In([...ACTIVE_CREANCE_STATUSES]),
+    },
+    select: { id: true, status: true, accountId: true },
+  });
+};
+
+/**
+ * Guards that an account does not already have an active créance. If one
+ * exists, throws a 409 Conflict error. Must be called within the same
+ * transaction that will create the new créance to avoid TOCTOU races.
+ */
+const guardOneActiveCreancePerAccount = async (
+  accountId: string,
+  manager?: EntityManager,
+): Promise<void> => {
+  const existing = await findActiveCreanceForAccount(accountId, manager);
+  if (existing) {
+    throw new AppError(
+      "This account already has an active créance — a new one cannot be created until the existing case is resolved",
+      409,
+    );
+  }
+};
+
 export const CreancesService = {
   list,
   getById,
@@ -815,5 +859,7 @@ export const CreancesService = {
   canAccessCreance,
   canReadCreance,
   assignmentSummary,
+  findActiveCreanceForAccount,
+  guardOneActiveCreancePerAccount,
 };
 
