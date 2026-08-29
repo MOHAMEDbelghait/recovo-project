@@ -24,6 +24,14 @@ export type PaymentImportSummary = {
   recordsImported: number;
   recordsUnmatched: number;
   recordsFailed: number;
+  /**
+   * Valid Payment rows inserted against an Account that had NO active Creance
+   * at import time. The payments are still persisted (legitimate confirmed
+   * transactions) — this counter only makes the "no open recovery case"
+   * situation visible. Rows here are already counted in `recordsImported`;
+   * this is informational, not a failure indicator.
+   */
+  recordsWithoutActiveCreance: number;
 };
 
 /**

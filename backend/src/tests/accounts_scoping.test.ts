@@ -1,38 +1,57 @@
 import { vi, describe, test, expect } from "vitest";
 import { UserRole } from "../entities/User.js";
+import { Account } from "../entities/Account.js";
+import { Creance } from "../entities/Creance.js";
+import { Payment } from "../entities/Payment.js";
 
 // AccountsService.getById hits the DB; the DataSource mock returns an existing
 // account with no créances so this test pins open detail visibility without a
-// real Oracle connection.
+// real Oracle connection. The Payment repo needs a createQueryBuilder chain
+// for the confirmedPaymentTotal SUM query.
+const chainable = (result: unknown) => {
+  const chain: Record<string, ReturnType<typeof vi.fn>> = {};
+  const proxy: Record<string, unknown> = {
+    select: vi.fn(() => proxy),
+    where: vi.fn(() => proxy),
+    getRawOne: vi.fn().mockResolvedValue(result),
+  };
+  return proxy;
+};
+
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
-    getRepository: vi.fn(() => ({
-      findOne: vi.fn().mockResolvedValue({
-        id: "acc-1",
-        custcode: "CUST-001",
-        commercialCode: null,
-        csGroup: null,
-        accountActiveDate: null,
-        totalFactureRaw: null,
-        totalFactureDp: null,
-        totalFactureCo: null,
-        paidInvoiceCount: null,
-        totalGcRaw: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        client: {
-          id: "client-1",
-          type: "ORGANIZATION",
-          organizationName: "SARL EXAMPLE",
-          lastName: null,
-          firstName: null,
-          contactName: null,
-          nameField1: null,
-          nameField2: null,
-        },
-      }),
-      find: vi.fn().mockResolvedValue([]),
-    })),
+    getRepository: vi.fn((entity: unknown) => {
+      if (entity === Payment) {
+        return { createQueryBuilder: vi.fn(() => chainable({ sum: "0.00" })) };
+      }
+      return {
+        findOne: vi.fn().mockResolvedValue({
+          id: "acc-1",
+          custcode: "CUST-001",
+          commercialCode: null,
+          csGroup: null,
+          accountActiveDate: null,
+          totalFactureRaw: null,
+          totalFactureDp: null,
+          totalFactureCo: null,
+          paidInvoiceCount: null,
+          totalGcRaw: null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+          client: {
+            id: "client-1",
+            type: "ORGANIZATION",
+            organizationName: "SARL EXAMPLE",
+            lastName: null,
+            firstName: null,
+            contactName: null,
+            nameField1: null,
+            nameField2: null,
+          },
+        }),
+        find: vi.fn().mockResolvedValue([]),
+      };
+    }),
   },
 }));
 
@@ -63,6 +82,7 @@ describe("Accounts module — GET /api/accounts/:id open visibility", () => {
     expect(result.creances).toEqual([]);
     expect(result.creanceCount).toBe(0);
     expect(result.status).toBe(null);
+    expect(result.confirmedPaymentTotal).toBe("0.00");
   });
 
   test("ADMIN can fetch the account even with 0 assigned créances", async () => {
@@ -72,6 +92,7 @@ describe("Accounts module — GET /api/accounts/:id open visibility", () => {
     expect(result.creanceCount).toBe(0);
     // Rollup of an empty list is null (defensive — doesn't occur by construction).
     expect(result.status).toBe(null);
+    expect(result.confirmedPaymentTotal).toBe("0.00");
   });
 
   test("Another ADMIN can fetch the account even with 0 assigned créances", async () => {

@@ -1,0 +1,116 @@
+import { Decimal } from "decimal.js";
+import { AppDataSource } from "../../config/data-source.js";
+import { Account } from "../../entities/Account.js";
+import { Payment } from "../../entities/Payment.js";
+import { AppError } from "../../utils/AppError.js";
+import { buildPaginationMeta } from "../../utils/pagination.js";
+import type { PaymentListItem } from "./payments.types.js";
+
+const accountRepo = () => AppDataSource.getRepository(Account);
+const paymentRepo = () => AppDataSource.getRepository(Payment);
+
+/**
+ * Verifies the Account exists before listing its payments. Returns the
+ * account's id so the caller can use it directly. A nonexistent account
+ * returns 404, matching the broad-read detail policy (rule 7) — no
+ * assignment check.
+ */
+const ensureAccountExists = async (accountId: string): Promise<void> => {
+  const found = await accountRepo().findOne({
+    where: { id: accountId },
+    select: { id: true },
+  });
+  if (!found) {
+    throw new AppError("Account not found", 404);
+  }
+};
+
+const toListItem = (payment: Payment): PaymentListItem => ({
+  id: payment.id,
+  amount: payment.amount.toFixed(2),
+  paymentDate: payment.paymentDate,
+  numSerie: payment.numSerie,
+  codCaisse: payment.codCaisse,
+  numDoc: payment.numDoc,
+  paymentMethod: payment.paymentMethod,
+  paymentImportId: payment.paymentImportId,
+  importedAt: payment.importedAt,
+  createdAt: payment.createdAt,
+});
+
+/**
+ * Lists one Account's confirmed Payment transactions, paginated and ordered
+ * deterministically by paymentDate DESC then createdAt DESC (newest
+ * transaction first, with createdAt as a stable tiebreaker for same-day
+ * payments).
+ *
+ * Payment records are immutable — there is no update or delete path here
+ * (rule 26). The endpoint is read-only and open to every authenticated
+ * user, matching account detail visibility (rule 7).
+ */
+const listForAccount = async (
+  accountId: string,
+  page: number,
+  limit: number,
+): Promise<{
+  items: PaymentListItem[];
+  pagination: ReturnType<typeof buildPaginationMeta>;
+}> => {
+  await ensureAccountExists(accountId);
+
+  const [payments, total] = await paymentRepo().findAndCount({
+    where: { accountId },
+    select: {
+      id: true,
+      amount: true,
+      paymentDate: true,
+      numSerie: true,
+      codCaisse: true,
+      numDoc: true,
+      paymentMethod: true,
+      paymentImportId: true,
+      importedAt: true,
+      createdAt: true,
+    },
+    order: { paymentDate: "DESC", createdAt: "DESC" },
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+
+  return {
+    items: payments.map(toListItem),
+    pagination: buildPaginationMeta(page, limit, total),
+  };
+};
+
+/**
+ * Derives the total confirmed payments for one Account as
+ * `SUM(Payment.amount)`, returned as a fixed-point string (rule 19).
+ *
+ * This is the PAYMENT-LEDGER total — distinct from the billing-inferred
+ * `paidAmount` (`originalAmount - amount`) shown in the créance amount
+ * breakdown. The two come from different feeds and may temporarily differ;
+ * they are never automatically reconciled (steps 10/11).
+ *
+ * Computed at query time from the Payment ledger — no mutable `totalPaid`
+ * column is stored on Account (rule 31 — no convenience field without a
+ * proven performance requirement).
+ */
+const confirmedTotalForAccount = async (
+  accountId: string,
+): Promise<string> => {
+  const result = await paymentRepo()
+    .createQueryBuilder("payment")
+    .select("COALESCE(SUM(payment.amount), 0)", "sum")
+    .where("payment.accountId = :accountId", { accountId })
+    .getRawOne<{ sum: string | null }>();
+
+  // Oracle returns the SUM of a decimal(12,2) column as a string; null only
+  // when there are zero rows, normalized to "0.00".
+  return new Decimal(result?.sum ?? 0).toFixed(2);
+};
+
+export const PaymentsService = {
+  listForAccount,
+  confirmedTotalForAccount,
+};

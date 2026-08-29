@@ -3,6 +3,7 @@ import { protect } from "../../middlewares/auth.middleware.js";
 import { validateParams } from "../../middlewares/validate.middleware.js";
 import * as AccountsController from "./accounts.controller.js";
 import { AccountIdParamsSchema } from "./accounts.types.js";
+import { paymentsRoutes } from "../payments/payments.routes.js";
 
 const router = Router();
 
@@ -11,5 +12,9 @@ const router = Router();
 router.use(protect);
 
 router.get("/:id", validateParams(AccountIdParamsSchema), AccountsController.getById);
+
+// Nested sub-router for payments under an account.
+// Resulting path: GET /api/accounts/:id/payments
+router.use("/:id/payments", paymentsRoutes);
 
 export const accountsRoutes = router;

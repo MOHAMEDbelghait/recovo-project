@@ -3,6 +3,7 @@ import { Decimal } from "decimal.js";
 import { AppError } from "../utils/AppError.js";
 import { AppDataSource } from "../config/data-source.js";
 import { Account } from "../entities/Account.js";
+import { Creance } from "../entities/Creance.js";
 import { Payment } from "../entities/Payment.js";
 import { PaymentImport } from "../entities/PaymentImport.js";
 import { PaymentImportService } from "../modules/payment-import/payment-import.service.js";
@@ -27,6 +28,17 @@ vi.mock("../utils/logger.js", () => ({
     warn: vi.fn(),
     error: vi.fn(),
   },
+}));
+
+// The import service calls CreancesService.findActiveCreanceForAccount for
+// context only (to count rows without an active recovery case). It never
+// mutates the returned Creance. Mocked here so the test never hits a real DB.
+// vi.hoisted ensures the mock fn exists before the hoisted vi.mock factory runs.
+const { findActiveCreanceForAccount } = vi.hoisted(() => ({
+  findActiveCreanceForAccount: vi.fn(),
+}));
+vi.mock("../modules/creances/creances.service.js", () => ({
+  CreancesService: { findActiveCreanceForAccount },
 }));
 
 const actor = {
@@ -105,9 +117,12 @@ const mockPaymentImport = (overrides: Partial<PaymentImport> = {}): PaymentImpor
 const createMockRepo = () => ({
   findOne: vi.fn(),
   find: vi.fn(),
+  findAndCount: vi.fn(),
   create: vi.fn(),
   save: vi.fn(),
   update: vi.fn(),
+  delete: vi.fn(),
+  createQueryBuilder: vi.fn(),
 });
 
 describe("PaymentImportService.importPaymentFile", () => {
@@ -118,6 +133,10 @@ describe("PaymentImportService.importPaymentFile", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+
+    // By default, every matched account has an active Creance (so
+    // recordsWithoutActiveCreance stays 0 unless a test overrides this).
+    findActiveCreanceForAccount.mockResolvedValue({ id: "creance-active", status: "IN_PROGRESS" });
 
     paymentImportRepo = createMockRepo();
     accountRepo = createMockRepo();
@@ -470,14 +489,16 @@ describe("PaymentImportService.importPaymentFile", () => {
     });
   });
 
-  test("Payment does not modify Creance fields", async () => {
+  test("Payment does not modify Creance fields — no Creance repo save/update", async () => {
     const csv = mockCsv([validRow()]);
     accountRepo.findOne.mockResolvedValue(mockAccount());
 
     await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
 
-    // The service uses only Account, Payment, and PaymentImport repositories.
-    // It never fetches or saves a Creance.
+    // The service resolves the active Creance for CONTEXT only (via the
+    // mocked CreancesService.findActiveCreanceForAccount). It never calls
+    // save/update on a Creance repository — the manager only sees Account,
+    // Payment, and PaymentImport repos.
     const getRepoCalls = vi.mocked(mockManager.getRepository).mock.calls;
     const touchedEntities = getRepoCalls.map((call) => {
       const entity = call[0] as { name: string };
@@ -486,16 +507,216 @@ describe("PaymentImportService.importPaymentFile", () => {
     expect(touchedEntities).not.toContain("Creance");
   });
 
-  test("existing one-active-Creance rule is not invoked", async () => {
+  test("active Creance is resolved for context but never mutated", async () => {
+    const csv = mockCsv([validRow({ grand_compte: "CUST001" })]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+    const activeCreance = {
+      id: "creance-active-1",
+      status: "IN_PROGRESS",
+      accountId: "10000000-0000-0000-0000-000000000001",
+    };
+    findActiveCreanceForAccount.mockResolvedValue(activeCreance);
+
+    await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
+
+    // findActiveCreanceForAccount was called with the matched account id and
+    // the transaction manager (so the read shares the transaction boundary).
+    expect(findActiveCreanceForAccount).toHaveBeenCalledWith(
+      "10000000-0000-0000-0000-000000000001",
+      mockManager,
+    );
+    // The active Creance id is NOT persisted on the Payment (Payment stays
+    // Account-level — no creanceId field).
+    const savedPayment = paymentRepo.save.mock.calls[0]![0] as Record<string, unknown>;
+    expect(savedPayment).not.toHaveProperty("creanceId");
+    expect(savedPayment.accountId).toBe("10000000-0000-0000-0000-000000000001");
+  });
+
+  test("payment processing does not modify Creance.amount", async () => {
+    const csv = mockCsv([validRow({ montant_payer: "20000.00" })]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+
+    await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
+
+    // No Creance repository save/update was issued through the manager —
+    // Creance.amount cannot have been modified.
+    const creanceRepoCalls = vi
+      .mocked(mockManager.getRepository)
+      .mock.calls.filter((call) => (call[0] as { name: string })?.name === "Creance");
+    expect(creanceRepoCalls).toHaveLength(0);
+  });
+
+  test("payment processing does not modify Creance.originalAmount", async () => {
+    const csv = mockCsv([validRow({ montant_payer: "50000.00" })]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+
+    await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
+
+    const creanceRepoCalls = vi
+      .mocked(mockManager.getRepository)
+      .mock.calls.filter((call) => (call[0] as { name: string })?.name === "Creance");
+    expect(creanceRepoCalls).toHaveLength(0);
+  });
+
+  test("payment processing does not modify Creance.engagedAmount", async () => {
+    const csv = mockCsv([validRow({ montant_payer: "10000.00" })]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+
+    await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
+
+    const creanceRepoCalls = vi
+      .mocked(mockManager.getRepository)
+      .mock.calls.filter((call) => (call[0] as { name: string })?.name === "Creance");
+    expect(creanceRepoCalls).toHaveLength(0);
+  });
+
+  test("payment processing does not modify relanceTrackId", async () => {
     const csv = mockCsv([validRow()]);
     accountRepo.findOne.mockResolvedValue(mockAccount());
 
     await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
 
-    // No call to CreancesService at all — the import does not touch créances.
-    const touchedEntities = vi.mocked(mockManager.getRepository).mock.calls.map(
-      (call) => (call[0] as { name: string })?.name,
+    const creanceRepoCalls = vi
+      .mocked(mockManager.getRepository)
+      .mock.calls.filter((call) => (call[0] as { name: string })?.name === "Creance");
+    expect(creanceRepoCalls).toHaveLength(0);
+  });
+
+  test("payment processing does not modify relanceStepIndex", async () => {
+    const csv = mockCsv([validRow()]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+
+    await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
+
+    const creanceRepoCalls = vi
+      .mocked(mockManager.getRepository)
+      .mock.calls.filter((call) => (call[0] as { name: string })?.name === "Creance");
+    expect(creanceRepoCalls).toHaveLength(0);
+  });
+
+  test("partial payment remains only in the Payment ledger — Creance.amount untouched", async () => {
+    // Scenario: Creance.amount = 50000, payment = 20000. The payment is
+    // stored, but Creance.amount is NOT decremented. The billing feed
+    // remains authoritative for the current outstanding balance.
+    const csv = mockCsv([validRow({ montant_payer: "20000.00" })]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+
+    const result = await PaymentImportService.importPaymentFile(
+      Buffer.from(csv),
+      filename,
+      actor,
     );
-    expect(touchedEntities).not.toContain("Creance");
+
+    expect(result.recordsImported).toBe(1);
+    const savedPayment = paymentRepo.save.mock.calls[0]![0] as { amount: Decimal };
+    expect(savedPayment.amount.toFixed(2)).toBe("20000.00");
+    // No Creance repo was touched — amount was not decremented.
+    const creanceRepoCalls = vi
+      .mocked(mockManager.getRepository)
+      .mock.calls.filter((call) => (call[0] as { name: string })?.name === "Creance");
+    expect(creanceRepoCalls).toHaveLength(0);
+  });
+
+  test("full payment does not automatically create a fake status transition", async () => {
+    // Scenario: current billing amount = 20000, payment = 20000. The
+    // payment is stored, but Creance.status is NOT changed to PAID. The
+    // billing feed remains authoritative for status transitions.
+    const csv = mockCsv([validRow({ montant_payer: "20000.00" })]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+
+    const result = await PaymentImportService.importPaymentFile(
+      Buffer.from(csv),
+      filename,
+      actor,
+    );
+
+    expect(result.recordsImported).toBe(1);
+    // No Creance repo was touched — status was not changed.
+    const creanceRepoCalls = vi
+      .mocked(mockManager.getRepository)
+      .mock.calls.filter((call) => (call[0] as { name: string })?.name === "Creance");
+    expect(creanceRepoCalls).toHaveLength(0);
+  });
+
+  test("account with no active Creance can still receive a Payment", async () => {
+    const csv = mockCsv([validRow({ montant_payer: "1500.00" })]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+    findActiveCreanceForAccount.mockResolvedValue(null);
+
+    const result = await PaymentImportService.importPaymentFile(
+      Buffer.from(csv),
+      filename,
+      actor,
+    );
+
+    // The payment is still valid and persisted.
+    expect(result.recordsImported).toBe(1);
+    expect(result.recordsUnmatched).toBe(0);
+    expect(result.recordsFailed).toBe(0);
+    expect(paymentRepo.save).toHaveBeenCalledTimes(1);
+    // The "no active Creance" situation is counted but NOT treated as failure.
+    expect(result.recordsWithoutActiveCreance).toBe(1);
+    expect(result.status).toBe("SUCCESS");
+  });
+
+  test("recordsWithoutActiveCreance is 0 when an active Creance exists", async () => {
+    const csv = mockCsv([validRow()]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+    findActiveCreanceForAccount.mockResolvedValue({
+      id: "creance-active",
+      status: "IN_PROGRESS",
+    });
+
+    const result = await PaymentImportService.importPaymentFile(
+      Buffer.from(csv),
+      filename,
+      actor,
+    );
+
+    expect(result.recordsWithoutActiveCreance).toBe(0);
+  });
+
+  test("payment never reopens terminal Creances — no Creance repo accessed", async () => {
+    // Even when findActiveCreanceForAccount returns null (no active Creance),
+    // the import never creates, reopens, or touches a terminal Creance. The
+    // mocked helper returns null and the service simply counts the row.
+    const csv = mockCsv([validRow()]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+    findActiveCreanceForAccount.mockResolvedValue(null);
+
+    await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
+
+    const creanceRepoCalls = vi
+      .mocked(mockManager.getRepository)
+      .mock.calls.filter((call) => (call[0] as { name: string })?.name === "Creance");
+    expect(creanceRepoCalls).toHaveLength(0);
+  });
+
+  test("Payments are immutable — no update or delete path in the service", async () => {
+    const csv = mockCsv([validRow()]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+
+    await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
+
+    // The Payment repo is only ever called with create + save (insert).
+    // The service never calls update or delete on Payment.
+    expect(paymentRepo.update).not.toHaveBeenCalled();
+    expect(paymentRepo.delete).not.toHaveBeenCalled();
+  });
+
+  test("audit payload includes recordsWithoutActiveCreance", async () => {
+    const csv = mockCsv([validRow()]);
+    accountRepo.findOne.mockResolvedValue(mockAccount());
+    findActiveCreanceForAccount.mockResolvedValue(null);
+
+    await PaymentImportService.importPaymentFile(Buffer.from(csv), filename, actor);
+
+    const auditCall = vi.mocked(audit).mock.calls.find(
+      (call) => call[0].action === AUDIT_ACTIONS.PAYMENT_IMPORT_COMPLETED,
+    );
+    expect(auditCall).toBeDefined();
+    expect(auditCall![0].payload).toMatchObject({
+      recordsWithoutActiveCreance: 1,
+    });
   });
 });

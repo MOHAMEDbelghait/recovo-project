@@ -3,6 +3,7 @@ import { AppDataSource } from "../../config/data-source.js";
 import { computeAccountRollupStatus } from "../../constants/accountRollupStatus.js";
 import { Account } from "../../entities/Account.js";
 import { Creance } from "../../entities/Creance.js";
+import { Payment } from "../../entities/Payment.js";
 import { AppError } from "../../utils/AppError.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
@@ -11,6 +12,7 @@ import type { AccountCreanceItem, AccountDetail } from "./accounts.types.js";
 
 const accountRepo = () => AppDataSource.getRepository(Account);
 const creanceRepo = () => AppDataSource.getRepository(Creance);
+const paymentRepo = () => AppDataSource.getRepository(Payment);
 
 /**
  * Account detail — mirrors how `ClientDetail` returns `creances[]` today: one
@@ -26,7 +28,7 @@ const creanceRepo = () => AppDataSource.getRepository(Creance);
  * for the unconfirmed-priority caveat).
  */
 const getById = async (_user: UserContext, accountId: string): Promise<AccountDetail> => {
-  const [account, allCreances] = await Promise.all([
+  const [account, allCreances, confirmedPaymentSum] = await Promise.all([
     accountRepo().findOne({
       where: { id: accountId },
       relations: { client: true },
@@ -72,6 +74,13 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
       },
       order: { createdAt: "DESC" },
     }),
+    // SUM(Payment.amount) — the payment-ledger total, distinct from the
+    // billing-inferred paidAmount in each créance's breakdown (step 10).
+    paymentRepo()
+      .createQueryBuilder("payment")
+      .select("COALESCE(SUM(payment.amount), 0)", "sum")
+      .where("payment.accountId = :accountId", { accountId })
+      .getRawOne<{ sum: string | null }>(),
   ]);
 
   if (!account) {
@@ -81,6 +90,10 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
   const computedTotal = allCreances
     .reduce((sum, creance) => sum.plus(creance.amount), new Decimal(0))
     .toFixed(2);
+
+  // Oracle returns SUM of a decimal column as a string; null only when
+  // there are zero payment rows, normalized to "0.00".
+  const confirmedPaymentTotal = new Decimal(confirmedPaymentSum?.sum ?? 0).toFixed(2);
 
   const creances: AccountCreanceItem[] = allCreances.map((creance) => ({
     id: creance.id,
@@ -115,6 +128,7 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
     updatedAt: account.updatedAt,
     computedTotal,
     creanceCount: allCreances.length,
+    confirmedPaymentTotal,
     status: computeAccountRollupStatus(allCreances.map((c) => c.status)),
     client: {
       id: account.client.id,

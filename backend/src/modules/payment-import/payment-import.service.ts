@@ -5,6 +5,7 @@ import { Payment } from "../../entities/Payment.js";
 import { PaymentImport } from "../../entities/PaymentImport.js";
 import type { PaymentImportStatus } from "../../entities/PaymentImport.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
+import { CreancesService } from "../creances/creances.service.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
@@ -23,6 +24,9 @@ import type {
  *   recordsImported  — valid rows matched to an Account and inserted as Payment
  *   recordsUnmatched — valid rows whose grand_compte has no Account match
  *   recordsFailed    — rows rejected because of parser validation errors
+ *   recordsWithoutActiveCreance — valid rows inserted against an Account that
+ *     had NO active Creance at import time. Informational only; rows here are
+ *     already counted in recordsImported. The payment is still persisted.
  *
  * Valid unmatched rows are not counted as failed — they are valid source data
  * that simply has no current account in the system.
@@ -32,6 +36,7 @@ type PaymentImportCounters = {
   recordsImported: number;
   recordsUnmatched: number;
   recordsFailed: number;
+  recordsWithoutActiveCreance: number;
 };
 
 const buildSummary = (
@@ -45,6 +50,7 @@ const buildSummary = (
   recordsImported: paymentImport.recordsImported,
   recordsUnmatched: paymentImport.recordsUnmatched,
   recordsFailed: paymentImport.recordsFailed,
+  recordsWithoutActiveCreance: paymentImport.recordsWithoutActiveCreance,
 });
 
 const computeStatus = (counters: PaymentImportCounters): PaymentImportStatus => {
@@ -133,15 +139,20 @@ const fireAudit = (
  *      UNIQUE constraint on filename is the final concurrent duplicate guard.
  *      If the constraint is violated, the transaction rolls back and a 409
  *      conflict is returned.
- *   5. For every valid parsed row, find the matching Account by custcode and
- *      insert one Payment. Unmatched rows are counted, not inserted.
+ *   5. For every valid parsed row, find the matching Account by custcode,
+ *      resolve the Account's current active Creance (context only — never
+ *      persisted on Payment, never mutated), and insert one Payment.
+ *      Unmatched rows are counted, not inserted. Rows whose Account has no
+ *      active Creance are still inserted and counted in
+ *      recordsWithoutActiveCreance.
  *   6. Update the PaymentImport with final counters and status.
  *   7. Commit the transaction.
  *
  * Important invariants:
- *   - No Creance is read, created, or modified.
- *   - No Creance financial or relance field is touched.
- *   - Payment records are immutable.
+ *   - No Creance is created, reopened, or modified. The active Creance is
+ *     READ ONLY for context (so the import result can report which rows had
+ *     no open recovery case). No Creance financial or relance field is touched.
+ *   - Payment records are immutable and remain Account-level (no Creance FK).
  *   - Multiple rows with the same grand_compte are all inserted as separate
  *     Payment records (no deduplication).
  */
@@ -194,6 +205,7 @@ export const importPaymentFile = async (
           recordsImported: 0,
           recordsUnmatched: 0,
           recordsFailed: parsed.errors.length,
+          recordsWithoutActiveCreance: 0,
         };
 
         // Step 5: process every valid parsed row.
@@ -221,6 +233,20 @@ export const importPaymentFile = async (
               importedAt,
             );
             counters.recordsImported += 1;
+
+            // Resolve the Account's current active Creance for CONTEXT only.
+            // The active Creance id is never persisted on Payment (Payment
+            // stays Account-level). If no active Creance exists, the payment
+            // is still valid and remains persisted — we only count the
+            // situation so the admin can investigate. No Creance is created,
+            // reopened, or mutated (steps 6/8/11).
+            const activeCreance = await CreancesService.findActiveCreanceForAccount(
+              account.id,
+              manager,
+            );
+            if (!activeCreance) {
+              counters.recordsWithoutActiveCreance += 1;
+            }
           } catch (err) {
             // A DB-level error on a single row should not abort the whole
             // import — count it as a failed row and continue. This keeps the
@@ -239,6 +265,8 @@ export const importPaymentFile = async (
         paymentImport.recordsImported = counters.recordsImported;
         paymentImport.recordsUnmatched = counters.recordsUnmatched;
         paymentImport.recordsFailed = counters.recordsFailed;
+        paymentImport.recordsWithoutActiveCreance =
+          counters.recordsWithoutActiveCreance;
 
         if (unmatchedRows.length > 0) {
           paymentImport.errorMessage = `${unmatchedRows.length} row(s) had no matching account — see server logs for details.`;

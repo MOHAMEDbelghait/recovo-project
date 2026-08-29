@@ -61,6 +61,15 @@ export class PaymentImport {
   @Column({ type: "number", default: 0 })
   recordsFailed!: number;
 
+  // Count of valid Payment rows that were inserted against an Account which
+  // had NO active Creance at import time. The payments are still legitimate
+  // confirmed transactions and are persisted regardless — this counter only
+  // makes the "no open recovery case" situation visible to the admin so it
+  // can be investigated. It is informational, NOT a failure indicator: rows
+  // counted here are already counted in `recordsImported`.
+  @Column({ type: "number", default: 0 })
+  recordsWithoutActiveCreance!: number;
+
   @Column({ type: "varchar2", length: 16 })
   status!: PaymentImportStatus;
 
