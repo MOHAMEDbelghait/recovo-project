@@ -87,16 +87,21 @@ tags:
 
 
       After a Payment is matched to an Account, the import resolves the
-      Account's current active Creance for CONTEXT only — the active Creance
-      id is never persisted on Payment (Payment stays Account-level). If no
-      active Creance exists, the payment is still persisted and counted in
+      Account's current active Creance and persists its id as
+      `Payment.creanceId` — a snapshot of the active recovery case at the
+      time the payment was imported. If no active Creance exists,
+      `creanceId` is null and the payment is still persisted and counted in
       `recordsWithoutActiveCreance`. No Creance is created, reopened, or
-      mutated; `relanceTrackId` is immutable.
+      mutated; `relanceTrackId` is immutable. The `creanceId` snapshot
+      enables query-time per-créance paid/remaining calculations for active
+      créances (see `CreanceAmountBreakdown`).
 
 
-      The payment ledger (`SUM(Payment.amount)`) is deliberately separate
-      from the billing-derived outstanding balance (`Creance.amount`). The
-      two feeds are never automatically reconciled.
+      The payment ledger (`SUM(Payment.amount)`) is the source for
+      `Account.confirmedPaymentTotal` and for the per-créance `paidAmount`
+      of active créances. The billing-derived outstanding balance
+      (`Creance.amount`) is a separate feed. The two are never automatically
+      reconciled.
 
 
       Idempotency is enforced by a UNIQUE constraint on `PaymentImport.filename`.
@@ -113,9 +118,10 @@ tags:
       fetch any existing account by id, including all of its créances,
       regardless of assignment. The account detail also includes
       `confirmedPaymentTotal` (SUM of confirmed `Payment.amount` from the
-      payment ledger), deliberately distinct from the billing-inferred
-      `paidAmount` in each créance's breakdown. The nested
-      `GET /accounts/{id}/payments` sub-resource lists the account's
+      payment ledger). For active créances, the per-créance `paidAmount` in
+      each créance's breakdown is derived from this same ledger (capped at
+      `originalAmount`); for terminal créances it is billing-inferred. The
+      nested `GET /accounts/{id}/payments` sub-resource lists the account's
       immutable payment transaction history.
   - name: Créances
     description: >
@@ -928,13 +934,14 @@ paths:
         Payment, Account, or Creance is created for them.
 
 
-        **Active Creance resolution (context only):** after a Payment is
-        matched to an Account, the import resolves the Account's current
-        active Creance via `CreancesService.findActiveCreanceForAccount`. The
-        active Creance id is NOT persisted on Payment (Payment stays
-        Account-level). If no active Creance exists, the payment is still
-        persisted and counted in `recordsWithoutActiveCreance`. No Creance is
-        created, reopened, or mutated.
+        **Active Creance resolution:** after a Payment is matched to an
+        Account, the import resolves the Account's current active Creance via
+        `CreancesService.findActiveCreanceForAccount` and persists its id as
+        `Payment.creanceId` — a snapshot of the active recovery case at
+        import time. If no active Creance exists, `creanceId` is null and the
+        payment is still persisted and counted in
+        `recordsWithoutActiveCreance`. No Creance is created, reopened, or
+        mutated.
 
 
         **No Creance changes:** this endpoint does not modify `Creance.amount`,
@@ -1387,12 +1394,12 @@ paths:
 
 
         **Financial separation:** the `amount` values returned here are the
-        PAYMENT-LEDGER totals (SUM of confirmed `Payment.amount`). They are
-        deliberately distinct from the billing-inferred `paidAmount`
-        (`originalAmount - amount`) shown in each créance's
-        `CreanceAmountBreakdown` on `GET /accounts/{id}`. The two come from
-        different feeds and may temporarily differ; they are never
-        automatically reconciled.
+        PAYMENT-LEDGER totals (SUM of confirmed `Payment.amount`). For active
+        créances, the per-créance `paidAmount` shown in each créance's
+        `CreanceAmountBreakdown` on `GET /accounts/{id}` is derived from this
+        same ledger (capped at `originalAmount`); for terminal créances it is
+        billing-inferred (`originalAmount - amount`). The payment-ledger and
+        billing feeds are never automatically reconciled.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1866,17 +1873,57 @@ paths:
       summary: Update créance status and/or blacklist reason
       description: >
         Partial update of `status` and/or `blacklistReason`. Open to the
-        assigned USER or any ADMIN. An empty body is rejected, and
-        setting `status` to `PROMISED` directly is forbidden — log an
-        interaction with a promised amount and date instead.
+        assigned USER or any ADMIN. An empty body is rejected.
+
+
+        **Status state machine.** Status transitions are validated against
+        the persisted current status — not every enum value is reachable
+        from every other status.
+
+        Active statuses: `PENDING`, `IN_PROGRESS`, `PROMISED`, `DISPUTED`,
+        `LEGAL`.
+
+        Terminal statuses: `PAID`, `UNRECOVERED`, `WRITTEN_OFF`. Terminal
+        statuses are permanently closed — no outgoing transitions are
+        permitted through this endpoint (terminal → active, terminal →
+        terminal, and terminal → same terminal are all rejected with 403).
+        A future reopen feature, if needed, would be a separate explicit
+        endpoint with its own reason and audit.
+
+        `PENDING` is NOT a valid destination from any status — it is set
+        only at créance creation time by the billing import.
+
+        `PROMISED` may NOT be set through this endpoint — it is reached
+        only through the interaction side-effect (`PENDING` or
+        `IN_PROGRESS` + `promisedAmount` + `promisedDate`). PATCH with
+        `status: PROMISED` is rejected with 400.
+
+        Allowed transitions from each active status:
+
+          `PENDING` → `IN_PROGRESS`, `DISPUTED`, `LEGAL`, `PAID`,
+          `UNRECOVERED`, `WRITTEN_OFF`
+
+          `IN_PROGRESS` → `DISPUTED`, `LEGAL`, `PAID`, `UNRECOVERED`,
+          `WRITTEN_OFF`
+
+          `PROMISED` → `IN_PROGRESS`, `DISPUTED`, `LEGAL`, `PAID`,
+          `UNRECOVERED`, `WRITTEN_OFF`
+
+          `DISPUTED` → `IN_PROGRESS`, `LEGAL`, `PAID`, `UNRECOVERED`,
+          `WRITTEN_OFF`
+
+          `LEGAL` → `IN_PROGRESS`, `DISPUTED`, `PAID`, `UNRECOVERED`,
+          `WRITTEN_OFF`
 
 
         Setting `status` to `WRITTEN_OFF` requires `writeOffReason` in the
         same request, and `writeOffReason` may only be provided when
         `status` is `WRITTEN_OFF`. On a successful write-off, the server
-        sets `writeOffAt` to the current time. If the status is later
-        changed away from `WRITTEN_OFF`, `writeOffReason` and `writeOffAt`
-        are retained as a historical record of the last write-off.
+        sets `writeOffAt` to the current time. A `WRITTEN_OFF` →
+        `WRITTEN_OFF` update (re-write-off) is rejected with 403 — the
+        existing write-off record is not silently refreshed. Terminal
+        statuses cannot be reopened, so `writeOffReason` and `writeOffAt`
+        are retained permanently as a historical record.
       security:
         - bearerAuth: []
         - cookieAuth: []
@@ -1932,15 +1979,31 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Authenticated, but the caller is not an ADMIN.
+          description: >
+            Authenticated, but the caller is not an ADMIN, OR the requested
+            status transition is not allowed by the state machine (e.g.
+            terminal → active, terminal → terminal, WRITTEN_OFF →
+            WRITTEN_OFF re-write-off).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-              example:
-                status: error
-                message: "You do not have permission to perform this action"
-                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+              examples:
+                forbiddenRole:
+                  value:
+                    status: error
+                    message: "You do not have permission to perform this action"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                forbiddenTransition:
+                  value:
+                    status: error
+                    message: "Status transition from PAID to IN_PROGRESS is not allowed"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+                reWriteOffRejected:
+                  value:
+                    status: error
+                    message: "Créance is already WRITTEN_OFF — re-write-off is not allowed"
+                    requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
         "404":
           description: No créance with this id exists.
           content:
@@ -3539,7 +3602,7 @@ components:
         accountActiveDate:
           type: [string, "null"]
           format: date
-          description: Cust_Active_Date — per-account activation date.
+          description: Cust_Active_Date — per-account activation date, serialized as YYYY-MM-DD.
           example: "2026-01-15"
         accountSnapshotDeactDate:
           type: [string, "null"]
@@ -3770,6 +3833,7 @@ components:
         accountActiveDate:
           type: [string, "null"]
           format: date
+          description: Cust_Active_Date — per-account activation date, serialized as YYYY-MM-DD.
           example: "2026-01-15"
         accountSnapshotDeactDate:
           type: [string, "null"]
@@ -3814,10 +3878,12 @@ components:
           description: >
             SUM(Payment.amount) across this account's confirmed payment
             transactions — the PAYMENT-LEDGER total, derived at query time.
-            Deliberately distinct from the billing-inferred `paidAmount`
-            (`originalAmount - amount`) in each créance's
-            `CreanceAmountBreakdown`. The two come from different feeds and
-            may temporarily differ; they are never automatically reconciled.
+            For active créances, the per-créance `paidAmount` in
+            `CreanceAmountBreakdown` is derived from this same ledger (scoped
+            to the créance via `Payment.creanceId`, capped at
+            `originalAmount`). For terminal créances, `paidAmount` is
+            billing-inferred (`originalAmount - amount`). The two feeds
+            (payment ledger vs billing) are never automatically reconciled.
             No mutable `totalPaid` column is stored on Account.
           example: "15000.00"
         status:
@@ -3891,8 +3957,9 @@ components:
           description: >
             Snapshot of `amount` taken ONCE at créance creation (first
             billing import of its custcode). Never touched again by later
-            re-imports, so `originalAmount - amount` reflects genuine
-            payment/recovery progress — see `CreanceAmountBreakdown`.
+            re-imports. Used as the basis for `originalTotal` and the
+            payment-ledger-based `paidAmount`/`remainingAmount` for active
+            créances — see `CreanceAmountBreakdown`.
           example: "150230.50"
         unpaidInvoiceCount:
           type: integer
@@ -3987,15 +4054,56 @@ components:
         `AccountDetail.creances`).
 
 
+        The breakdown is STATUS-DEPENDENT — the formula for `paidAmount`
+        and `remainingAmount` differs between active and terminal créances:
+
+
+        ACTIVE créances (PENDING, IN_PROGRESS, PROMISED, LEGAL, UNRECOVERED):
+
+          confirmedPaymentsForCreance = SUM(Payment.amount WHERE
+            Payment.creanceId = creance.id) — the per-créance payment-ledger
+            total, derived at query time from the Payment table.
+
+          remainingAmount = max(0, originalAmount - confirmedPaymentsForCreance)
+            — clamped to 0, never negative.
+
+          paidAmount = originalAmount - remainingAmount
+            = min(originalAmount, confirmedPaymentsForCreance)
+            — capped at originalAmount, never negative.
+
+
+        TERMINAL créances (PAID, WRITTEN_OFF, DISPUTED):
+
+          remainingAmount = creance.amount (the current billing balance,
+            Tot_Facture_In — refreshed on every billing re-import).
+
+          paidAmount = originalAmount - amount — billing-inferred, NOT
+            clamped. May go negative if new charges push `amount` above
+            `originalAmount` after creation.
+
+
         `originalTotal` is `Creance.originalAmount` — a snapshot of `amount`
         taken ONCE when this créance was first created (first billing import
         of its custcode) and never touched again by later re-imports.
-        `remainingAmount` is the current `amount` (Tot_Facture_In), which
-        billing re-imports DO keep refreshing to the latest outstanding
-        balance. `paidAmount` is therefore the genuine payment/recovery
-        progress made since creation: `originalTotal - remainingAmount`
-        (not related to `engagedAmount`/montant_eng, which is a separate,
-        never-summed reference figure — see the `Creance` schema).
+
+
+        The active-vs-terminal split exists because active recovery cases
+        need a real-time, payment-ledger-accurate outstanding figure, while
+        terminal cases are closed and their billing snapshot is the
+        authoritative remaining value. The two feeds (billing `amount` vs
+        payment ledger) are never automatically reconciled.
+
+
+        `Account.confirmedPaymentTotal` is the account-level payment-ledger
+        total (SUM of all Payment.amount for the account). For active
+        créances, the per-créance `paidAmount` is derived from this same
+        ledger (scoped to the créance via `Payment.creanceId`, capped at
+        `originalAmount`). The account total and the active créance's
+        `paidAmount` therefore share the same payment-ledger source.
+
+
+        Not related to `engagedAmount`/montant_eng, which is a separate,
+        never-summed reference figure — see the `Creance` schema.
 
 
         Existing créances created before `originalAmount` existed were
@@ -4013,14 +4121,21 @@ components:
             - $ref: "#/components/schemas/DecimalString"
           description: >
             What has been paid/recovered since creation
-            (`originalTotal - remainingAmount`). Not clamped — if new
-            charges push the current amount above the original snapshot,
-            this goes negative rather than being silently floored to 0.
+            (`originalTotal - remainingAmount`). For active créances this is
+            payment-ledger-based and capped at `originalAmount` (never
+            negative). For terminal créances this is billing-inferred
+            (`originalTotal - current amount`) and NOT clamped — may go
+            negative if new charges push the current amount above the
+            original snapshot.
           example: "5000.00"
         remainingAmount:
           allOf:
             - $ref: "#/components/schemas/DecimalString"
-          description: What's still outstanding right now (alias of the current `amount`).
+          description: >
+            What's still outstanding right now. For active créances this is
+            `max(0, originalAmount - confirmedPaymentsForCreance)`
+            (payment-ledger-based, clamped to 0). For terminal créances this
+            is the current `amount` (billing balance, Tot_Facture_In).
           example: "145230.50"
       required: [originalTotal, paidAmount, remainingAmount]
 
@@ -4529,8 +4644,10 @@ components:
         One confirmed payment transaction in the account payment-history list
         (`GET /accounts/{id}/payments`). Payments are immutable — there is no
         update or delete path. `amount` is serialized as a fixed-point string
-        (rule 19). `paymentDate` is a calendar date (DATE column, UTC
-        midnight).
+        (rule 19). `paymentDate` is a calendar date serialized as
+        `YYYY-MM-DD` (DATE column, UTC midnight). `creanceId` is the active
+        créance id snapshot persisted at import time — null when no active
+        créance existed when the payment was imported.
       properties:
         id:
           type: string
@@ -4543,7 +4660,7 @@ components:
         paymentDate:
           type: string
           format: date
-          description: The calendar date the payment was made (from the CSV).
+          description: The calendar date the payment was made (from the CSV), serialized as YYYY-MM-DD.
           example: "2026-08-23"
         numSerie:
           type: [string, "null"]
@@ -4569,7 +4686,11 @@ components:
         creanceId:
           type: [string, "null"]
           format: uuid
-          description: Id of the active créance at import time, for query-time reconciliation.
+          description: >
+            Id of the active créance at the time the payment was imported
+            (snapshot persisted on the Payment row). Null when no active
+            créance existed at import time. Enables query-time per-créance
+            paid/remaining calculations for active créances.
           example: "00000000-0000-0000-0000-000000000001"
         importedAt:
           type: string
@@ -4600,7 +4721,7 @@ components:
         fileDate:
           type: string
           format: date
-          description: The business date extracted from the filename.
+          description: The business date extracted from the filename, serialized as YYYY-MM-DD.
           example: "2026-08-23"
         status:
           type: string
@@ -4740,15 +4861,27 @@ components:
       type: object
       description: >
         At least one field must be provided — an empty body is rejected with
-        400. Setting `status` to `PROMISED` directly is also rejected.
-        Setting `status` to `WRITTEN_OFF` requires `writeOffReason`, and
+        400. Setting `status` to `PROMISED` directly is rejected with 400 —
+        PROMISED is reached only through the interaction side-effect. Setting
+        `status` to `WRITTEN_OFF` requires `writeOffReason`, and
         `writeOffReason` may only be provided with `status: WRITTEN_OFF`.
+
+
+        Status transitions are validated against the persisted current
+        status (see the PATCH /creances/{id} endpoint description for the
+        full state machine). Forbidden transitions return 403. Terminal
+        statuses (PAID, UNRECOVERED, WRITTEN_OFF) have no outgoing
+        transitions. PENDING is not a valid destination from any status.
       minProperties: 1
       properties:
         status:
           type: string
           enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF]
-          description: New créance status.
+          description: >
+            New créance status. Validated against the state machine — not
+            every enum value is reachable from every current status. See
+            the PATCH /creances/{id} endpoint description for the allowed
+            transition matrix.
           example: PAID
         writeOffReason:
           $ref: "#/components/schemas/WriteOffReason"
@@ -4902,11 +5035,12 @@ components:
           example: "Called the client and left a voicemail."
         promisedAmount:
           type: [string, "null"]
-          description: Promised payment amount serialized as a decimal string.
+          description: Promised payment amount serialized as a fixed-point decimal string.
           example: "5000.00"
         promisedDate:
           type: [string, "null"]
           format: date
+          description: Promised payment date, serialized as YYYY-MM-DD (DATE column, UTC midnight).
           example: "2026-08-31"
         createdByUserId:
           type: string

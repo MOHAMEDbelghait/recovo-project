@@ -3,6 +3,7 @@ import { AppDataSource } from "../../config/data-source.js";
 import { Account } from "../../entities/Account.js";
 import { Payment } from "../../entities/Payment.js";
 import { AppError } from "../../utils/AppError.js";
+import { formatDateOnlyRequired } from "../../utils/formatDateOnly.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import type { PaymentListItem } from "./payments.types.js";
 
@@ -28,7 +29,7 @@ const ensureAccountExists = async (accountId: string): Promise<void> => {
 const toListItem = (payment: Payment): PaymentListItem => ({
   id: payment.id,
   amount: payment.amount.toFixed(2),
-  paymentDate: payment.paymentDate,
+  paymentDate: formatDateOnlyRequired(payment.paymentDate),
   numSerie: payment.numSerie,
   codCaisse: payment.codCaisse,
   numDoc: payment.numDoc,
@@ -88,10 +89,13 @@ const listForAccount = async (
  * Derives the total confirmed payments for one Account as
  * `SUM(Payment.amount)`, returned as a fixed-point string (rule 19).
  *
- * This is the PAYMENT-LEDGER total — distinct from the billing-inferred
- * `paidAmount` (`originalAmount - amount`) shown in the créance amount
- * breakdown. The two come from different feeds and may temporarily differ;
- * they are never automatically reconciled (steps 10/11).
+ * This is the PAYMENT-LEDGER total for the whole account. For active
+ * créances, the per-créance `paidAmount` in `CreanceAmountBreakdown` is
+ * derived from this same ledger (via `confirmedTotalsForCreanceIds`),
+ * capped at `originalAmount`. For terminal créances, `paidAmount` is
+ * billing-inferred (`originalAmount - amount`). The account-level total
+ * and the per-créance breakdown therefore share the same payment-ledger
+ * source for active rows but diverge for terminal rows.
  *
  * Computed at query time from the Payment ledger — no mutable `totalPaid`
  * column is stored on Account (rule 31 — no convenience field without a

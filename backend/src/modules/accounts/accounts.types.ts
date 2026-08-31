@@ -49,7 +49,7 @@ export type AccountDetail = {
   custcode: string;
   commercialCode: string | null;
   csGroup: string | null;
-  accountActiveDate: Date | null;
+  accountActiveDate: string | null;
   totalFactureRaw: string | null;
   totalFactureDp: string | null;
   totalFactureCo: string | null;
@@ -62,11 +62,10 @@ export type AccountDetail = {
   status: CreanceStatus | null;
   /**
    * SUM(Payment.amount) across this account's confirmed payment transactions
-   * — the PAYMENT-LEDGER total, derived at query time. Deliberately distinct
-   * from the billing-inferred `paidAmount` in each créance's
-   * `CreanceAmountBreakdown` (which is `originalAmount - amount`). The two
-   * come from different feeds and may temporarily differ; they are never
-   * automatically reconciled.
+   * — the PAYMENT-LEDGER total, derived at query time. For active créances,
+   * the per-créance `paidAmount` in `CreanceAmountBreakdown` is derived from
+   * this same ledger (capped at `originalAmount`); for terminal créances,
+   * `paidAmount` is billing-inferred (`originalAmount - amount`).
    */
   confirmedPaymentTotal: string;
   client: {

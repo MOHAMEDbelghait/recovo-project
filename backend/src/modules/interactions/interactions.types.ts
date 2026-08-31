@@ -35,3 +35,21 @@ export const UpdateInteractionSchema = z.object({
 });
 
 export type UpdateInteractionInput = z.infer<typeof UpdateInteractionSchema>;
+
+/**
+ * One interaction in an API response. `promisedDate` is a calendar date
+ * serialized as `YYYY-MM-DD` (DATE column, UTC midnight). `promisedAmount`
+ * is a fixed-point string (rule 19).
+ */
+export type InteractionResponse = {
+  id: string;
+  creanceId: string | null;
+  clientId: string;
+  type: string;
+  notes: string;
+  promisedAmount: string | null;
+  promisedDate: string | null;
+  createdByUserId: string;
+  createdAt: Date;
+  updatedAt: Date;
+};

@@ -8,6 +8,7 @@ import { Payment } from "../../entities/Payment.js";
 import { AppError } from "../../utils/AppError.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
+import { formatDateOnly } from "../../utils/formatDateOnly.js";
 import type { UserContext } from "../../utils/queryScoping.js";
 import { PaymentsService } from "../payments/payments.service.js";
 import type { AccountCreanceItem, AccountDetail } from "./accounts.types.js";
@@ -76,8 +77,10 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
       },
       order: { createdAt: "DESC" },
     }),
-    // SUM(Payment.amount) — the payment-ledger total, distinct from the
-    // billing-inferred paidAmount in each créance's breakdown (step 10).
+    // SUM(Payment.amount) — the account-level payment-ledger total. For
+    // active créances, the per-créance paidAmount is derived from this same
+    // ledger (capped at originalAmount); for terminal créances, paidAmount
+    // is billing-inferred (originalAmount - amount).
     paymentRepo()
       .createQueryBuilder("payment")
       .select("COALESCE(SUM(payment.amount), 0)", "sum")
@@ -134,7 +137,7 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
     custcode: account.custcode,
     commercialCode: account.commercialCode,
     csGroup: account.csGroup,
-    accountActiveDate: account.accountActiveDate,
+    accountActiveDate: formatDateOnly(account.accountActiveDate),
     // Raw billing reference decimals — serialized as fixed-point strings
     // (rule 19). These are display/traceability only, never used in business
     // math (see the Account entity column comments).

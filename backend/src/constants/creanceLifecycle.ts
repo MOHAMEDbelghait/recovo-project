@@ -51,3 +51,48 @@ export const isTerminalCreanceStatus = (status: CreanceStatus): boolean =>
 /** Returns true when the status represents an ongoing, open recovery case. */
 export const isActiveCreanceStatus = (status: CreanceStatus): boolean =>
   activeSet.has(status);
+
+/**
+ * Single source of truth for the créance status state machine (rule 32).
+ *
+ * Each key is the current persisted status; the value is the exhaustive list
+ * of statuses that may be reached from it via the generic PATCH
+ * /creances/{id} status endpoint.
+ *
+ * Design rules encoded here:
+ *   - Terminal statuses (PAID, UNRECOVERED, WRITTEN_OFF) have NO outgoing
+ *     transitions. They are permanently closed through normal updates — a
+ *     future reopen feature would need its own endpoint, reason, and audit.
+ *   - PENDING is NOT a valid destination from any status. It is set only at
+ *     créance creation time by the billing import.
+ *   - PROMISED is NOT a valid destination via PATCH. It is reached only
+ *     through the interaction side-effect (PENDING/IN_PROGRESS + promisedAmount
+ *     + promisedDate). PATCH /creances/{id} with status=PROMISED is rejected
+ *     with 400 by the service.
+ *   - Active → active transitions that resume collection (DISPUTED →
+ *     IN_PROGRESS, LEGAL → IN_PROGRESS, PROMISED → IN_PROGRESS) are allowed.
+ *   - Active → terminal transitions are allowed (PAID, UNRECOVERED,
+ *     WRITTEN_OFF with a required writeOffReason).
+ */
+export const ALLOWED_CREANCE_TRANSITIONS: Readonly<
+  Record<CreanceStatus, readonly CreanceStatus[]>
+> = {
+  PENDING: ["IN_PROGRESS", "DISPUTED", "LEGAL", "PAID", "UNRECOVERED", "WRITTEN_OFF"],
+  IN_PROGRESS: ["DISPUTED", "LEGAL", "PAID", "UNRECOVERED", "WRITTEN_OFF"],
+  PROMISED: ["IN_PROGRESS", "DISPUTED", "LEGAL", "PAID", "UNRECOVERED", "WRITTEN_OFF"],
+  DISPUTED: ["IN_PROGRESS", "LEGAL", "PAID", "UNRECOVERED", "WRITTEN_OFF"],
+  LEGAL: ["IN_PROGRESS", "DISPUTED", "PAID", "UNRECOVERED", "WRITTEN_OFF"],
+  PAID: [],
+  UNRECOVERED: [],
+  WRITTEN_OFF: [],
+} as const;
+
+/**
+ * Returns true when the requested status transition is permitted by the
+ * state machine. The caller must supply the CURRENT persisted status — Zod
+ * cannot validate transitions because it has no access to the loaded entity.
+ */
+export const isAllowedCreanceTransition = (
+  from: CreanceStatus,
+  to: CreanceStatus,
+): boolean => ALLOWED_CREANCE_TRANSITIONS[from].includes(to);

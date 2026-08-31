@@ -25,12 +25,12 @@ export type ListAccountPaymentsQuery = z.infer<typeof ListAccountPaymentsQuerySc
 /**
  * One payment transaction in the account payment-history list. Decimal
  * amounts are serialized as fixed-point strings (rule 19). `paymentDate` is
- * a calendar date (DATE column, UTC midnight).
+ * a calendar date serialized as `YYYY-MM-DD` (DATE column, UTC midnight).
  */
 export type PaymentListItem = {
   id: string;
   amount: string;
-  paymentDate: Date;
+  paymentDate: string;
   numSerie: string | null;
   codCaisse: string | null;
   numDoc: string | null;

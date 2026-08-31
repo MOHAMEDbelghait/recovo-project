@@ -18,7 +18,7 @@ export type PaymentImportActor = {
 export type PaymentImportSummary = {
   importId: string;
   filename: string;
-  fileDate: Date;
+  fileDate: string;
   status: PaymentImportStatus;
   recordsProcessed: number;
   recordsImported: number;

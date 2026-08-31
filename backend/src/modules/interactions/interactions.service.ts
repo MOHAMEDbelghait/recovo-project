@@ -5,9 +5,10 @@ import { Interaction } from "../../entities/Interaction.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
+import { formatDateOnly } from "../../utils/formatDateOnly.js";
 import { CreancesService } from "../creances/creances.service.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
-import type { CreateInteractionInput, ListInteractionsQuery, UpdateInteractionInput } from "./interactions.types.js";
+import type { CreateInteractionInput, InteractionResponse, ListInteractionsQuery, UpdateInteractionInput } from "./interactions.types.js";
 
 // Statuses that are "terminal" or "escalated" — a payment promise logged
 // against one of these does not override the status. The interaction is still
@@ -17,6 +18,24 @@ const PROMISED_ELIGIBLE_STATUSES: Creance["status"][] = ["PENDING", "IN_PROGRESS
 
 const interactionRepo = () => AppDataSource.getRepository(Interaction);
 const creanceRepo = () => AppDataSource.getRepository(Creance);
+
+/**
+ * Maps an Interaction entity to its API response shape. `promisedDate` is
+ * serialized as `YYYY-MM-DD` (date-only, UTC) and `promisedAmount` as a
+ * fixed-point string (rule 19).
+ */
+const toResponse = (interaction: Interaction): InteractionResponse => ({
+  id: interaction.id,
+  creanceId: interaction.creanceId,
+  clientId: interaction.clientId,
+  type: interaction.type,
+  notes: interaction.notes,
+  promisedAmount: interaction.promisedAmount?.toFixed(2) ?? null,
+  promisedDate: formatDateOnly(interaction.promisedDate),
+  createdByUserId: interaction.createdByUserId,
+  createdAt: interaction.createdAt,
+  updatedAt: interaction.updatedAt,
+});
 
 const list = async (
   user: UserContext,
@@ -47,7 +66,7 @@ const list = async (
     take: limit,
   });
 
-  return { items, page, limit, total };
+  return { items: items.map(toResponse), page, limit, total };
 };
 
 const create = async (
@@ -147,7 +166,7 @@ const create = async (
     }).catch(() => {});
   }
 
-  return interaction;
+  return toResponse(interaction);
 };
 
 const update = async (
@@ -231,7 +250,7 @@ const update = async (
     payload: { creanceId, changes },
   }).catch(() => {});
 
-  return saved;
+  return toResponse(saved);
 };
 
 export const InteractionsService = { list, create, update };

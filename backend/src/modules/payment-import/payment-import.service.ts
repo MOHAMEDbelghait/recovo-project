@@ -8,6 +8,7 @@ import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { CreancesService } from "../creances/creances.service.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
+import { formatDateOnlyRequired } from "../../utils/formatDateOnly.js";
 import { logger } from "../../utils/logger.js";
 import { parsePaymentCsv } from "./payment-import.parser.js";
 import type {
@@ -44,7 +45,7 @@ const buildSummary = (
 ): PaymentImportSummary => ({
   importId: paymentImport.id,
   filename: paymentImport.filename,
-  fileDate: paymentImport.fileDate,
+  fileDate: formatDateOnlyRequired(paymentImport.fileDate),
   status: paymentImport.status,
   recordsProcessed: paymentImport.recordsProcessed,
   recordsImported: paymentImport.recordsImported,

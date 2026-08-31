@@ -10,7 +10,7 @@ import {
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
+import { ACTIVE_CREANCE_STATUSES, isAllowedCreanceTransition, isTerminalCreanceStatus } from "../../constants/creanceLifecycle.js";
 import { RELANCE_EXCLUDED_STATUSES, RELANCE_TRACKS } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { User, UserRole } from "../../entities/User.js";
@@ -383,12 +383,18 @@ const list = async (
   requestingUser: UserContext,
   query: ListCreancesQuery,
 ): Promise<PaginatedCreances> => {
-  if (query.search) {
-    return listWithSearch(requestingUser, query);
-  }
-
+  // atFinalStep is checked BEFORE search so that the two combine with AND
+  // semantics (rule 8 — documented filter contract). listAtFinalStep already
+  // applies the search predicate (and every other shared filter) via
+  // applyListFilters + buildCreanceSearchPredicate, so routing here when both
+  // are present keeps the final-step queue correct instead of silently
+  // falling through to the unfiltered search path.
   if (query.atFinalStep) {
     return listAtFinalStep(requestingUser, query);
+  }
+
+  if (query.search) {
+    return listWithSearch(requestingUser, query);
   }
 
   const { page, limit, sortBy, order } = query;
@@ -533,6 +539,43 @@ const update = async (
   }
 
   const oldStatus = creance.status;
+
+  // Terminal status guard: terminal statuses (PAID, UNRECOVERED,
+  // WRITTEN_OFF) are permanently closed — no status update is accepted on a
+  // terminal créance, including same-status updates. This catches terminal →
+  // active, terminal → terminal, and terminal → same terminal. A future
+  // reopen feature, if needed, would be a separate explicit endpoint.
+  if (dto.status !== undefined && isTerminalCreanceStatus(oldStatus)) {
+    // WRITTEN_OFF → WRITTEN_OFF gets a specific message because the Zod
+    // schema forces the caller to supply a writeOffReason that would
+    // otherwise be silently dropped.
+    if (oldStatus === "WRITTEN_OFF" && dto.status === "WRITTEN_OFF") {
+      throw new AppError(
+        "Créance is already WRITTEN_OFF — re-write-off is not allowed",
+        403,
+      );
+    }
+    throw new AppError(
+      `Status transition from ${oldStatus} to ${dto.status} is not allowed`,
+      403,
+    );
+  }
+
+  // State machine enforcement (rule 32 — single source of truth in
+  // creanceLifecycle.ts). Zod validates the enum + WRITTEN_OFF/writeOffReason
+  // pairing, but only the service can validate the transition because it
+  // needs the current persisted status. PENDING is not a valid destination
+  // from any status; every active→active and active→terminal transition is
+  // checked against ALLOWED_CREANCE_TRANSITIONS.
+  if (dto.status !== undefined && dto.status !== oldStatus) {
+    if (!isAllowedCreanceTransition(oldStatus, dto.status)) {
+      throw new AppError(
+        `Status transition from ${oldStatus} to ${dto.status} is not allowed`,
+        403,
+      );
+    }
+  }
+
   const isWriteOffTransition = dto.status === "WRITTEN_OFF" && oldStatus !== "WRITTEN_OFF";
 
   if (dto.status !== undefined) {

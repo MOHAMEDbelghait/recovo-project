@@ -39,4 +39,28 @@ describe("CreancesExportService — search passthrough", () => {
       expect.objectContaining({ search }),
     );
   });
+
+  // P0-2 regression: export must pass BOTH search and atFinalStep to
+  // CreancesService.list so the combined filter is applied (the fix in
+  // CreancesService.list routes atFinalStep before search).
+  test("export passes both search and atFinalStep to CreancesService.list", async () => {
+    vi.mocked(CreancesService.list).mockResolvedValue({
+      items: [],
+      page: 1,
+      limit: 500,
+      total: 0,
+    });
+
+    const stream = new PassThrough();
+    await CreancesExportService.exportCreances(
+      adminUser,
+      { search: "CUST001", atFinalStep: true, format: "csv" },
+      stream,
+    );
+
+    expect(CreancesService.list).toHaveBeenCalledWith(
+      adminUser,
+      expect.objectContaining({ search: "CUST001", atFinalStep: true }),
+    );
+  });
 });

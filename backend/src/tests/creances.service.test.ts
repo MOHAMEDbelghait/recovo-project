@@ -171,7 +171,7 @@ describe("CreancesService — write-off behavior", () => {
     expect(writeOffCall?.[0].payload).toMatchObject({ reason: "DECEASED" });
   });
 
-  test("update away from WRITTEN_OFF leaves writeOffReason and writeOffAt in place", async () => {
+  test("update away from WRITTEN_OFF is rejected — terminal statuses cannot be reopened", async () => {
     const repo = createMockRepo();
     const writtenOffAt = new Date("2026-01-01T00:00:00Z");
     const existing = mockCreance({
@@ -179,31 +179,44 @@ describe("CreancesService — write-off behavior", () => {
       writeOffReason: "NO_CONTACT_OR_FILES",
       writeOffAt: writtenOffAt,
     });
-    const detailCreance = mockCreance({
-      status: "IN_PROGRESS",
-      writeOffReason: "NO_CONTACT_OR_FILES",
-      writeOffAt: writtenOffAt,
-    });
 
+    // canAccessCreance check (admin bypass) + the actual creance load.
     repo.findOne
-      .mockResolvedValueOnce(existing)
-      .mockResolvedValueOnce(existing)
-      .mockResolvedValueOnce(detailCreance)
-      .mockResolvedValueOnce(detailCreance);
-    repo.save.mockImplementation((c: Creance) => Promise.resolve(c));
+      .mockResolvedValueOnce({ id: existing.id })
+      .mockResolvedValueOnce(existing);
 
     vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
 
     const dto: UpdateCreanceInput = { status: "IN_PROGRESS" };
-    await CreancesService.update(adminUser, existing.id, dto);
+    await expect(
+      CreancesService.update(adminUser, existing.id, dto),
+    ).rejects.toThrow("Status transition from WRITTEN_OFF to IN_PROGRESS is not allowed");
 
-    expect(repo.save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "IN_PROGRESS",
-        writeOffReason: "NO_CONTACT_OR_FILES",
-        writeOffAt: writtenOffAt,
-      }),
-    );
+    // The save must never have been called — the transition was rejected
+    // before any mutation.
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  test("WRITTEN_OFF → WRITTEN_OFF (re-write-off) is rejected with 403", async () => {
+    const repo = createMockRepo();
+    const existing = mockCreance({
+      status: "WRITTEN_OFF",
+      writeOffReason: "NO_CONTACT_OR_FILES",
+      writeOffAt: new Date("2026-01-01T00:00:00Z"),
+    });
+
+    repo.findOne
+      .mockResolvedValueOnce({ id: existing.id })
+      .mockResolvedValueOnce(existing);
+
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    const dto: UpdateCreanceInput = { status: "WRITTEN_OFF", writeOffReason: "DECEASED" };
+    await expect(
+      CreancesService.update(adminUser, existing.id, dto),
+    ).rejects.toThrow("Créance is already WRITTEN_OFF — re-write-off is not allowed");
+
+    expect(repo.save).not.toHaveBeenCalled();
   });
 });
 
