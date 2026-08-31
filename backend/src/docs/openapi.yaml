@@ -120,15 +120,16 @@ tags:
   - name: Créances
     description: >
       Assignment-scoped créance listing, export, ADMIN-level
-      (re)assignment, ADMIN-level status/blacklist updates, and
-      ADMIN manual relance-step override. Listing is not
+      (re)assignment, and status/blacklist/relance-step updates open to
+      the assigned USER or any ADMIN. Listing is not
       role-gated — ADMIN see every créance and may filter by
       assignee, while USER only ever sees créances assigned to them.
       Detail reads are open to every authenticated user, including reads of
       another user's assigned créance; those cross-user USER reads emit a
-      `CREANCE_VIEWED_OTHER_USER` audit entry. Assignment,
-      status/blacklist/write-off edits, and manual relance-step override are
-      gated to ADMIN.
+      `CREANCE_VIEWED_OTHER_USER` audit entry. Assignment and bulk
+      assignment are gated to ADMIN; status/blacklist/write-off edits and
+      manual relance-step override are allowed for the assigned USER in
+      addition to ADMIN.
 
 
       Each list row also carries `relanceTrackId` (which of the four
@@ -370,16 +371,15 @@ tags:
       - **`PAYMENT_LIKELY_DETECTED`** — fired by the billing-import
         pipeline (see the `Billing Import` tag) when a re-imported row shows
         an existing créance's `amount` dropping from a positive value to
-        **exactly** zero, and the créance's current `status` is not already
-        `PAID` or `WRITTEN_OFF` (both are already-resolved terminal states —
-        re-notifying on every re-import of the same zero-balance file would
-        be pure noise; every other status, including `DISPUTED` and
-        `LEGAL`, still fires). A partial payment that reduces the amount
-        without reaching exactly zero never fires this. This is purely a
-        signal to review and manually confirm `status: PAID` — the créance's
-        status is never changed automatically. Recipient follows the same
-        assigned-user-or-every-admin pattern as the two `*_ADVANCED` types
-        above.
+        **exactly** zero, and by the daily relance-scheduler sweep when a
+        payment-active créance's payment-ledger total covers or exceeds its
+        `originalAmount` (remaining amount is 0 DZD). The current `status`
+        must not already be `PAID` or `WRITTEN_OFF` (both are already-
+        resolved terminal states). At most one notification is created per
+        créance. This is purely a signal to review and manually confirm
+        `status: PAID` — the créance's status is never changed automatically.
+        Recipient follows the same assigned-user-or-every-admin pattern as
+        the two `*_ADVANCED` types above.
 
 security:
   - bearerAuth: []
@@ -1865,8 +1865,8 @@ paths:
       tags: [Créances]
       summary: Update créance status and/or blacklist reason
       description: >
-        Partial update of `status` and/or `blacklistReason`. Gated to
-        ADMIN only (ADMIN cannot edit). An empty body is rejected, and
+        Partial update of `status` and/or `blacklistReason`. Open to the
+        assigned USER or any ADMIN. An empty body is rejected, and
         setting `status` to `PROMISED` directly is forbidden — log an
         interaction with a promised amount and date instead.
 
@@ -2159,9 +2159,9 @@ paths:
       summary: Manually override a créance's relance step
       description: >
         Sets `relanceStepIndex` and `relanceStepUpdatedAt` for a single
-        créance, bypassing the aging-based scheduler for one write. Gated
-        to ADMIN. A request that does not change the current
-        step index is rejected as a no-op (`400`).
+        créance, bypassing the aging-based scheduler for one write. Open to
+        the assigned USER or any ADMIN. A request that does not change the
+        current step index is rejected as a no-op (`400`).
 
 
         **The valid range depends on the créance's persisted
@@ -2173,6 +2173,9 @@ paths:
 
 
         **Important limitations:**
+
+        - This is rejected with `400` when the créance status is one of
+          the `RELANCE_EXCLUDED_STATUSES` (`PAID`, `DISPUTED`, `LEGAL`).
 
         - This does NOT reset the aging anchor. `Creance.createdAt` is
           unchanged, so the next scheduler run will recompute the same
@@ -3283,10 +3286,11 @@ components:
         Authenticated, but the caller's role is not permitted for this
         endpoint. ADMIN-only endpoints include user management, audit-log
         reads, billing import, créance (re)assignment and bulk assignment,
-        créance status/blacklist edits, and the relance-scheduler manual
-        trigger. The error message is the same generic "You do not have
-        permission to perform this action" regardless of which role gate
-        failed.
+        and the relance-scheduler manual trigger. Créance status/blacklist
+        edits and manual relance-step overrides are also permitted for the
+        assigned USER. The error message is the same generic "You do not
+        have permission to perform this action" regardless of which role
+        gate failed.
       content:
         application/json:
           schema:
@@ -3330,12 +3334,14 @@ components:
         - **ADMIN** — sees all list results by default and may perform gated
           administrative actions. Gates user-management endpoints
           (`/users` CRUD), audit-log reads, billing import, créance
-          (re)assignment and bulk assignment, créance status/blacklist edits,
-          and the relance-scheduler manual trigger.
+          (re)assignment and bulk assignment, and the relance-scheduler manual
+          trigger. Also permitted to edit status/blacklist and relance step
+          on any créance.
         - **USER** — default list view is scoped to créances assigned to them,
           but explicit `assignedUserId`/`unassigned` filters are honored and
-          direct-by-id reads succeed for any existing record. Write actions
-          remain assignment-gated where applicable. Cannot import or manage
+          direct-by-id reads succeed for any existing record. The assigned
+          USER may also update their own créance's status/blacklist and
+          relance step. Cannot import or manage
           users.
 
 
