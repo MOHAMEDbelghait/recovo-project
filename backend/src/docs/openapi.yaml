@@ -4560,6 +4560,11 @@ components:
           format: uuid
           description: Back-reference to the import run that created this row.
           example: "40000000-0000-0000-0000-000000000001"
+        creanceId:
+          type: [string, "null"]
+          format: uuid
+          description: Id of the active créance at import time, for query-time reconciliation.
+          example: "00000000-0000-0000-0000-000000000001"
         importedAt:
           type: string
           format: date-time
@@ -4571,7 +4576,7 @@ components:
           example: "2026-08-24T10:00:00.000Z"
       required:
         [id, amount, paymentDate, numSerie, codCaisse, numDoc, paymentMethod,
-         paymentImportId, importedAt, createdAt]
+         paymentImportId, creanceId, importedAt, createdAt]
 
     PaymentImportResult:
       type: object

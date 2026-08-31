@@ -36,6 +36,7 @@ export type PaymentListItem = {
   numDoc: string | null;
   paymentMethod: string | null;
   paymentImportId: string | null;
+  creanceId: string | null;
   importedAt: Date;
   createdAt: Date;
 };

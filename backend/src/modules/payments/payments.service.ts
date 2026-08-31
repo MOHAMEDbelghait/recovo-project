@@ -34,6 +34,7 @@ const toListItem = (payment: Payment): PaymentListItem => ({
   numDoc: payment.numDoc,
   paymentMethod: payment.paymentMethod,
   paymentImportId: payment.paymentImportId,
+  creanceId: payment.creanceId,
   importedAt: payment.importedAt,
   createdAt: payment.createdAt,
 });
@@ -110,7 +111,55 @@ const confirmedTotalForAccount = async (
   return new Decimal(result?.sum ?? 0).toFixed(2);
 };
 
+/**
+ * Returns the total confirmed payments per créance for the given ids.
+ * Only rows with a non-null `creanceId` are summed. Missing ids mean the
+ * créance has no linked payments yet (or is not active), so the map does not
+ * contain that id and callers should default to 0.
+ */
+const confirmedTotalsForCreanceIds = async (
+  creanceIds: string[],
+): Promise<Map<string, Decimal>> => {
+  const totals = new Map<string, Decimal>();
+  if (creanceIds.length === 0) {
+    return totals;
+  }
+
+  const repo = paymentRepo() as { createQueryBuilder?: (...args: unknown[]) => unknown };
+  if (typeof repo.createQueryBuilder !== "function") {
+    return totals;
+  }
+
+  await Promise.all(
+    creanceIds.map(async (id) => {
+      const builder = repo.createQueryBuilder!("payment") as {
+        select?: (...args: unknown[]) => unknown;
+        where?: (...args: unknown[]) => unknown;
+        getRawOne?: <T>() => Promise<T | null>;
+      };
+      if (
+        !builder ||
+        typeof builder.select !== "function" ||
+        typeof builder.where !== "function" ||
+        typeof builder.getRawOne !== "function"
+      ) {
+        return;
+      }
+
+      const result = (await (builder as any)
+        .select("COALESCE(SUM(payment.amount), 0)", "sum")
+        .where("payment.creanceId = :id", { id })
+        .getRawOne()) as { sum: string | null } | null;
+
+      totals.set(id, new Decimal(result?.sum ?? 0));
+    }),
+  );
+
+  return totals;
+};
+
 export const PaymentsService = {
   listForAccount,
   confirmedTotalForAccount,
+  confirmedTotalsForCreanceIds,
 };

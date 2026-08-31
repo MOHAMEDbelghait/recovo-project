@@ -9,6 +9,7 @@ import {
 } from "typeorm";
 import { Decimal } from "decimal.js";
 import { Account } from "./Account.js";
+import { Creance } from "./Creance.js";
 import { PaymentImport } from "./PaymentImport.js";
 import { decimalTransformer } from "../utils/decimalTransformer.js";
 import { dateOnlyTransformer } from "../utils/dateOnlyTransformer.js";
@@ -18,10 +19,10 @@ import { dateOnlyTransformer } from "../utils/dateOnlyTransformer.js";
  * (FI119_TRAITE_POS_[YYYYMMDD].csv).
  *
  * The payment source identifies the target account via `grand_compte`
- * (= Account.custcode). The relationship is therefore Account-level —
- * there is no direct FK to Creance because the source provides no
- * confirmed créance identifier. Future payment-matching logic will
- * resolve Account → active Creance via CreancesService.
+ * (= Account.custcode). The relationship is therefore Account-level.
+ * The active Créance at import time is also captured as `creanceId` so
+ * query-time reconciliation can attribute the payment to the correct
+ * recovery case without mutating the Créance.
  *
  * Multiple Payment rows can exist for the same Account — each CSV row
  * represents a separate confirmed payment transaction.
@@ -82,6 +83,17 @@ export class Payment {
   @ManyToOne(() => PaymentImport, { onDelete: "SET NULL", nullable: true })
   @JoinColumn({ name: "paymentImportId" })
   paymentImport!: PaymentImport | null;
+
+  // Active créance resolved at import time. Nullable for pre-existing
+  // payments or accounts with no active recovery case at the moment of
+  // import. Enables query-time paid/remaining calculations per créance.
+  @Index()
+  @Column({ type: "varchar2", length: 36, nullable: true })
+  creanceId!: string | null;
+
+  @ManyToOne(() => Creance, { onDelete: "SET NULL", nullable: true })
+  @JoinColumn({ name: "creanceId" })
+  creance!: Creance | null;
 
   // Timestamp when this row was inserted by the import pipeline.
   @Column({ type: "timestamp" })

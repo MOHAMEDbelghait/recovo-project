@@ -1,6 +1,7 @@
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { computeAccountRollupStatus } from "../../constants/accountRollupStatus.js";
+import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
 import { Account } from "../../entities/Account.js";
 import { Creance } from "../../entities/Creance.js";
 import { Payment } from "../../entities/Payment.js";
@@ -8,6 +9,7 @@ import { AppError } from "../../utils/AppError.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 import type { UserContext } from "../../utils/queryScoping.js";
+import { PaymentsService } from "../payments/payments.service.js";
 import type { AccountCreanceItem, AccountDetail } from "./accounts.types.js";
 
 const accountRepo = () => AppDataSource.getRepository(Account);
@@ -95,20 +97,37 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
   // there are zero payment rows, normalized to "0.00".
   const confirmedPaymentTotal = new Decimal(confirmedPaymentSum?.sum ?? 0).toFixed(2);
 
-  const creances: AccountCreanceItem[] = allCreances.map((creance) => ({
-    id: creance.id,
-    accountId,
-    amount: creance.amount.toFixed(2),
-    unpaidInvoiceCount: creance.unpaidInvoiceCount,
-    engagedAmount: creance.engagedAmount.toFixed(2),
-    ...buildCreanceAmountBreakdown(creance.originalAmount, creance.amount),
-    cardNum: creance.cardNum,
-    blacklistReason: creance.blacklistReason,
-    status: creance.status,
-    assignedUserId: creance.assignedUserId,
-    lastSyncedAt: creance.lastSyncedAt,
-    createdAt: creance.createdAt,
-  }));
+  const activeCreanceIds = allCreances
+    .filter((creance) => ACTIVE_CREANCE_STATUSES.includes(creance.status))
+    .map((creance) => creance.id);
+
+  const paidByCreance =
+    activeCreanceIds.length > 0
+      ? await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds)
+      : new Map<string, Decimal>();
+
+  const creances: AccountCreanceItem[] = allCreances.map((creance) => {
+    const paidTotal = paidByCreance.get(creance.id) ?? new Decimal(0);
+    const isActive = ACTIVE_CREANCE_STATUSES.includes(creance.status);
+    const remaining = isActive
+      ? Decimal.max(0, creance.originalAmount.minus(paidTotal))
+      : creance.amount;
+
+    return {
+      id: creance.id,
+      accountId,
+      amount: creance.amount.toFixed(2),
+      unpaidInvoiceCount: creance.unpaidInvoiceCount,
+      engagedAmount: creance.engagedAmount.toFixed(2),
+      ...buildCreanceAmountBreakdown(creance.originalAmount, remaining),
+      cardNum: creance.cardNum,
+      blacklistReason: creance.blacklistReason,
+      status: creance.status,
+      assignedUserId: creance.assignedUserId,
+      lastSyncedAt: creance.lastSyncedAt,
+      createdAt: creance.createdAt,
+    };
+  });
 
   return {
     id: account.id,

@@ -75,6 +75,8 @@ const mockPayment = (overrides: Partial<Payment> = {}): Payment => {
   payment.paymentMethod = "ESPECES";
   payment.paymentImportId = null;
   payment.paymentImport = null;
+  payment.creanceId = null;
+  payment.creance = null;
   payment.importedAt = new Date();
   payment.createdAt = new Date();
   Object.assign(payment, overrides);
@@ -202,10 +204,11 @@ describe("Payment data model — entity structure", () => {
     expect(payment.paymentDate.toISOString()).toBe("2026-08-23T00:00:00.000Z");
   });
 
-  test("Payment has no direct creanceId FK — relationship is Account-level", () => {
+  test("Payment has a nullable creanceId FK for query-time reconciliation", () => {
     const payment = mockPayment();
-    // The Payment entity does not have a creanceId property.
-    expect("creanceId" in payment).toBe(false);
+    // creanceId is optional and null when no active créance at import time.
+    expect("creanceId" in payment).toBe(true);
+    expect(payment.creanceId).toBeNull();
   });
 
   test("Payment links to PaymentImport for traceability", () => {

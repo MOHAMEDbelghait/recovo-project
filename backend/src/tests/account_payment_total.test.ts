@@ -94,13 +94,14 @@ describe("Account detail — confirmedPaymentTotal vs billing-inferred paidAmoun
 
     // confirmedPaymentTotal = SUM(Payment.amount) = 15000.00
     expect(result.confirmedPaymentTotal).toBe("15000.00");
-    // billing-inferred paidAmount = originalAmount - amount = 20000.00
-    expect(result.creances[0]!.paidAmount).toBe("20000.00");
-    // The two are deliberately separate and NOT reconciled.
-    expect(result.confirmedPaymentTotal).not.toBe(result.creances[0]!.paidAmount);
+    // For the active créance, paidAmount is payment-ledger based (15000.00).
+    expect(result.creances[0]!.paidAmount).toBe("15000.00");
+    expect(result.creances[0]!.remainingAmount).toBe("35000.00");
+    // On this account the active créance's paidAmount equals the account total.
+    expect(result.confirmedPaymentTotal).toBe(result.creances[0]!.paidAmount);
   });
 
-  test("confirmedPaymentTotal is 0.00 when no payments exist, even if billing-inferred paidAmount is positive", async () => {
+  test("confirmedPaymentTotal and paidAmount are 0.00 when no payments exist", async () => {
     accountRepo.findOne.mockResolvedValue({
       id: "acc-1",
       custcode: "CUST001",
@@ -148,7 +149,8 @@ describe("Account detail — confirmedPaymentTotal vs billing-inferred paidAmoun
     );
 
     expect(result.confirmedPaymentTotal).toBe("0.00");
-    expect(result.creances[0]!.paidAmount).toBe("20000.00");
+    expect(result.creances[0]!.paidAmount).toBe("0.00");
+    expect(result.creances[0]!.remainingAmount).toBe("50000.00");
   });
 
   test("existing billing amount calculations remain unchanged — computedTotal is still SUM of creance amounts", async () => {

@@ -23,6 +23,7 @@ import { shouldBypassAssignmentScope, type UserContext } from "../../utils/query
 import { daysSince } from "../relance-scheduler/relance-scheduler.helpers.js";
 import { createNotification, buildRelanceStepNotification } from "../notifications/notifications.service.js";
 import { buildRelanceProgress } from "./creances.relanceProgress.js";
+import { PaymentsService } from "../payments/payments.service.js";
 import type {
   CreanceSortField,
   CreanceDetail,
@@ -123,13 +124,22 @@ const buildListOrder = (
  * fixed-point strings here (rule 19) so the JSON response never carries a
  * float.
  */
-const toListItem = (creance: Creance): CreanceListItem => {
+const toListItem = (
+  creance: Creance,
+  paidByCreance: Map<string, Decimal> = new Map(),
+): CreanceListItem => {
   const { account, amount, engagedAmount, originalAmount, ...rest } = creance;
+  const paidTotal = paidByCreance.get(creance.id) ?? new Decimal(0);
+  const isActive = ACTIVE_CREANCE_STATUSES.includes(creance.status);
+  const remaining = isActive
+    ? Decimal.max(0, originalAmount.minus(paidTotal))
+    : amount;
+
   return {
     ...rest,
     amount: amount.toFixed(2),
     engagedAmount: engagedAmount.toFixed(2),
-    ...buildCreanceAmountBreakdown(originalAmount, amount),
+    ...buildCreanceAmountBreakdown(originalAmount, remaining),
     account: {
       id: account.id,
       custcode: account.custcode,
@@ -146,7 +156,11 @@ const toListItem = (creance: Creance): CreanceListItem => {
  * plus the full relanceProgress timeline, self-contained so the frontend
  * never needs a second round-trip to GET /relance-tracks to render it.
  */
-const toDetailItem = (creance: Creance, now: Date = new Date()): CreanceDetail => {
+const toDetailItem = (
+  creance: Creance,
+  paidByCreance: Map<string, Decimal> = new Map(),
+  now: Date = new Date(),
+): CreanceDetail => {
   const relanceProgress = buildRelanceProgress(
     creance.relanceTrackId,
     creance.relanceStepIndex,
@@ -154,7 +168,7 @@ const toDetailItem = (creance: Creance, now: Date = new Date()): CreanceDetail =
   );
 
   return {
-    ...toListItem(creance),
+    ...toListItem(creance, paidByCreance),
     relanceProgress,
   };
 };
@@ -284,7 +298,14 @@ const listAtFinalStep = async (
   // because this is a small review queue, and using joins guarantees correct
   // hydration of the nested relation objects via QueryBuilder.
   const [rows, total] = await qb.getManyAndCount();
-  const items = rows.map((row) => toListItem(row));
+  const activeCreanceIds = rows
+    .filter((row) => ACTIVE_CREANCE_STATUSES.includes(row.status))
+    .map((row) => row.id);
+  const paidByCreance =
+    activeCreanceIds.length > 0
+      ? await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds)
+      : new Map<string, Decimal>();
+  const items = rows.map((row) => toListItem(row, paidByCreance));
 
   return { items, page, limit, total };
 };
@@ -346,7 +367,14 @@ const listWithSearch = async (
   qb.skip((page - 1) * limit).take(limit);
 
   const [rows, total] = await qb.getManyAndCount();
-  const items = rows.map((row) => toListItem(row));
+  const activeCreanceIds = rows
+    .filter((row) => ACTIVE_CREANCE_STATUSES.includes(row.status))
+    .map((row) => row.id);
+  const paidByCreance =
+    activeCreanceIds.length > 0
+      ? await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds)
+      : new Map<string, Decimal>();
+  const items = rows.map((row) => toListItem(row, paidByCreance));
 
   return { items, page, limit, total };
 };
@@ -398,7 +426,14 @@ const list = async (
     take: limit,
   });
 
-  const items = rows.map((row) => toListItem(row));
+  const activeCreanceIds = rows
+    .filter((row) => ACTIVE_CREANCE_STATUSES.includes(row.status))
+    .map((row) => row.id);
+  const paidByCreance =
+    activeCreanceIds.length > 0
+      ? await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds)
+      : new Map<string, Decimal>();
+  const items = rows.map((row) => toListItem(row, paidByCreance));
 
   return { items, page, limit, total };
 };
@@ -459,7 +494,11 @@ const getById = async (
     }).catch(() => {});
   }
 
-  return toDetailItem(creance);
+  const paidByCreance = ACTIVE_CREANCE_STATUSES.includes(creance.status)
+    ? await PaymentsService.confirmedTotalsForCreanceIds([creance.id])
+    : new Map<string, Decimal>();
+
+  return toDetailItem(creance, paidByCreance);
 };
 
 const update = async (

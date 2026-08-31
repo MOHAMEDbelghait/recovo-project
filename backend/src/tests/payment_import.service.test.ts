@@ -525,10 +525,10 @@ describe("PaymentImportService.importPaymentFile", () => {
       "10000000-0000-0000-0000-000000000001",
       mockManager,
     );
-    // The active Creance id is NOT persisted on the Payment (Payment stays
-    // Account-level — no creanceId field).
+    // The active Creance id is now persisted on the Payment as creanceId
+    // for query-time reconciliation.
     const savedPayment = paymentRepo.save.mock.calls[0]![0] as Record<string, unknown>;
-    expect(savedPayment).not.toHaveProperty("creanceId");
+    expect(savedPayment.creanceId).toBe("creance-active-1");
     expect(savedPayment.accountId).toBe("10000000-0000-0000-0000-000000000001");
   });
 

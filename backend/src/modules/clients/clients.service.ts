@@ -5,10 +5,12 @@ import { Account } from "../../entities/Account.js";
 import { Client } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
 import { computeAccountRollupStatus } from "../../constants/accountRollupStatus.js";
+import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
 import { AppError } from "../../utils/AppError.js";
 import { buildClientSearchPredicate } from "../../utils/search.js";
 import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 import { shouldBypassAssignmentScope, type UserContext } from "../../utils/queryScoping.js";
+import { PaymentsService } from "../payments/payments.service.js";
 import type {
   ClientAccountSummary,
   ClientCreanceItem,
@@ -298,20 +300,37 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     .reduce((sum, creance) => sum.plus(creance.amount), new Decimal(0))
     .toFixed(2);
 
-  const creances: ClientCreanceItem[] = scopedCreances.map((creance) => ({
-    id: creance.id,
-    accountId: creance.account.id,
-    custcode: creance.account.custcode,
-    amount: creance.amount.toFixed(2),
-    unpaidInvoiceCount: creance.unpaidInvoiceCount,
-    engagedAmount: creance.engagedAmount.toFixed(2),
-    ...buildCreanceAmountBreakdown(creance.originalAmount, creance.amount),
-    cardNum: creance.cardNum,
-    blacklistReason: creance.blacklistReason,
-    status: creance.status,
-    assignedUserId: creance.assignedUserId,
-    lastSyncedAt: creance.lastSyncedAt,
-  }));
+  const activeCreanceIds = scopedCreances
+    .filter((creance) => ACTIVE_CREANCE_STATUSES.includes(creance.status))
+    .map((creance) => creance.id);
+
+  const paidByCreance =
+    activeCreanceIds.length > 0
+      ? await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds)
+      : new Map<string, Decimal>();
+
+  const creances: ClientCreanceItem[] = scopedCreances.map((creance) => {
+    const paidTotal = paidByCreance.get(creance.id) ?? new Decimal(0);
+    const isActive = ACTIVE_CREANCE_STATUSES.includes(creance.status);
+    const remaining = isActive
+      ? Decimal.max(0, creance.originalAmount.minus(paidTotal))
+      : creance.amount;
+
+    return {
+      id: creance.id,
+      accountId: creance.account.id,
+      custcode: creance.account.custcode,
+      amount: creance.amount.toFixed(2),
+      unpaidInvoiceCount: creance.unpaidInvoiceCount,
+      engagedAmount: creance.engagedAmount.toFixed(2),
+      ...buildCreanceAmountBreakdown(creance.originalAmount, remaining),
+      cardNum: creance.cardNum,
+      blacklistReason: creance.blacklistReason,
+      status: creance.status,
+      assignedUserId: creance.assignedUserId,
+      lastSyncedAt: creance.lastSyncedAt,
+    };
+  });
 
   return {
     id: client.id,

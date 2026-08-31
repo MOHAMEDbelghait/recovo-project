@@ -90,6 +90,7 @@ const insertPayment = async (
   row: ParsedPaymentFile["rows"][number],
   accountId: string,
   paymentImportId: string,
+  creanceId: string | null,
   importedAt: Date,
 ): Promise<void> => {
   const paymentRepo = manager.getRepository(Payment);
@@ -103,6 +104,7 @@ const insertPayment = async (
       numDoc: row.numDoc,
       paymentMethod: row.paymentMethodRaw,
       paymentImportId,
+      creanceId,
       importedAt,
     }),
   );
@@ -140,11 +142,11 @@ const fireAudit = (
  *      If the constraint is violated, the transaction rolls back and a 409
  *      conflict is returned.
  *   5. For every valid parsed row, find the matching Account by custcode,
- *      resolve the Account's current active Creance (context only — never
- *      persisted on Payment, never mutated), and insert one Payment.
- *      Unmatched rows are counted, not inserted. Rows whose Account has no
- *      active Creance are still inserted and counted in
- *      recordsWithoutActiveCreance.
+ *      resolve the Account's current active Creance, and insert one Payment
+ *      linked to both the Account and the active Creance (nullable). No
+ *      Creance financial or relance field is mutated. Unmatched rows are
+ *      counted, not inserted. Rows whose Account has no active Creance are
+ *      still inserted and counted in recordsWithoutActiveCreance.
  *   6. Update the PaymentImport with final counters and status.
  *   7. Commit the transaction.
  *
@@ -152,7 +154,9 @@ const fireAudit = (
  *   - No Creance is created, reopened, or modified. The active Creance is
  *     READ ONLY for context (so the import result can report which rows had
  *     no open recovery case). No Creance financial or relance field is touched.
- *   - Payment records are immutable and remain Account-level (no Creance FK).
+ *   - Payment records are immutable and remain Account-level, with an
+ *     optional creanceId that snapshots the active créance at import time
+ *     for query-time reconciliation.
  *   - Multiple rows with the same grand_compte are all inserted as separate
  *     Payment records (no deduplication).
  */
@@ -225,25 +229,21 @@ export const importPaymentFile = async (
           }
 
           try {
+            const activeCreance = await CreancesService.findActiveCreanceForAccount(
+              account.id,
+              manager,
+            );
+
             await insertPayment(
               manager,
               row,
               account.id,
               paymentImport.id,
+              activeCreance?.id ?? null,
               importedAt,
             );
             counters.recordsImported += 1;
 
-            // Resolve the Account's current active Creance for CONTEXT only.
-            // The active Creance id is never persisted on Payment (Payment
-            // stays Account-level). If no active Creance exists, the payment
-            // is still valid and remains persisted — we only count the
-            // situation so the admin can investigate. No Creance is created,
-            // reopened, or mutated (steps 6/8/11).
-            const activeCreance = await CreancesService.findActiveCreanceForAccount(
-              account.id,
-              manager,
-            );
             if (!activeCreance) {
               counters.recordsWithoutActiveCreance += 1;
             }
