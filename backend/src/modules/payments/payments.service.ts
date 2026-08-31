@@ -130,30 +130,36 @@ const confirmedTotalsForCreanceIds = async (
     return totals;
   }
 
-  await Promise.all(
-    creanceIds.map(async (id) => {
-      const builder = repo.createQueryBuilder!("payment") as {
-        select?: (...args: unknown[]) => unknown;
-        where?: (...args: unknown[]) => unknown;
-        getRawOne?: <T>() => Promise<T | null>;
-      };
-      if (
-        !builder ||
-        typeof builder.select !== "function" ||
-        typeof builder.where !== "function" ||
-        typeof builder.getRawOne !== "function"
-      ) {
-        return;
-      }
+  const builder = repo.createQueryBuilder!("payment") as {
+    select?: (...args: unknown[]) => unknown;
+    addSelect?: (...args: unknown[]) => unknown;
+    where?: (...args: unknown[]) => unknown;
+    groupBy?: (...args: unknown[]) => unknown;
+    getRawMany?: <T>() => Promise<T[]>;
+  };
+  if (
+    !builder ||
+    typeof builder.select !== "function" ||
+    typeof builder.addSelect !== "function" ||
+    typeof builder.where !== "function" ||
+    typeof builder.groupBy !== "function" ||
+    typeof builder.getRawMany !== "function"
+  ) {
+    return totals;
+  }
 
-      const result = (await (builder as any)
-        .select("COALESCE(SUM(payment.amount), 0)", "sum")
-        .where("payment.creanceId = :id", { id })
-        .getRawOne()) as { sum: string | null } | null;
+  const rows = (await (builder as any)
+    .select("payment.creanceId", "creanceId")
+    .addSelect("COALESCE(SUM(payment.amount), 0)", "total")
+    .where("payment.creanceId IN (:...ids)", { ids: creanceIds })
+    .groupBy("payment.creanceId")
+    .getRawMany()) as { creanceId: string; total: string }[];
 
-      totals.set(id, new Decimal(result?.sum ?? 0));
-    }),
-  );
+  for (const row of rows) {
+    if (row.creanceId) {
+      totals.set(row.creanceId, new Decimal(row.total ?? 0));
+    }
+  }
 
   return totals;
 };

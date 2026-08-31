@@ -12,11 +12,21 @@ vi.mock("../config/data-source.js", () => ({
   },
 }));
 
-const chainable = (result: unknown) => {
+const chainable = (one: unknown, many?: unknown[]) => {
   const proxy: Record<string, unknown> = {
     select: vi.fn(() => proxy),
+    addSelect: vi.fn(() => proxy),
     where: vi.fn(() => proxy),
-    getRawOne: vi.fn().mockResolvedValue(result),
+    groupBy: vi.fn(() => proxy),
+    getRawOne: vi.fn().mockResolvedValue(one),
+    getRawMany: vi.fn().mockResolvedValue(
+      many ?? [
+        {
+          creanceId: "creance-1",
+          total: (one as { sum?: string | null } | undefined)?.sum ?? null,
+        },
+      ],
+    ),
   };
   return proxy;
 };
