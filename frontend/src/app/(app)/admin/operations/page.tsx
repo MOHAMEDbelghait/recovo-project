@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Activity, ArrowRight, CheckCircle2, CircleAlert, CircleMinus, LoaderCircle, Play, Settings2, XCircle } from "lucide-react";
+import { Activity, ArrowRight, CheckCircle2, CircleAlert, CircleMinus, LoaderCircle, Play, Settings2, Upload, XCircle } from "lucide-react";
 import { RoleGate } from "@/components/auth/role-gate";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { runRelanceScheduler, type RelanceRunSummary, type RelanceTrackLetter } from "@/lib/api/relance-scheduler";
+import { ImportExcelDialog } from "@/components/clients/import-excel-dialog";
+import { PaymentImportDialog } from "@/components/payment/payment-import-dialog";
 import { useLocale } from "@/lib/i18n/locale-context";
 
 const TRACKS: RelanceTrackLetter[] = ["A", "B", "C", "D"];
@@ -25,6 +27,36 @@ function OperationsContent() {
 
   return <div className="space-y-6">
     <div><div className="flex items-center gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white shadow-sm"><Settings2 className="size-5" /></span><h1 className="translate-y-0.5 text-2xl font-bold tracking-tight">{t("operations.title")}</h1></div><p className="mt-2 text-sm text-muted-foreground">{t("operations.subtitle")}</p></div>
+
+    <section className="rounded-xl border bg-card shadow-sm shadow-slate-950/[0.02]">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b p-5">
+        <div>
+          <h2 className="flex items-center gap-2 font-semibold">
+            <Upload className="size-4 text-red-600" />
+            {t("importExcel.dialogTitle")}
+          </h2>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{t("importExcel.dialogDescription")}</p>
+        </div>
+      </div>
+      <div className="p-5">
+        <ImportExcelDialog />
+      </div>
+    </section>
+
+    <section className="rounded-xl border bg-card shadow-sm shadow-slate-950/[0.02]">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b p-5">
+        <div>
+          <h2 className="flex items-center gap-2 font-semibold">
+            <Upload className="size-4 text-red-600" />
+            {t("paymentImport.title")}
+          </h2>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{t("paymentImport.subtitle")}</p>
+        </div>
+      </div>
+      <div className="p-5">
+        <PaymentImportDialog />
+      </div>
+    </section>
 
     <section className="rounded-xl border bg-card shadow-sm shadow-slate-950/[0.02]">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b p-5"><div><h2 className="flex items-center gap-2 font-semibold"><Activity className="size-4 text-red-600" />{t("operations.schedulerTitle")}</h2><p className="mt-1 max-w-3xl text-sm text-muted-foreground">{t("operations.schedulerDescription")}</p></div><Button onClick={() => setConfirmOpen(true)} disabled={mutation.isPending}><Play className="size-4" />{mutation.isPending ? t("operations.running") : t("operations.runNow")}</Button></div>

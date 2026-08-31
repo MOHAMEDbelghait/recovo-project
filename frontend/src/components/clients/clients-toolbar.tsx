@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { ColumnVisibilityMenu } from "@/components/clients/column-visibility-menu";
-import { ImportExcelDialog } from "@/components/clients/import-excel-dialog";
 import { can } from "@/lib/auth/permissions";
 import { ALGERIA_WILAYAS } from "@/lib/wilayas";
 import { DEFAULT_FILTERS, type ClientsFilters } from "@/lib/clients-filters";
@@ -125,7 +124,6 @@ export const ClientsToolbar = ({
         </Button>
 
         <div className="ms-auto flex flex-wrap items-center gap-2">
-          {can(role, "IMPORT_EXCEL") && <ImportExcelDialog />}
           {can(role, "EXPORT") && (
             <Button variant="outline" onClick={onExport} className="h-9 gap-2 rounded-full">
               <Download className="size-4" />

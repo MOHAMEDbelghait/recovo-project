@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronLeft, ChevronRight, FileClock, FileText, LayoutGrid, Settings2, ShieldUser, Users } from "lucide-react";
+import { Bell, ChevronLeft, ChevronRight, FileClock, FileText, LayoutGrid, Settings2, ShieldUser, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSession } from "@/lib/auth/session-context";
 import { can } from "@/lib/auth/permissions";
@@ -22,6 +22,9 @@ const NAV_SECTIONS = [
   ] },
   { labelKey: "nav.operationsSection" as MessageKey, items: [
     { href: "/admin/operations", labelKey: "nav.operations" as MessageKey, icon: Settings2, action: "RUN_RELANCE_SCHEDULER" as const },
+  ] },
+  { labelKey: "nav.notifications" as MessageKey, items: [
+    { href: "/notifications", labelKey: "nav.notifications" as MessageKey, icon: Bell, action: "VIEW_NOTIFICATIONS" as const },
   ] },
   { labelKey: "nav.administrationSection" as MessageKey, items: [
     { href: "/admin/audit-logs", labelKey: "nav.auditLogs" as MessageKey, icon: FileClock, action: "VIEW_AUDIT_LOGS" as const },

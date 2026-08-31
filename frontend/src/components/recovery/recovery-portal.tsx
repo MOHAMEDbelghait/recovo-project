@@ -11,7 +11,9 @@ import { listInteractions } from "@/lib/api/interactions";
 import { bulkAssignCreances, exportCreances, getCreance, getCreanceAssignmentSummary, listCreances, type CreanceExportFormat } from "@/lib/api/creances";
 import { listAllUsers } from "@/lib/api/users";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
+import { AccountPayments } from "@/components/payment/account-payments";
 import { CreanceActions, InteractionsPanel } from "@/components/recovery/creance-workflow";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -71,15 +73,49 @@ const StatusPill = ({ status }: { status: CreanceStatus | null }) => {
 ) : <span className="text-sm text-muted-foreground">—</span>;
 };
 
-const Metric = ({ label, value, accent }: { label: string; value: string; accent?: boolean }) => (
-  <div className={cn("min-w-24 rounded-xl border bg-card px-4 py-3 text-center", accent && "border-red-600 bg-red-600 text-white")}>
-    <div className={cn("text-[10px] font-semibold uppercase", accent ? "text-white/75" : "text-muted-foreground")}>{label}</div>
-    <div className="mt-1 font-mono text-lg font-bold">{value}</div>
-  </div>
-);
+const Metric = ({ label, value, accent, hint }: { label: string; value: string; accent?: boolean; hint?: string }) => {
+  const labelClass = cn(
+    "text-[10px] font-semibold uppercase",
+    accent ? "text-white/75" : "text-muted-foreground",
+    hint && "cursor-help underline decoration-dotted underline-offset-2",
+  );
+  return (
+    <div className={cn("min-w-24 rounded-xl border bg-card px-4 py-3 text-center", accent && "border-red-600 bg-red-600 text-white")}>
+      {hint ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <div className={labelClass}>{label}</div>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs">
+            <p className="text-xs">{hint}</p>
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        <div className={labelClass}>{label}</div>
+      )}
+      <div className="mt-1 font-mono text-lg font-bold">{value}</div>
+    </div>
+  );
+};
 
-const Info = ({ label, value }: { label: string; value: React.ReactNode }) => (
-  <div><div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div><div className="mt-1 text-sm font-medium">{value || "—"}</div></div>
+const Info = ({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) => (
+  <div>
+    {hint ? (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div className="cursor-help text-[10px] font-semibold uppercase tracking-wide text-muted-foreground underline decoration-dotted underline-offset-2">
+            {label}
+          </div>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-xs">
+          <p className="text-xs">{hint}</p>
+        </TooltipContent>
+      </Tooltip>
+    ) : (
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+    )}
+    <div className="mt-1 text-sm font-medium">{value || "—"}</div>
+  </div>
 );
 
 const Loading = () => <div className="space-y-3">{[1, 2, 3, 4].map((item) => <div key={item} className="h-20 animate-pulse rounded-xl bg-muted" />)}</div>;
@@ -113,7 +149,17 @@ function NestedCreanceDetails({ item }: { item: NestedCreance }) {
       </div>
       <div className="space-y-3 lg:ps-7">
         <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.originalTotal")}</span><strong className="font-mono">{formatAmount(item.originalTotal)}</strong></div>
-        <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.paidAmount")}</span><strong className="font-mono text-emerald-600">{formatAmount(item.paidAmount)}</strong></div>
+        <div className="flex items-center justify-between gap-4 text-sm">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="cursor-help text-muted-foreground underline decoration-dotted underline-offset-2">{t("recovery.paidAmount")}</span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">
+              <p className="text-xs">{t("recovery.paidAmountHint")}</p>
+            </TooltipContent>
+          </Tooltip>
+          <strong className="font-mono text-emerald-600">{formatAmount(item.paidAmount)}</strong>
+        </div>
         <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.remainingAmount")}</span><strong className="font-mono">{formatAmount(item.remainingAmount)}</strong></div>
         <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.unpaidInvoices")}</span><strong>{item.unpaidInvoiceCount}</strong></div>
         <div className="flex justify-end border-t pt-3"><Link href={`/creances/${item.id}`} className="inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700">{t("recovery.openFile")}<ChevronRight className="size-4" /></Link></div>
@@ -225,9 +271,10 @@ export function AccountRecoveryPage() {
   const account = query.data;
   return <div className="space-y-5">
     <div className="text-sm text-muted-foreground"><Link href="/clients" className="text-red-600">{t("recovery.clients")}</Link><span className="mx-2">›</span><Link href={`/clients/${account.client.id}`} className="text-red-600">{account.client.displayName}</Link><span className="mx-2">›</span>{account.custcode}</div>
-    <div className="flex flex-wrap items-center justify-between gap-4"><div className="flex items-center gap-3"><span className="flex size-11 items-center justify-center rounded-lg bg-red-600 font-bold text-white">A</span><div><h1 className="text-2xl font-bold">{t("recovery.accountTitle", { custcode: account.custcode })}</h1><div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">{account.client.displayName}<StatusPill status={account.status} /></div></div></div><div className="flex gap-3"><Metric label={t("recovery.totalDue")} value={formatAmount(account.computedTotal)} accent /><Metric label={t("recovery.receivables")} value={String(account.creanceCount)} /></div></div>
+    <div className="flex flex-wrap items-center justify-between gap-4"><div className="flex items-center gap-3"><span className="flex size-11 items-center justify-center rounded-lg bg-red-600 font-bold text-white">A</span><div><h1 className="text-2xl font-bold">{t("recovery.accountTitle", { custcode: account.custcode })}</h1><div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">{account.client.displayName}<StatusPill status={account.status} /></div></div></div><div className="flex flex-wrap gap-3"><Metric label={t("recovery.totalDue")} value={formatAmount(account.computedTotal)} accent /><Metric label={t("recovery.receivables")} value={String(account.creanceCount)} /><Tooltip><TooltipTrigger asChild><div><Metric label={t("recovery.confirmedPayments")} value={formatAmount(account.confirmedPaymentTotal)} /></div></TooltipTrigger><TooltipContent><p className="max-w-xs text-xs">{t("recovery.confirmedPaymentsHint")}</p></TooltipContent></Tooltip></div></div>
     <Card><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4"><Info label="Custcode" value={account.custcode} /><Info label={t("recovery.commercialCode")} value={account.commercialCode ?? "—"} /><Info label={t("recovery.activation")} value={formatDate(account.accountActiveDate)} /><Info label={t("recovery.paidInvoices")} value={account.paidInvoiceCount?.toString() ?? "—"} /></div></Card>
     <section><h2 className="mb-3 text-lg font-semibold">{t("recovery.accountReceivables")} <span className="ms-2 text-sm font-normal text-muted-foreground">{account.creances.length}</span></h2><CreanceRows items={account.creances} expandable /></section>
+    <section className="space-y-3"><h2 className="text-lg font-semibold">{t("recovery.paymentHistory")}</h2><AccountPayments accountId={account.id} /></section>
   </div>;
 }
 
@@ -262,7 +309,7 @@ export function CreanceRecoveryPage() {
   const canWriteAssignedWork = user?.role === UserRole.ADMIN || item.assignedUserId === user?.id;
   return <div className="space-y-5">
     <div className="text-sm text-muted-foreground"><Link href={client ? `/clients/${client.id}` : "/clients"} className="text-red-600">{client?.displayName ?? "Clients"}</Link><span className="mx-2">›</span>{dossier}</div>
-    <Card><div className="flex flex-wrap items-start justify-between gap-5"><div><div className="flex items-center gap-3"><h1 className="font-mono text-2xl font-bold">{dossier}</h1><StatusPill status={item.status} /></div><p className="mt-2 text-sm"><Link href={`/clients/${client?.id}`} className="font-medium text-red-600">{client?.displayName ?? "—"}</Link><span className="mx-2 text-muted-foreground">·</span><Link href={`/accounts/${item.account?.id}`} className="font-mono text-muted-foreground">{item.account?.custcode ?? "—"}</Link></p></div><div className="flex flex-wrap justify-end gap-2"><span className="h-fit rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span><CreanceActions creance={item} /></div></div><div className="mt-5 flex flex-wrap gap-3"><Metric label={t("recovery.originalTotal")} value={formatAmount(item.originalTotal)} /><Metric label={t("recovery.paidAmount")} value={formatAmount(item.paidAmount)} /><Metric label={t("recovery.remainingAmount")} value={formatAmount(item.remainingAmount)} accent /><Metric label={t("recovery.unpaidInvoices")} value={String(item.unpaidInvoiceCount)} /><Metric label={t("recovery.synced")} value={formatDate(item.lastSyncedAt)} /></div></Card>
+    <Card><div className="flex flex-wrap items-start justify-between gap-5"><div><div className="flex items-center gap-3"><h1 className="font-mono text-2xl font-bold">{dossier}</h1><StatusPill status={item.status} /></div><p className="mt-2 text-sm"><Link href={`/clients/${client?.id}`} className="font-medium text-red-600">{client?.displayName ?? "—"}</Link><span className="mx-2 text-muted-foreground">·</span><Link href={`/accounts/${item.account?.id}`} className="font-mono text-muted-foreground">{item.account?.custcode ?? "—"}</Link></p></div><div className="flex flex-wrap justify-end gap-2"><span className="h-fit rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span><CreanceActions creance={item} /></div></div><div className="mt-5 flex flex-wrap gap-3"><Metric label={t("recovery.originalTotal")} value={formatAmount(item.originalTotal)} /><Metric label={t("recovery.paidAmount")} value={formatAmount(item.paidAmount)} hint={t("recovery.paidAmountHint")} /><Metric label={t("recovery.remainingAmount")} value={formatAmount(item.remainingAmount)} accent /><Metric label={t("recovery.unpaidInvoices")} value={String(item.unpaidInvoiceCount)} /><Metric label={t("recovery.synced")} value={formatDate(item.lastSyncedAt)} /></div></Card>
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]"><div className="space-y-5"><Card><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{t("recovery.recoveryProgress")}</h2><span className="text-xs text-muted-foreground">{t("recovery.daysSinceCreation", { count: item.relanceProgress.daysSinceCreation })}</span></div><Timeline steps={item.relanceProgress.steps} nextPercent={item.relanceProgress.nextStep?.progressPercent ?? null} />{item.relanceProgress.nextStep && <div className="mt-5 rounded-lg border border-red-100 bg-red-50/60 p-3 text-sm dark:border-red-950 dark:bg-red-950/20"><span className="font-semibold">{t("recovery.nextStep")}</span> {t(ACTION_KEYS[item.relanceProgress.nextStep.actionLabel])} · {ACTOR_KEYS[item.relanceProgress.nextStep.actor] ? t(ACTOR_KEYS[item.relanceProgress.nextStep.actor]!) : item.relanceProgress.nextStep.actor} · {t("recovery.inDays", { count: item.relanceProgress.nextStep.daysRemaining })}</div>}</Card><Card><InteractionsPanel creanceId={item.id} canAdd={canWriteAssignedWork} /></Card><Card><h2 className="mb-4 font-semibold">{t("recovery.documents")}</h2><CreanceDocuments creanceId={item.id} canUpload={canWriteAssignedWork} /></Card></div>
       <aside className="space-y-5"><Card><h2 className="font-semibold">{t("recovery.fileInformation")}</h2><div className="mt-4 space-y-3"><Info label={t("recovery.createdOn")} value={formatDate(item.createdAt)} /></div></Card><Card><h2 className="font-semibold">{t("recovery.clientInformation")}</h2>{clientDetailsQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">{t("common.loading")}</p> : clientDetailsQuery.isError ? <p className="mt-4 text-sm text-destructive">{t("recovery.loadError")}</p> : <div className="mt-4 space-y-3"><Info label={t("recovery.clientUuid")} value={clientDetails?.id ?? "—"} /><Info label={t("recovery.type")} value={clientDetails?.type === "ORGANIZATION" ? t("recovery.organization") : clientDetails?.type === "INDIVIDUAL" ? t("recovery.individual") : "—"} /><Info label={t("recovery.registryNumber")} value={clientDetails?.registryNumber ?? "—"} /><Info label={t("recovery.contact")} value={clientDetails?.contactName ?? "—"} /><Info label={t("recovery.wilaya")} value={clientDetails?.wilaya ?? "—"} /><Info label={t("recovery.address")} value={clientDetails?.address ?? "—"} /></div>}</Card><Card><h2 className="font-semibold">{t("recovery.accountInformation")}</h2>{accountDetailsQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">{t("common.loading")}</p> : accountDetailsQuery.isError ? <p className="mt-4 text-sm text-destructive">{t("recovery.loadError")}</p> : <div className="mt-4 space-y-3"><Info label={t("recovery.commercialCode")} value={accountDetails?.commercialCode ?? "—"} /><Info label={t("recovery.accountGroup")} value={accountDetails?.csGroup ?? "—"} /><Info label={t("recovery.activation")} value={formatDate(accountDetails?.accountActiveDate)} /><Info label={t("recovery.totalInvoices")} value={formatAmount(accountDetails?.totalFactureRaw)} /><Info label={t("recovery.directPaymentInvoices")} value={formatAmount(accountDetails?.totalFactureDp)} /><Info label={t("recovery.collectionInvoices")} value={formatAmount(accountDetails?.totalFactureCo)} /><Info label={t("recovery.paidInvoices")} value={accountDetails?.paidInvoiceCount?.toString() ?? "—"} /><Info label={t("recovery.totalGuarantees")} value={formatAmount(accountDetails?.totalGcRaw)} /></div>}</Card><Card><h2 className="font-semibold">{t("recovery.assignment")}</h2><div className="mt-4 flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-full bg-red-600 font-semibold text-white">{agentName === t("recovery.unassignedAgent") ? "?" : agentName.charAt(0).toUpperCase()}</span><div><div className="font-semibold">{agentName}</div><div className="text-xs text-muted-foreground">{t("recovery.recoveryAgent")}</div></div></div></Card></aside></div>
   </div>;

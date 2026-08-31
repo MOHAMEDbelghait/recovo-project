@@ -9,13 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ImportExcelDialog } from "@/components/clients/import-excel-dialog";
 import { listClients } from "@/lib/api/clients";
 import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount, formatDate } from "@/lib/format";
 import { useLocale } from "@/lib/i18n/locale-context";
-import { useSession } from "@/lib/auth/session-context";
-import { can } from "@/lib/auth/permissions";
 import { ApiError } from "@/types/api";
 import { useTablePageSize } from "@/hooks/use-table-page-size";
 import { ALGERIA_WILAYAS } from "@/lib/wilayas";
@@ -24,7 +21,6 @@ const CLIENTS_SCROLL_KEY = "recovo:clients-scroll-position";
 
 export default function ClientsPage() {
   const { t } = useLocale();
-  const { user } = useSession();
   const pageRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [wilaya, setWilaya] = useState("");
@@ -89,7 +85,7 @@ export default function ClientsPage() {
             {t("clients.summary", { count: totalClients, total: "" })}
           </p>
         </div>
-        {can(user?.role, "IMPORT_EXCEL") && <ImportExcelDialog />}
+
       </div>
 
       <div className="space-y-3">

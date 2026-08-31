@@ -11,6 +11,7 @@ export interface Notification {
   title: string;
   message: string;
   relatedCreanceId: string | null;
+  relatedCreanceIds: string[] | null;
   isRead: boolean;
   readAt: string | null;
   createdAt: string;

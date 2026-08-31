@@ -4,8 +4,11 @@ export interface BillingImportResult {
   recordsProcessed: number;
   recordsSkipped: number;
   clientsCreated: number;
+  accountsCreated: number;
+  accountsUpdated: number;
   creancesCreated: number;
   creancesUpdated: number;
+  multiCreanceAccountsFound: number;
 }
 
 export const importBillingFile = async (file: File): Promise<BillingImportResult> => {

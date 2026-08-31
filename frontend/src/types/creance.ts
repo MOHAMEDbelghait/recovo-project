@@ -89,6 +89,7 @@ export interface CreanceFull {
   cardNum: string | null;
   blacklistReason: string | null;
   writeOffReason: WriteOffReason | null;
+  writeOffAt: string | null;
   status: CreanceStatus;
   lastSyncedAt: string;
   createdAt: string;

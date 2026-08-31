@@ -24,6 +24,7 @@ export interface AccountDetail {
   commercialCode: string | null;
   csGroup: string | null;
   accountActiveDate: string | null;
+  accountSnapshotDeactDate: string | null;
   totalFactureRaw: string | null;
   totalFactureDp: string | null;
   totalFactureCo: string | null;
@@ -32,6 +33,7 @@ export interface AccountDetail {
   createdAt: string;
   updatedAt: string;
   computedTotal: string;
+  confirmedPaymentTotal: string;
   creanceCount: number;
   status: CreanceStatus | null;
   client: { id: string; type: ClientType; displayName: string };

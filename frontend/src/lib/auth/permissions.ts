@@ -14,17 +14,20 @@ import { UserRole } from "@/types/user";
 export type PortalAction =
   | "VIEW_CLIENTS"
   | "VIEW_DASHBOARD"
+  | "VIEW_NOTIFICATIONS"
   | "IMPORT_EXCEL"
   | "EXPORT"
   | "EDIT_CREANCE"
   | "MANAGE_USERS"
   | "VIEW_AUDIT_LOGS"
   | "RUN_RELANCE_SCHEDULER"
-  | "UPLOAD_DOCUMENT";
+  | "UPLOAD_DOCUMENT"
+  | "IMPORT_PAYMENT";
 
 const PERMISSIONS: Record<PortalAction, UserRole[]> = {
   VIEW_CLIENTS: [UserRole.ADMIN, UserRole.USER],
   VIEW_DASHBOARD: [UserRole.ADMIN, UserRole.USER],
+  VIEW_NOTIFICATIONS: [UserRole.ADMIN, UserRole.USER],
   IMPORT_EXCEL: [UserRole.ADMIN],
   EXPORT: [UserRole.ADMIN, UserRole.USER],
   EDIT_CREANCE: [UserRole.ADMIN],
@@ -32,6 +35,7 @@ const PERMISSIONS: Record<PortalAction, UserRole[]> = {
   VIEW_AUDIT_LOGS: [UserRole.ADMIN],
   RUN_RELANCE_SCHEDULER: [UserRole.ADMIN],
   UPLOAD_DOCUMENT: [UserRole.ADMIN, UserRole.USER],
+  IMPORT_PAYMENT: [UserRole.ADMIN],
 };
 
 /**

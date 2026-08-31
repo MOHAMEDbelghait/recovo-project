@@ -166,6 +166,16 @@ const parsePaymentDate = (raw: string, field: string): Date => {
     return validateCalendarDate(day, month, year, raw, field);
   }
 
+  // DD/MM/YY or DD-MM-YY — two-digit year pivot at 2050 (e.g. 26 → 2026, 99 → 1999)
+  const dmyShortMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{2})$/.exec(trimmed);
+  if (dmyShortMatch) {
+    const day = Number(dmyShortMatch[1]);
+    const month = Number(dmyShortMatch[2]);
+    const shortYear = Number(dmyShortMatch[3]);
+    const year = shortYear >= 50 ? 1900 + shortYear : 2000 + shortYear;
+    return validateCalendarDate(day, month, year, raw, field);
+  }
+
   // YYYY-MM-DD (ISO)
   const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
   if (isoMatch) {

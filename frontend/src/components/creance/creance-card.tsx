@@ -3,6 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { formatAmount, formatDate } from "@/lib/format";
@@ -36,7 +37,7 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
         onClick={onToggle}
       >
         <div className="flex items-center gap-3">
-          <span className="font-semibold text-red-600">{creance.custcode}</span>
+          <span className="font-semibold text-red-600">{creance.account.custcode}</span>
           <Badge variant="secondary">{t(statusKey(creance.status))}</Badge>
           {creance.blacklistReason && <Badge variant="destructive">{creance.blacklistReason}</Badge>}
         </div>
@@ -57,7 +58,7 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
 
             <TabsContent value="overview" className="grid grid-cols-2 gap-4 pt-2 text-sm sm:grid-cols-3">
               <Field label={t("recovery.originalTotal")} value={formatAmount(creance.originalTotal)} />
-              <Field label={t("recovery.paidAmount")} value={formatAmount(creance.paidAmount)} />
+              <Field label={t("recovery.paidAmount")} value={formatAmount(creance.paidAmount)} hint={t("recovery.paidAmountHint")} />
               <Field label={t("recovery.remainingAmount")} value={formatAmount(creance.remainingAmount)} />
               <Field label={t("creanceCard.unpaidInvoices")} value={String(creance.unpaidInvoiceCount)} />
               <Field label={t("creanceCard.cardNumber")} value={creance.cardNum ?? "—"} />
@@ -81,9 +82,20 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
   );
 };
 
-const Field = ({ label, value }: { label: string; value: string }) => (
+const Field = ({ label, value, hint }: { label: string; value: string; hint?: string }) => (
   <div>
-    <div className="text-xs text-muted-foreground">{label}</div>
+    {hint ? (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <div className="cursor-help text-xs text-muted-foreground underline decoration-dotted underline-offset-2">{label}</div>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-xs">
+          <p className="text-xs">{hint}</p>
+        </TooltipContent>
+      </Tooltip>
+    ) : (
+      <div className="text-xs text-muted-foreground">{label}</div>
+    )}
     <div className="font-medium">{value}</div>
   </div>
 );

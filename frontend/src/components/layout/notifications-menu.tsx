@@ -33,10 +33,10 @@ export const NotificationsMenu = () => {
     if (!notification.isRead) readOne.mutate(notification.id);
     setExpandedId((current) => current === notification.id ? null : notification.id);
   };
-  const downloadDigest = async (format: DailyDigestExportFormat) => {
+  const downloadDigest = async (id: string, format: DailyDigestExportFormat) => {
     setExporting(format);
     try {
-      const result = await exportDailyDigest(format);
+      const result = await exportDailyDigest(id, format);
       const url = URL.createObjectURL(result.blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -74,7 +74,7 @@ export const NotificationsMenu = () => {
           <span className={cn("mt-1 block text-sm leading-5 text-muted-foreground", expandedId !== notification.id && "line-clamp-2")}>{notification.message}</span>
           <span className="mt-2 block text-xs text-muted-foreground">{dateTime(notification.createdAt)}</span>
         </button>
-        {expandedId === notification.id && <div className="flex flex-wrap gap-2 px-4 pb-3">{notification.relatedCreanceId && <Button variant="outline" size="sm" onClick={() => router.push(`/creances/${notification.relatedCreanceId}`)}><ExternalLink className="size-3.5" />{t("notifications.openCreance")}</Button>}{notification.type === "DAILY_ACTION_DIGEST" && <><Button variant="outline" size="sm" onClick={() => void downloadDigest("csv")} disabled={exporting !== null}><Download className="size-3.5" />{t("notifications.exportCsv")}</Button><Button variant="outline" size="sm" onClick={() => void downloadDigest("xlsx")} disabled={exporting !== null}><Download className="size-3.5" />{t("notifications.exportXlsx")}</Button></>}</div>}
+        {expandedId === notification.id && <div className="flex flex-wrap gap-2 px-4 pb-3">{notification.relatedCreanceId && <Button variant="outline" size="sm" onClick={() => router.push(`/creances/${notification.relatedCreanceId}`)}><ExternalLink className="size-3.5" />{t("notifications.openCreance")}</Button>}{notification.type === "DAILY_ACTION_DIGEST" && <><Button variant="outline" size="sm" onClick={() => void downloadDigest(notification.id, "csv")} disabled={exporting !== null}><Download className="size-3.5" />{t("notifications.exportCsv")}</Button><Button variant="outline" size="sm" onClick={() => void downloadDigest(notification.id, "xlsx")} disabled={exporting !== null}><Download className="size-3.5" />{t("notifications.exportXlsx")}</Button></>}</div>}
       </div>)}
     </div>
     <div className="border-t p-2"><Button variant="ghost" className="w-full text-red-600" onClick={() => router.push("/notifications")}>{t("notifications.seeAll")}</Button></div>

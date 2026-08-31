@@ -678,3 +678,17 @@ describe("Payment CSV parser — no database writes", () => {
     expect(AppDataSource.transaction).not.toHaveBeenCalled();
   });
 });
+
+describe("Payment CSV parser — two-digit year support", () => {
+  test("DD/MM/YY dates and quoted comma decimals parse correctly", () => {
+    const csv = `grand_compte,NOM_COMPTE,msisdn_client,num_serie,date_payment,wos,cod_caisse,num_doc,libelle,mnt_timbre,Produit,Situation,montant_payer
+1.123456,Test Account,0512345678,89213030196001338908F,23/08/26,WOS Test,401,750801,VIREMENT,800,REGTF,I,80000
+1.123456,Test Account,0587654321,89213030654235116155F,24/08/26,WOS Test,609,277371,CHEQUE,140,REGTF,I,"14032,26"`;
+    const result = parsePaymentCsv(csv, "FI119_TRAITE_POS_20260827.csv");
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows[0].paymentDate.toISOString()).toBe("2026-08-23T00:00:00.000Z");
+    expect(result.rows[1].paymentDate.toISOString()).toBe("2026-08-24T00:00:00.000Z");
+    expect(result.rows[1].amount.toString()).toBe("14032.26");
+    expect(result.errors).toHaveLength(0);
+  });
+});
