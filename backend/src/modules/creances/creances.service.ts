@@ -11,7 +11,7 @@ import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
-import { RELANCE_TRACKS } from "../../constants/relance.js";
+import { RELANCE_EXCLUDED_STATUSES, RELANCE_TRACKS } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { User, UserRole } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
@@ -711,6 +711,7 @@ const setRelanceStep = async (
     select: {
       id: true,
       assignedUserId: true,
+      status: true,
       relanceTrackId: true,
       relanceStepIndex: true,
       account: { id: true, custcode: true },
@@ -718,6 +719,13 @@ const setRelanceStep = async (
   });
   if (!creance) {
     throw new AppError("Créance not found", 404);
+  }
+
+  if (RELANCE_EXCLUDED_STATUSES.includes(creance.status)) {
+    throw new AppError(
+      "Cannot manually set relance step on a resolved or escalated créance",
+      400,
+    );
   }
 
   const track = creance.relanceTrackId;

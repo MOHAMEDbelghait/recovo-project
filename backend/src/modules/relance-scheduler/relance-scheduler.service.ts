@@ -1,13 +1,20 @@
 import { Not, In } from "typeorm";
+import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { RELANCE_EXCLUDED_STATUSES } from "../../constants/relance.js";
 import type { ActorType, RelanceActionLabel } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
-import { NotificationType } from "../../entities/Notification.js";
+import { Notification, NotificationType } from "../../entities/Notification.js";
 import { User, UserRole } from "../../entities/User.js";
-import { createNotification, buildRelanceStepNotification } from "../notifications/notifications.service.js";
+import {
+  createNotification,
+  buildRelanceStepNotification,
+  NotificationsService,
+} from "../notifications/notifications.service.js";
+import { PaymentsService } from "../payments/payments.service.js";
 import { audit } from "../../utils/auditLogger.js";
+import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { logger } from "../../utils/logger.js";
 import { computeTargetStep, daysSince, TRACK_ID_TO_LETTER } from "./relance-scheduler.helpers.js";
 import type {
@@ -18,6 +25,7 @@ import type {
 } from "./relance-scheduler.types.js";
 
 const creanceRepo = () => AppDataSource.getRepository(Creance);
+const notificationRepo = () => AppDataSource.getRepository(Notification);
 const userRepo = () => AppDataSource.getRepository(User);
 
 const notifyRelanceAdvance = async (
@@ -128,15 +136,29 @@ export const runRelanceCheck = async (
   // joined only for custcode in notifications and per-row error logs.
   const creances = await creanceRepo().find({
     where: { status: Not(In([...RELANCE_EXCLUDED_STATUSES])) },
-    relations: { account: true },
+    relations: { account: { client: true } },
     select: {
       id: true,
       status: true,
       assignedUserId: true,
+      originalAmount: true,
       relanceTrackId: true,
       relanceStepIndex: true,
       createdAt: true,
-      account: { id: true, custcode: true },
+      account: {
+        id: true,
+        custcode: true,
+        client: {
+          id: true,
+          type: true,
+          lastName: true,
+          firstName: true,
+          organizationName: true,
+          contactName: true,
+          nameField1: true,
+          nameField2: true,
+        },
+      },
     },
   });
 
@@ -221,6 +243,42 @@ export const runRelanceCheck = async (
         creanceId: creance.id,
         custcode: creance.account?.custcode ?? null,
         reason: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // Payment-coverage pass: if an active créance's payment total now covers
+  // (or exceeds) its original amount, notify the assigned user or admins to
+  // review and mark it as PAID. This is idempotent — only one notification
+  // per créance is ever created.
+  const activeCreanceIds = creances.map((creance) => creance.id);
+  if (activeCreanceIds.length > 0) {
+    const paidByCreance = await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds);
+    for (const creance of creances) {
+      const paidTotal = paidByCreance.get(creance.id) ?? new Decimal(0);
+      if (creance.originalAmount.minus(paidTotal).gt(0)) {
+        continue;
+      }
+
+      const alreadyNotified = await notificationRepo().findOne({
+        where: { type: NotificationType.PAYMENT_LIKELY_DETECTED, relatedCreanceId: creance.id },
+        select: { id: true },
+      });
+      if (alreadyNotified) {
+        continue;
+      }
+
+      NotificationsService.notifyPaymentLikely({
+        creanceId: creance.id,
+        assignedUserId: creance.assignedUserId,
+        custcode: creance.account.custcode,
+        clientDisplayName: resolveClientDisplayName(creance.account.client),
+        oldAmount: creance.originalAmount,
+      }).catch((err) => {
+        logger.warn("Relance scheduler: payment-likely notification failed", {
+          creanceId: creance.id,
+          reason: err instanceof Error ? err.message : String(err),
+        });
       });
     }
   }

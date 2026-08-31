@@ -38,9 +38,10 @@ export function CreanceActions({ creance }: { creance: CreanceDetail }) {
   const [writeOffReason, setWriteOffReason] = useState<WriteOffReason | "">(creance.writeOffReason ?? "");
   const [assignedUserId, setAssignedUserId] = useState(creance.assignedUserId ?? "");
   const [step, setStep] = useState(String(creance.relanceProgress.currentStepIndex));
-  const canChangeStatus = user?.role === UserRole.ADMIN;
+  const isAssigned = user?.id === creance.assignedUserId;
+  const canChangeStatus = user?.role === UserRole.ADMIN || (user?.role === UserRole.USER && isAssigned);
   const canAssign = user?.role === UserRole.ADMIN;
-  const canChangeStep = user?.role === UserRole.ADMIN;
+  const canChangeStep = user?.role === UserRole.ADMIN || (user?.role === UserRole.USER && isAssigned);
   const usersQuery = useQuery({
     queryKey: ["users", "creance-assignment"],
     queryFn: listAllUsers,

@@ -5,6 +5,7 @@ import { vi, describe, test, expect, beforeEach } from "vitest";
 import { AppDataSource } from "../config/data-source.js";
 import { Creance } from "../entities/Creance.js";
 import { Notification, NotificationType } from "../entities/Notification.js";
+import { Payment } from "../entities/Payment.js";
 import { User, UserRole } from "../entities/User.js";
 import {
   NotificationsService,
@@ -160,6 +161,7 @@ const creanceRepo = {
   }),
 };
 const userRepo = { find: vi.fn().mockResolvedValue([]) };
+const paymentRepo = { createQueryBuilder: vi.fn() };
 
 const makeCreance = (
   id: string,
@@ -221,6 +223,7 @@ beforeEach(() => {
   vi.mocked(AppDataSource.getRepository).mockImplementation((entity) => {
     if (entity === Notification) return mockRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     if (entity === Creance) return creanceRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
+    if (entity === Payment) return paymentRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     if (entity === User) return userRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     throw new Error(`Unexpected repository requested: ${String(entity)}`);
   });

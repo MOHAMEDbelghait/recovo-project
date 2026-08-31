@@ -60,11 +60,11 @@ router.patch(
 );
 
 // PATCH /api/creances/:id/relance-step — manual relance override
-// Gated to ADMIN because it bypasses the scheduler's normal aging-based
-// progression. Out-of-scope créances return 404 via canAccessCreance.
+// Open to ADMIN and the assigned USER. Out-of-scope or non-assigned
+// créances return 404 via canAccessCreance.
 router.patch(
   "/:id/relance-step",
-  requireRole(UserRole.ADMIN),
+  requireRole(UserRole.ADMIN, UserRole.USER),
   validateParams(CreanceIdParamsSchema),
   validate(SetRelanceStepSchema),
   CreancesController.setRelanceStep,
@@ -85,10 +85,12 @@ router.get(
   CreancesController.getById,
 );
 
-// PATCH /api/creances/:id — edit status/blacklist reason, ADMIN only
+// PATCH /api/creances/:id — edit status/blacklist reason
+// Open to ADMIN and the assigned USER. Out-of-scope or non-assigned
+// créances return 404 via canAccessCreance.
 router.patch(
   "/:id",
-  requireRole(UserRole.ADMIN),
+  requireRole(UserRole.ADMIN, UserRole.USER),
   validateParams(CreanceIdParamsSchema),
   validate(UpdateCreanceSchema),
   CreancesController.update,
