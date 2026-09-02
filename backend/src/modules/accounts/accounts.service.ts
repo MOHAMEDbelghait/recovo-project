@@ -119,6 +119,7 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
     return {
       id: creance.id,
       accountId,
+      custcode: account.custcode,
       amount: creance.amount.toFixed(2),
       unpaidInvoiceCount: creance.unpaidInvoiceCount,
       engagedAmount: creance.engagedAmount.toFixed(2),

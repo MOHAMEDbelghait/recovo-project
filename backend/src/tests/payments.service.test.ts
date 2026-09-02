@@ -22,6 +22,7 @@ const mockPayment = (overrides: Partial<Payment> = {}): Payment => {
   p.numDoc = "00742";
   p.paymentMethod = "ESPECES";
   p.paymentImportId = "40000000-0000-0000-0000-000000000001";
+  p.creanceId = null;
   p.importedAt = new Date("2026-08-24T10:00:00.000Z");
   p.createdAt = new Date("2026-08-24T10:00:00.000Z");
   Object.assign(p, overrides);
@@ -127,6 +128,66 @@ describe("PaymentsService.listForAccount", () => {
 
     expect(result.items[0]!.amount).toBe("1234.56");
     expect(typeof result.items[0]!.amount).toBe("string");
+  });
+
+  test("payment list items expose the persisted creanceId snapshot", async () => {
+    accountRepo.findOne.mockResolvedValue({ id: "acc-1" });
+    paymentRepo.findAndCount.mockResolvedValue([
+      [mockPayment({ creanceId: "50000000-0000-0000-0000-000000000001" })],
+      1,
+    ]);
+
+    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+
+    expect(result.items[0]!.creanceId).toBe("50000000-0000-0000-0000-000000000001");
+  });
+
+  test("payment list items expose null creanceId when no active creance existed", async () => {
+    accountRepo.findOne.mockResolvedValue({ id: "acc-1" });
+    paymentRepo.findAndCount.mockResolvedValue([
+      [mockPayment({ creanceId: null })],
+      1,
+    ]);
+
+    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+
+    expect(result.items[0]!.creanceId).toBeNull();
+  });
+
+  test("multiple payments from different creances return different creanceIds", async () => {
+    accountRepo.findOne.mockResolvedValue({ id: "acc-1" });
+    const payments = [
+      mockPayment({
+        id: "p1",
+        creanceId: "50000000-0000-0000-0000-000000000001",
+      }),
+      mockPayment({
+        id: "p2",
+        creanceId: "60000000-0000-0000-0000-000000000001",
+      }),
+      mockPayment({ id: "p3", creanceId: null }),
+    ];
+    paymentRepo.findAndCount.mockResolvedValue([payments, 3]);
+
+    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+
+    expect(result.items[0]!.creanceId).toBe("50000000-0000-0000-0000-000000000001");
+    expect(result.items[1]!.creanceId).toBe("60000000-0000-0000-0000-000000000001");
+    expect(result.items[2]!.creanceId).toBeNull();
+  });
+
+  test("payment history does not recompute or change the persisted creanceId", async () => {
+    accountRepo.findOne.mockResolvedValue({ id: "acc-1" });
+    paymentRepo.findAndCount.mockResolvedValue([
+      [mockPayment({ creanceId: "50000000-0000-0000-0000-000000000001" })],
+      1,
+    ]);
+
+    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+
+    // The service should not query Creance or otherwise derive a new value;
+    // it simply passes through the persisted Payment.creanceId.
+    expect(result.items[0]!.creanceId).toBe("50000000-0000-0000-0000-000000000001");
   });
 });
 

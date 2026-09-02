@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { Writable } from "node:stream";
 import { In } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
@@ -15,6 +16,7 @@ import {
 import { AppError } from "../../utils/AppError.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
+import { logger } from "../../utils/logger.js";
 import type { UserContext } from "../../utils/queryScoping.js";
 import type {
   NotificationExportQuery,
@@ -25,6 +27,31 @@ import type {
 const notificationRepo = () => AppDataSource.getRepository(Notification);
 const creanceRepo = () => AppDataSource.getRepository(Creance);
 const userRepo = () => AppDataSource.getRepository(User);
+
+/**
+ * Deterministic primary key for payment-likely notifications.
+ *
+ * Using a stable key derived from (notification type, créance, user) lets the
+ * existing PRIMARY KEY constraint on notifications.id act as the dedup guard:
+ * concurrent producers that both see "no notification exists" will compute the
+ * same id, so only the first INSERT succeeds and the second gets a unique
+ * constraint violation that we swallow. Legacy notifications created before this
+ * change still have random UUIDs, so we also check existence by (type,
+ * relatedCreanceId) before inserting.
+ */
+const buildPaymentLikelyNotificationId = (creanceId: string, userId: string): string => {
+  const hash = crypto
+    .createHash("sha256")
+    .update(`${NotificationType.PAYMENT_LIKELY_DETECTED}:${creanceId}:${userId}`)
+    .digest("hex");
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-${hash.slice(12, 16)}-${hash.slice(16, 20)}-${hash.slice(20, 32)}`;
+};
+
+const isUniqueConstraintViolation = (err: unknown): boolean => {
+  if (!(err instanceof Error)) return false;
+  const code = (err as { code?: string; errorNum?: number }).code ?? String((err as { errorNum?: number }).errorNum);
+  return /ORA-00001/.test(err.message) || code === "ORA-00001";
+};
 
 const toResponse = (notification: Notification): NotificationResponse => ({
   id: notification.id,
@@ -181,12 +208,23 @@ const DAILY_DIGEST_COLUMNS: ExportColumn<DailyDigestRow>[] = [
   { key: "status", label: "Status", resolve: (row) => row.status },
 ];
 
-const exportNotification = async (
+type DailyDigestExport = {
+  format: "csv" | "xlsx";
+  columns: ExportColumn<DailyDigestRow>[];
+  fetchPage: (page: number, limit: number) => Promise<DailyDigestRow[]>;
+};
+
+/**
+ * Validates the request, authorizes the caller, and loads the rows that will be
+ * streamed. All error conditions (not found, forbidden, unsupported format) are
+ * thrown before any response headers are written so the controller can decide
+ * whether to return a JSON error or a file response.
+ */
+const prepareExportNotification = async (
   callingUser: UserContext,
   notificationId: string,
   query: NotificationExportQuery,
-  writable: Writable,
-): Promise<void> => {
+): Promise<DailyDigestExport> => {
   const notification = await notificationRepo().findOne({ where: { id: notificationId } });
   if (!notification || notification.type !== NotificationType.DAILY_ACTION_DIGEST) {
     throw new AppError("Notification not found", 404);
@@ -210,12 +248,27 @@ const exportNotification = async (
   const fetchPage = async (page: number, limit: number): Promise<DailyDigestRow[]> =>
     rows.slice((page - 1) * limit, page * limit);
 
-  if (query.format === "csv") {
-    await writeCsv(DAILY_DIGEST_COLUMNS, fetchPage, writable);
+  if (query.format !== "csv" && query.format !== "xlsx") {
+    throw new AppError("Unsupported export format", 400);
+  }
+
+  return { format: query.format, columns: DAILY_DIGEST_COLUMNS, fetchPage };
+};
+
+const exportNotification = async (
+  callingUser: UserContext,
+  notificationId: string,
+  query: NotificationExportQuery,
+  writable: Writable,
+): Promise<void> => {
+  const exportData = await prepareExportNotification(callingUser, notificationId, query);
+
+  if (exportData.format === "csv") {
+    await writeCsv(exportData.columns, exportData.fetchPage, writable);
     return;
   }
 
-  await writeXlsx(DAILY_DIGEST_COLUMNS, fetchPage, writable);
+  await writeXlsx(exportData.columns, exportData.fetchPage, writable);
 };
 
 export interface PaymentLikelyPayload {
@@ -229,25 +282,53 @@ export interface PaymentLikelyPayload {
 const notifyPaymentLikely = async (payload: PaymentLikelyPayload): Promise<void> => {
   const { creanceId, assignedUserId, custcode, clientDisplayName, oldAmount } = payload;
 
+  // Centralized deduplication: a créance should only ever trigger one batch of
+  // PAYMENT_LIKELY_DETECTED notifications. This mirrors the guard the scheduler
+  // previously had inline and now applies to the billing-import path too.
+  const alreadyNotified = await notificationRepo().findOne({
+    where: { type: NotificationType.PAYMENT_LIKELY_DETECTED, relatedCreanceId: creanceId },
+    select: { id: true },
+  });
+  if (alreadyNotified) {
+    return;
+  }
+
   const title = "Balance dropped to 0 DZD — review as Paid";
   const message =
     `Account ${custcode} balance dropped to 0 DZD (was ${oldAmount.toFixed(2)} DZD) ` +
     `for client ${clientDisplayName ?? "Unknown"} — review and confirm as Paid if correct.`;
 
-  if (assignedUserId === null) {
-    const admins = await userRepo().find({
-      where: { role: UserRole.ADMIN, isActive: true },
-      select: { id: true },
+  const targetUserIds =
+    assignedUserId === null
+      ? (await userRepo().find({ where: { role: UserRole.ADMIN, isActive: true }, select: { id: true } })).map(
+          (admin) => admin.id,
+        )
+      : [assignedUserId];
+
+  for (const userId of targetUserIds) {
+    const notification = notificationRepo().create({
+      id: buildPaymentLikelyNotificationId(creanceId, userId),
+      userId,
+      type: NotificationType.PAYMENT_LIKELY_DETECTED,
+      title,
+      message,
+      relatedCreanceId: creanceId,
     });
-    for (const admin of admins) {
-      createNotification(admin.id, NotificationType.PAYMENT_LIKELY_DETECTED, title, message, creanceId).catch(
-        () => {},
-      );
+
+    try {
+      await notificationRepo().save(notification);
+    } catch (err) {
+      // If another producer beat us to the insert (race on the deterministic PK),
+      // the notification is already created; ignore. Otherwise log and swallow
+      // because notification failures must never break the caller's transaction.
+      if (!isUniqueConstraintViolation(err)) {
+        logger.warn("Payment-likely notification creation failed", {
+          creanceId,
+          userId,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
-  } else {
-    createNotification(assignedUserId, NotificationType.PAYMENT_LIKELY_DETECTED, title, message, creanceId).catch(
-      () => {},
-    );
   }
 };
 
@@ -256,6 +337,7 @@ export const NotificationsService = {
   unreadCount,
   markAsRead,
   markAllAsRead,
+  prepareExportNotification,
   exportNotification,
   notifyPaymentLikely,
 };

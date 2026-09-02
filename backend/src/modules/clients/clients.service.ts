@@ -159,21 +159,24 @@ const list = async (
     rowsQb.having("SUM(cr.amount) >= :minAmount", { minAmount });
   }
 
-  // The plain baseQb.clone().getCount() has no join/aggregation, so it can't
-  // express the minAmount HAVING filter — when minAmount is set, count the
-  // same grouped-by-client query's row count instead of the cheaper plain count.
-  const totalPromise: Promise<number> =
-    minAmount === undefined
-      ? baseQb.clone().getCount()
-      : baseQb
-          .clone()
-          .innerJoin(Account, "acc", "acc.clientId = client.id")
-          .innerJoin(Creance, "cr", "cr.accountId = acc.id")
-          .select("client.id", "id")
-          .groupBy("client.id")
-          .having("SUM(cr.amount) >= :minAmount", { minAmount })
-          .getRawMany()
-          .then((matchedClients) => matchedClients.length);
+  // Count the same logical dataset as the rows query. The rows query inner-joins
+  // Account and Creance, so clients without créances cannot appear in the
+  // result set; the count query must use the same joins or it will overcount.
+  // Only client ids are selected/loaded to keep the count query light.
+  const countQb = baseQb
+    .clone()
+    .innerJoin(Account, "acc", "acc.clientId = client.id")
+    .innerJoin(Creance, "cr", "cr.accountId = acc.id")
+    .select("client.id", "id")
+    .groupBy("client.id");
+
+  if (minAmount !== undefined) {
+    countQb.having("SUM(cr.amount) >= :minAmount", { minAmount });
+  }
+
+  const totalPromise: Promise<number> = countQb
+    .getRawMany<{ id: string }>()
+    .then((matchedClients) => matchedClients.length);
 
   const [rows, total] = await Promise.all([
     rowsQb.getRawMany<Record<string, unknown>>(),
@@ -329,6 +332,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
       status: creance.status,
       assignedUserId: creance.assignedUserId,
       lastSyncedAt: creance.lastSyncedAt,
+      createdAt: creance.createdAt,
     };
   });
 

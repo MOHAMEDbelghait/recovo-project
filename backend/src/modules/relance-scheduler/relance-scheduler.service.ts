@@ -5,7 +5,7 @@ import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { RELANCE_EXCLUDED_STATUSES } from "../../constants/relance.js";
 import type { ActorType, RelanceActionLabel } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
-import { Notification, NotificationType } from "../../entities/Notification.js";
+import { NotificationType } from "../../entities/Notification.js";
 import { User, UserRole } from "../../entities/User.js";
 import {
   createNotification,
@@ -25,7 +25,6 @@ import type {
 } from "./relance-scheduler.types.js";
 
 const creanceRepo = () => AppDataSource.getRepository(Creance);
-const notificationRepo = () => AppDataSource.getRepository(Notification);
 const userRepo = () => AppDataSource.getRepository(User);
 
 const notifyRelanceAdvance = async (
@@ -257,14 +256,6 @@ export const runRelanceCheck = async (
     for (const creance of creances) {
       const paidTotal = paidByCreance.get(creance.id) ?? new Decimal(0);
       if (creance.originalAmount.minus(paidTotal).gt(0)) {
-        continue;
-      }
-
-      const alreadyNotified = await notificationRepo().findOne({
-        where: { type: NotificationType.PAYMENT_LIKELY_DETECTED, relatedCreanceId: creance.id },
-        select: { id: true },
-      });
-      if (alreadyNotified) {
         continue;
       }
 

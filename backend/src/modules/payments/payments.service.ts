@@ -71,6 +71,7 @@ const listForAccount = async (
       numDoc: true,
       paymentMethod: true,
       paymentImportId: true,
+      creanceId: true,
       importedAt: true,
       createdAt: true,
     },

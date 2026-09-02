@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { PassThrough } from "node:stream";
+import type { Response } from "express";
 import { Decimal } from "decimal.js";
 import { vi, describe, test, expect, beforeEach } from "vitest";
 import { AppDataSource } from "../config/data-source.js";
@@ -7,6 +8,8 @@ import { Creance } from "../entities/Creance.js";
 import { Notification, NotificationType } from "../entities/Notification.js";
 import { Payment } from "../entities/Payment.js";
 import { User, UserRole } from "../entities/User.js";
+import { exportNotification } from "../modules/notifications/notifications.controller.js";
+import type { AuthRequest } from "../middlewares/auth.middleware.js";
 import {
   NotificationsService,
   createNotification,
@@ -211,6 +214,32 @@ const streamText = async (run: (stream: PassThrough) => Promise<void>): Promise<
   return output;
 };
 
+type MockExportResponse = Response & {
+  getHeaders: () => Record<string, string>;
+  getBody: () => string;
+};
+
+const createMockRes = (): MockExportResponse => {
+  const stream = new PassThrough();
+  let body = "";
+  stream.on("data", (chunk: Buffer) => { body += chunk.toString(); });
+
+  const headers: Record<string, string> = {};
+
+  const res = Object.create(stream);
+  res.setHeader = vi.fn((name: string, value: string) => {
+    headers[name] = value;
+  });
+  res.getHeader = (name: string) => headers[name];
+  res.getHeaders = () => ({ ...headers });
+  res.getBody = () => body;
+
+  return res as unknown as MockExportResponse;
+};
+
+const createMockReq = (user: typeof userA, id: string, format: string): AuthRequest =>
+  ({ user, params: { id }, query: { format } } as unknown as AuthRequest);
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockRepo.getStored().length = 0;
@@ -338,6 +367,80 @@ describe("NotificationsService — personal scope", () => {
   });
 });
 
+describe("NotificationsService — payment-likely deduplication", () => {
+  test("creates one notification for an assigned créance and skips duplicates", async () => {
+    userRepo.find.mockResolvedValue([]);
+
+    await NotificationsService.notifyPaymentLikely({
+      creanceId: "11111111-1111-1111-1111-111111111111",
+      assignedUserId: userA.userId,
+      custcode: "CUST-1111",
+      clientDisplayName: "Test Client",
+      oldAmount: new Decimal(1000),
+    });
+
+    const paymentLikely = mockRepo.getStored().filter((n) => n.type === NotificationType.PAYMENT_LIKELY_DETECTED);
+    expect(paymentLikely).toHaveLength(1);
+    expect(paymentLikely[0].userId).toBe(userA.userId);
+    expect(paymentLikely[0].relatedCreanceId).toBe("11111111-1111-1111-1111-111111111111");
+
+    await NotificationsService.notifyPaymentLikely({
+      creanceId: "11111111-1111-1111-1111-111111111111",
+      assignedUserId: userA.userId,
+      custcode: "CUST-1111",
+      clientDisplayName: "Test Client",
+      oldAmount: new Decimal(1000),
+    });
+
+    expect(mockRepo.getStored().filter((n) => n.type === NotificationType.PAYMENT_LIKELY_DETECTED)).toHaveLength(1);
+  });
+
+  test("creates one notification per active admin for an unassigned créance and skips duplicates", async () => {
+    userRepo.find.mockResolvedValue([{ id: admin.userId }, { id: userB.userId }]);
+
+    await NotificationsService.notifyPaymentLikely({
+      creanceId: "22222222-2222-2222-2222-222222222222",
+      assignedUserId: null,
+      custcode: "CUST-2222",
+      clientDisplayName: "Test Client",
+      oldAmount: new Decimal(1000),
+    });
+
+    const paymentLikely = mockRepo.getStored().filter((n) => n.type === NotificationType.PAYMENT_LIKELY_DETECTED);
+    expect(paymentLikely).toHaveLength(2);
+    expect(paymentLikely.map((n) => n.userId).sort()).toEqual([admin.userId, userB.userId].sort());
+
+    await NotificationsService.notifyPaymentLikely({
+      creanceId: "22222222-2222-2222-2222-222222222222",
+      assignedUserId: null,
+      custcode: "CUST-2222",
+      clientDisplayName: "Test Client",
+      oldAmount: new Decimal(1000),
+    });
+
+    expect(mockRepo.getStored().filter((n) => n.type === NotificationType.PAYMENT_LIKELY_DETECTED)).toHaveLength(2);
+  });
+
+  test("swallows ORA-00001 unique constraint violations from a concurrent insert", async () => {
+    userRepo.find.mockResolvedValue([]);
+    mockRepo.save.mockRejectedValueOnce(
+      new Error("ORA-00001: unique constraint (TEST.PK_NOTIFICATIONS) violated"),
+    );
+
+    await expect(
+      NotificationsService.notifyPaymentLikely({
+        creanceId: "33333333-3333-3333-3333-333333333333",
+        assignedUserId: userA.userId,
+        custcode: "CUST-3333",
+        clientDisplayName: "Test Client",
+        oldAmount: new Decimal(1000),
+      }),
+    ).resolves.not.toThrow();
+
+    expect(mockRepo.save).toHaveBeenCalled();
+  });
+});
+
 describe("NotificationsService — digest export membership", () => {
   test("routes expose notification-specific export and remove the old daily endpoint", () => {
     const routes = fs.readFileSync(
@@ -432,5 +535,124 @@ describe("NotificationsService — digest export membership", () => {
     await expect(
       NotificationsService.exportNotification(userA, notification.id, { format: "csv" }, new PassThrough()),
     ).rejects.toMatchObject({ statusCode: 404, message: "Notification not found" });
+  });
+});
+
+describe("NotificationsController — digest export response flow", () => {
+  const makeDigest = (overrides: Partial<Notification> = {}): Notification =>
+    makeNotification({
+      id: "digest-export-a",
+      userId: userA.userId,
+      type: NotificationType.DAILY_ACTION_DIGEST,
+      relatedCreanceIds: [],
+      ...overrides,
+    });
+
+  test("successful CSV export sets file response headers", async () => {
+    mockRepo.getStored().push(makeDigest());
+
+    const res = createMockRes();
+    await exportNotification(createMockReq(userA, "digest-export-a", "csv"), res);
+
+    const headers = res.getHeaders();
+    expect(headers["Content-Type"]).toBe("text/csv; charset=utf-8");
+    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-digest-export-a.csv"');
+    expect(res.getBody()).toContain("Custcode");
+  });
+
+  test("successful XLSX export sets file response headers", async () => {
+    mockRepo.getStored().push(makeDigest());
+
+    const res = createMockRes();
+    await exportNotification(createMockReq(userA, "digest-export-a", "xlsx"), res);
+
+    const headers = res.getHeaders();
+    expect(headers["Content-Type"]).toBe(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-digest-export-a.xlsx"');
+  });
+
+  test("non-owner USER receives clean 403 without file headers", async () => {
+    mockRepo.getStored().push(makeDigest({ userId: userB.userId }));
+
+    const res = createMockRes();
+    await expect(
+      exportNotification(createMockReq(userA, "digest-export-a", "csv"), res),
+    ).rejects.toMatchObject({ statusCode: 403, message: "Forbidden" });
+
+    const headers = res.getHeaders();
+    expect(headers["Content-Type"]).toBeUndefined();
+    expect(headers["Content-Disposition"]).toBeUndefined();
+  });
+
+  test("ADMIN can export another user's digest with file headers", async () => {
+    mockRepo.getStored().push(makeDigest({ userId: userB.userId }));
+
+    const res = createMockRes();
+    await exportNotification(createMockReq(admin, "digest-export-a", "csv"), res);
+
+    const headers = res.getHeaders();
+    expect(headers["Content-Type"]).toBe("text/csv; charset=utf-8");
+    expect(headers["Content-Disposition"]).toBeDefined();
+  });
+
+  test("nonexistent notification receives clean 404 without file headers", async () => {
+    const res = createMockRes();
+    await expect(
+      exportNotification(createMockReq(userA, "99999999-9999-9999-9999-999999999999", "csv"), res),
+    ).rejects.toMatchObject({ statusCode: 404, message: "Notification not found" });
+
+    const headers = res.getHeaders();
+    expect(headers["Content-Type"]).toBeUndefined();
+    expect(headers["Content-Disposition"]).toBeUndefined();
+  });
+
+  test("non-digest notification receives clean 404 without file headers", async () => {
+    mockRepo.getStored().push(
+      makeNotification({ id: "non-digest", userId: userA.userId, type: NotificationType.RELANCE_STEP_ADVANCED }),
+    );
+
+    const res = createMockRes();
+    await expect(
+      exportNotification(createMockReq(userA, "non-digest", "csv"), res),
+    ).rejects.toMatchObject({ statusCode: 404, message: "Notification not found" });
+
+    const headers = res.getHeaders();
+    expect(headers["Content-Type"]).toBeUndefined();
+    expect(headers["Content-Disposition"]).toBeUndefined();
+  });
+
+  test("invalid format receives clean 400 without file headers", async () => {
+    mockRepo.getStored().push(makeDigest());
+
+    const res = createMockRes();
+    await expect(
+      exportNotification(createMockReq(userA, "digest-export-a", "pdf" as unknown as "csv"), res),
+    ).rejects.toMatchObject({ statusCode: 400, message: "Unsupported export format" });
+
+    const headers = res.getHeaders();
+    expect(headers["Content-Type"]).toBeUndefined();
+    expect(headers["Content-Disposition"]).toBeUndefined();
+  });
+
+  test("existing CSV export contents remain unchanged", async () => {
+    const creanceId = "11111111-1111-1111-1111-111111111111";
+    creancesById.set(creanceId, makeCreance(creanceId, new Date("2026-08-01T00:00:00Z")));
+    mockRepo.getStored().push(
+      makeDigest({
+        id: "digest-export-b",
+        relatedCreanceIds: [creanceId],
+      }),
+    );
+
+    const res = createMockRes();
+    await exportNotification(createMockReq(userA, "digest-export-b", "csv"), res);
+
+    const body = res.getBody();
+    expect(body).toContain("Custcode");
+    expect(body).toContain("CUST-1111");
+    expect(body).toContain("Client");
+    expect(body).toContain("Track");
   });
 });

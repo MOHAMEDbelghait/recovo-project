@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { CLIENT_TYPE, type ClientType } from "../../entities/Client.js";
 import type { CreanceStatus } from "../../entities/Creance.js";
+import type { CreanceSummaryItem } from "../../types/creanceSummary.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
 import { minAmountThresholdSchema } from "../../constants/amountFilters.js";
-import type { CreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 
 export const CLIENT_SORT_FIELDS = ["name", "computedTotal", "wilaya", "createdAt"] as const;
 export type ClientSortField = (typeof CLIENT_SORT_FIELDS)[number];
@@ -69,24 +69,11 @@ export type ClientAccountSummary = {
 /**
  * One créance in the client detail's flattened `creances[]` list.
  *
- * Shape is unchanged from before the Account restructure, except `custcode` is
- * now sourced from the créance's account (it used to be a direct Creance
- * column) and `accountId` is added so the flattened view can show which
- * account each créance belongs to (the UI's "COMPTE" column).
+ * Aliased to the canonical `CreanceSummaryItem` so the flattened view stays
+ * identical to the account detail's `creances[]` list. `custcode` and
+ * `accountId` are sourced from the créance's account.
  */
-export type ClientCreanceItem = {
-  id: string;
-  accountId: string;
-  custcode: string;
-  amount: string;
-  unpaidInvoiceCount: number;
-  engagedAmount: string;
-  cardNum: string | null;
-  blacklistReason: string | null;
-  status: CreanceStatus;
-  assignedUserId: string | null;
-  lastSyncedAt: Date;
-} & CreanceAmountBreakdown;
+export type ClientCreanceItem = CreanceSummaryItem;
 
 /**
  * Client detail now carries BOTH an `accounts[]` summary (the UI's "Comptes"

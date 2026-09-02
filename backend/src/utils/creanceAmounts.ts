@@ -17,14 +17,14 @@ export interface CreanceAmountBreakdown {
  * The breakdown is STATUS-DEPENDENT — callers must compute `remainingAmount`
  * before calling this helper:
  *
- *   ACTIVE créances (PENDING, IN_PROGRESS, PROMISED, LEGAL, UNRECOVERED):
+ *   ACTIVE créances (PENDING, IN_PROGRESS, PROMISED, DISPUTED, LEGAL):
  *     remainingAmount = max(0, originalAmount - confirmedPaymentsForCreance)
  *     where confirmedPaymentsForCreance = SUM(Payment.amount WHERE
  *     Payment.creanceId = creance.id). Clamped to 0 — never negative.
  *     paidAmount = originalAmount - remainingAmount
  *       = min(originalAmount, confirmedPaymentsForCreance)
  *
- *   TERMINAL créances (PAID, WRITTEN_OFF, DISPUTED):
+ *   TERMINAL créances (PAID, UNRECOVERED, WRITTEN_OFF):
  *     remainingAmount = creance.amount (the current billing balance,
  *     Tot_Facture_In — refreshed on every billing re-import).
  *     paidAmount = originalAmount - amount (billing-inferred, NOT clamped —

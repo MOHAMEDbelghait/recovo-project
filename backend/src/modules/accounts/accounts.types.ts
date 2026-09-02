@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ClientType } from "../../entities/Client.js";
 import type { CreanceStatus } from "../../entities/Creance.js";
-import type { CreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
+import type { CreanceSummaryItem } from "../../types/creanceSummary.js";
 
 export const AccountIdParamsSchema = z.object({
   id: z.uuid("Account id must be a valid UUID"),
@@ -10,25 +10,12 @@ export const AccountIdParamsSchema = z.object({
 /**
  * One créance under an account, in the account detail's `creances[]` list.
  *
- * Mirrors `ClientCreanceItem` from the clients module (same fields, same
- * fixed-point string serialization for decimal amounts) so the frontend can
- * reuse one row component across both views. `accountId` is redundant with
- * the parent account's id but kept for parity with the client-detail creance
- * item shape.
+ * Aliased to the canonical `CreanceSummaryItem` so the frontend can reuse one
+ * row component across both account and client detail views. `accountId` is
+ * redundant with the parent account's id but kept for parity with the client-
+ * detail creance item shape.
  */
-export type AccountCreanceItem = {
-  id: string;
-  accountId: string;
-  amount: string;
-  unpaidInvoiceCount: number;
-  engagedAmount: string;
-  cardNum: string | null;
-  blacklistReason: string | null;
-  status: CreanceStatus;
-  assignedUserId: string | null;
-  lastSyncedAt: Date;
-  createdAt: Date;
-} & CreanceAmountBreakdown;
+export type AccountCreanceItem = CreanceSummaryItem;
 
 /**
  * Account detail — mirrors how `ClientDetail` returns `creances[]` today: one

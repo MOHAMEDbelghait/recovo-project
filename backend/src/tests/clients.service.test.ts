@@ -276,3 +276,150 @@ describe("ClientsService — type and minAmount filters", () => {
     expect(result.total).toBe(2);
   });
 });
+
+describe("ClientsService — list count consistency", () => {
+  let qb: ReturnType<typeof createMockQueryBuilder>;
+
+  beforeEach(() => {
+    qb = createMockQueryBuilder();
+    vi.mocked(AppDataSource.getRepository).mockReturnValue({
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    } as unknown as ReturnType<typeof AppDataSource.getRepository>);
+    vi.clearAllMocks();
+  });
+
+  test("ADMIN count equals the number of clients with Creances", async () => {
+    qb.getRawMany
+      .mockResolvedValueOnce([makeRawClientRow(), makeRawClientRow()])
+      .mockResolvedValueOnce([{ id: "1" }, { id: "2" }]);
+
+    const result = await ClientsService.list(adminUser, { page: 1, limit: 20 });
+
+    expect(result.items).toHaveLength(2);
+    expect(result.total).toBe(2);
+  });
+
+  test("ADMIN does not count clients that have no Creances", async () => {
+    qb.getRawMany.mockResolvedValue([]);
+
+    const result = await ClientsService.list(adminUser, { page: 1, limit: 20 });
+
+    expect(result.items).toHaveLength(0);
+    expect(result.total).toBe(0);
+  });
+
+  test("USER count is scoped to assigned créances", async () => {
+    qb.getRawMany
+      .mockResolvedValueOnce([makeRawClientRow()])
+      .mockResolvedValueOnce([{ id: "1" }]);
+
+    const result = await ClientsService.list(regularUser, { page: 1, limit: 20 });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.total).toBe(1);
+    expect(qb.getCount).not.toHaveBeenCalled();
+  });
+
+  test("search filter count matches the returned rows", async () => {
+    qb.getRawMany
+      .mockResolvedValueOnce([makeRawClientRow()])
+      .mockResolvedValueOnce([{ id: "1" }]);
+
+    const result = await ClientsService.list(adminUser, {
+      page: 1,
+      limit: 20,
+      search: "Techno",
+    });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.total).toBe(1);
+  });
+
+  test("minAmount filter count matches the returned rows", async () => {
+    qb.getRawMany
+      .mockResolvedValueOnce([makeRawClientRow()])
+      .mockResolvedValueOnce([{ id: "1" }]);
+
+    const result = await ClientsService.list(adminUser, {
+      page: 1,
+      limit: 20,
+      minAmount: 100_000,
+    });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.total).toBe(1);
+  });
+
+  test("wilaya filter count matches the returned rows", async () => {
+    qb.getRawMany
+      .mockResolvedValueOnce([makeRawClientRow()])
+      .mockResolvedValueOnce([{ id: "1" }]);
+
+    const result = await ClientsService.list(adminUser, {
+      page: 1,
+      limit: 20,
+      wilaya: "Alger",
+    });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.total).toBe(1);
+  });
+
+  test("type filter count matches the returned rows", async () => {
+    qb.getRawMany
+      .mockResolvedValueOnce([makeRawClientRow()])
+      .mockResolvedValueOnce([{ id: "1" }]);
+
+    const result = await ClientsService.list(adminUser, {
+      page: 1,
+      limit: 20,
+      type: "ORGANIZATION",
+    });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.total).toBe(1);
+  });
+
+  test("combined filters count matches the returned rows", async () => {
+    qb.getRawMany
+      .mockResolvedValueOnce([makeRawClientRow()])
+      .mockResolvedValueOnce([{ id: "1" }]);
+
+    const result = await ClientsService.list(adminUser, {
+      page: 1,
+      limit: 20,
+      search: "Techno",
+      wilaya: "Alger",
+      type: "ORGANIZATION",
+      minAmount: 100_000,
+    });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.total).toBe(1);
+  });
+
+  test("count stays consistent across pages of the same matching dataset", async () => {
+    qb.getRawMany.mockResolvedValue([makeRawClientRow(), makeRawClientRow()]);
+
+    const page1 = await ClientsService.list(adminUser, { page: 1, limit: 1 });
+    const page2 = await ClientsService.list(adminUser, { page: 2, limit: 1 });
+
+    expect(page1.total).toBe(2);
+    expect(page2.total).toBe(2);
+    expect(page1.page).toBe(1);
+    expect(page2.page).toBe(2);
+  });
+
+  test("count is correct for a partial last page", async () => {
+    qb.getRawMany.mockResolvedValue([
+      makeRawClientRow(),
+      makeRawClientRow(),
+      makeRawClientRow(),
+    ]);
+
+    const result = await ClientsService.list(adminUser, { page: 2, limit: 2 });
+
+    expect(result.total).toBe(3);
+    expect(result.page).toBe(2);
+  });
+});
