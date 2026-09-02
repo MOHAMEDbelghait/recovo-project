@@ -11,6 +11,7 @@ import {
 import { Decimal } from "decimal.js";
 import { Client } from "./Client.js";
 import { decimalTransformer } from "../utils/decimalTransformer.js";
+import { dateOnlyTransformer } from "../utils/dateOnlyTransformer.js";
 
 /**
  * Billing account — the per-custcode grouping layer between Client and Creance.
@@ -61,7 +62,9 @@ export class Account {
   csGroup!: string | null;
 
   // Cust_Active_Date — per-account activation date, genuinely varies per row.
-  @Column({ type: "date", nullable: true })
+  // `dateOnlyTransformer` is required so node-oracledb DATE values hydrate as
+  // real JS Date objects instead of "YYYY-MM-DD" strings.
+  @Column({ type: "date", nullable: true, transformer: dateOnlyTransformer })
   accountActiveDate!: Date | null;
 
   // Cust_Deact_Date — stored raw as requested, but this value was identical
@@ -69,7 +72,7 @@ export class Account {
   // true per-account deactivation date). MUST NOT be used in any business logic.
   // The relance-scheduler aging calculation is anchored on Creance.createdAt
   // and must remain so — do not "fix" it to use this field.
-  @Column({ type: "date", nullable: true })
+  @Column({ type: "date", nullable: true, transformer: dateOnlyTransformer })
   accountSnapshotDeactDate!: Date | null;
 
   // Tot_Facture — raw reference total from the billing export. Display/traceability

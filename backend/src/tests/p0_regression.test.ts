@@ -716,6 +716,58 @@ describe("P0-4 — Date-only serialization", () => {
     expect(result.accountActiveDate).toBeNull();
   });
 
+  test("account date-only fields serialize correctly when the driver returns a string", async () => {
+    const accountRepo = { findOne: vi.fn() };
+    const creanceRepo = { find: vi.fn() };
+    const paymentRepo = { createQueryBuilder: vi.fn() };
+    vi.mocked(AppDataSource.getRepository).mockImplementation((entity: unknown) => {
+      if (entity === Account) return accountRepo;
+      if (entity === Creance) return creanceRepo;
+      if (entity === Payment) return paymentRepo;
+      return {} as never;
+    });
+
+    accountRepo.findOne.mockResolvedValue({
+      id: "acc-1",
+      custcode: "CUST001",
+      commercialCode: null,
+      csGroup: null,
+      // Oracle DATE columns can be returned as "YYYY-MM-DD" strings when no
+      // transformer is applied or in raw-query paths. The response mapper must
+      // not crash with "value.getUTCFullYear is not a function".
+      accountActiveDate: "2026-01-15",
+      totalFactureRaw: null,
+      totalFactureDp: null,
+      totalFactureCo: null,
+      paidInvoiceCount: null,
+      totalGcRaw: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      client: {
+        id: "client-1",
+        type: "INDIVIDUAL",
+        lastName: "Benali",
+        firstName: "Karim",
+        organizationName: null,
+        contactName: null,
+        nameField1: null,
+        nameField2: null,
+      },
+    });
+    creanceRepo.find.mockResolvedValue([]);
+    paymentRepo.createQueryBuilder.mockReturnValue(chainable({ sum: "0.00" }));
+
+    const result = await AccountsService.getById(adminUser, "acc-1");
+
+    expect(result.accountActiveDate).toBe("2026-01-15");
+    expect(typeof result.accountActiveDate).toBe("string");
+    expect(result.accountActiveDate).not.toContain("T");
+    expect(result.confirmedPaymentTotal).toBe("0.00");
+    expect(result.creances).toEqual([]);
+    expect(result.id).toBe("acc-1");
+    expect(result.custcode).toBe("CUST001");
+  });
+
   test("interaction promisedDate serializes as YYYY-MM-DD", () => {
     // The toResponse mapper in interactions.service.ts uses formatDateOnly.
     const date = new Date("2026-08-31T00:00:00.000Z");

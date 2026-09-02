@@ -8,6 +8,7 @@ import { Payment } from "../../entities/Payment.js";
 import { AppError } from "../../utils/AppError.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
+import { dateOnlyTransformer } from "../../utils/dateOnlyTransformer.js";
 import { formatDateOnly } from "../../utils/formatDateOnly.js";
 import type { UserContext } from "../../utils/queryScoping.js";
 import { PaymentsService } from "../payments/payments.service.js";
@@ -133,12 +134,17 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
     };
   });
 
+  // `dateOnlyTransformer` hydrates Account date columns as Date objects, but
+  // defensively normalize any path that may still see a raw string (e.g.
+  // mocks, raw queries, or driver edge cases) before formatting.
+  const accountActiveDate = dateOnlyTransformer.from(account.accountActiveDate);
+
   return {
     id: account.id,
     custcode: account.custcode,
     commercialCode: account.commercialCode,
     csGroup: account.csGroup,
-    accountActiveDate: formatDateOnly(account.accountActiveDate),
+    accountActiveDate: formatDateOnly(accountActiveDate),
     // Raw billing reference decimals — serialized as fixed-point strings
     // (rule 19). These are display/traceability only, never used in business
     // math (see the Account entity column comments).
