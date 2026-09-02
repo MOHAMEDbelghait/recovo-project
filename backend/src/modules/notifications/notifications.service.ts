@@ -212,6 +212,8 @@ type DailyDigestExport = {
   format: "csv" | "xlsx";
   columns: ExportColumn<DailyDigestRow>[];
   fetchPage: (page: number, limit: number) => Promise<DailyDigestRow[]>;
+  /** The digest notification's creation timestamp — used for the download filename. */
+  createdAt: Date;
 };
 
 /**
@@ -252,7 +254,7 @@ const prepareExportNotification = async (
     throw new AppError("Unsupported export format", 400);
   }
 
-  return { format: query.format, columns: DAILY_DIGEST_COLUMNS, fetchPage };
+  return { format: query.format, columns: DAILY_DIGEST_COLUMNS, fetchPage, createdAt: notification.createdAt };
 };
 
 const exportNotification = async (

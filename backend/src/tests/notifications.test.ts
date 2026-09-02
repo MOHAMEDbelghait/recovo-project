@@ -556,7 +556,7 @@ describe("NotificationsController — digest export response flow", () => {
 
     const headers = res.getHeaders();
     expect(headers["Content-Type"]).toBe("text/csv; charset=utf-8");
-    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-digest-export-a.csv"');
+    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-2026-08-23.csv"');
     expect(res.getBody()).toContain("Custcode");
   });
 
@@ -570,7 +570,52 @@ describe("NotificationsController — digest export response flow", () => {
     expect(headers["Content-Type"]).toBe(
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
-    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-digest-export-a.xlsx"');
+    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-2026-08-23.xlsx"');
+  });
+
+  test("filename uses the digest's creation date, not the notification id", async () => {
+    mockRepo.getStored().push(makeDigest());
+
+    const res = createMockRes();
+    await exportNotification(createMockReq(userA, "digest-export-a", "csv"), res);
+
+    const contentDisposition = res.getHeaders()["Content-Disposition"];
+    expect(contentDisposition).toContain("daily-digest-2026-08-23.csv");
+    expect(contentDisposition).not.toContain("digest-export-a");
+  });
+
+  test("exporting an older digest uses the older digest date", async () => {
+    mockRepo.getStored().push(
+      makeDigest({
+        id: "older-digest",
+        createdAt: new Date("2026-08-15T10:00:00Z"),
+      }),
+    );
+
+    const res = createMockRes();
+    await exportNotification(createMockReq(userA, "older-digest", "csv"), res);
+
+    expect(res.getHeaders()["Content-Disposition"]).toBe(
+      'attachment; filename="daily-digest-2026-08-15.csv"',
+    );
+  });
+
+  test("filename calendar date is stable across server timezone (UTC edge case)", async () => {
+    // A timestamp late in the UTC day must still map to the same UTC calendar
+    // date in the filename, regardless of any local timezone conversion.
+    mockRepo.getStored().push(
+      makeDigest({
+        id: "late-utc-digest",
+        createdAt: new Date("2026-08-31T23:30:00Z"),
+      }),
+    );
+
+    const res = createMockRes();
+    await exportNotification(createMockReq(userA, "late-utc-digest", "csv"), res);
+
+    expect(res.getHeaders()["Content-Disposition"]).toBe(
+      'attachment; filename="daily-digest-2026-08-31.csv"',
+    );
   });
 
   test("non-owner USER receives clean 403 without file headers", async () => {

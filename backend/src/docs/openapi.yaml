@@ -3082,7 +3082,7 @@ paths:
             Content-Disposition:
               schema:
                 type: string
-                example: attachment; filename="daily-digest-510b09ec-52c1-476f-a9ad-9a180b29f6b7.csv"
+                example: attachment; filename="daily-digest-2026-08-31.csv"
           content:
             text/csv:
               schema:

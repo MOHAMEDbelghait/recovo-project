@@ -4,6 +4,7 @@ import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { writeCsv, writeXlsx } from "../creances/creances.export.service.js";
 import { NotificationsService } from "./notifications.service.js";
 import { sendPaginated } from "../../utils/pagination.js";
+import { formatDateOnly } from "../../utils/formatDateOnly.js";
 import type { NotificationExportQuery, ListNotificationsQuery } from "./notifications.types.js";
 
 export const list = async (req: AuthRequest, res: Response) => {
@@ -43,7 +44,8 @@ export const exportNotification = async (req: AuthRequest, res: Response) => {
   );
 
   const extension = exportData.format;
-  const fileName = `daily-digest-${notificationId}.${extension}`;
+  const digestDate = formatDateOnly(exportData.createdAt) ?? "unknown";
+  const fileName = `daily-digest-${digestDate}.${extension}`;
   res.setHeader(
     "Content-Type",
     extension === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
