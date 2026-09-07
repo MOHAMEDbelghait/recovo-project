@@ -66,6 +66,9 @@ export const UpdateCreanceSchema = z
     blacklistReason: z.string().max(500).nullable().optional(),
     writeOffReason: z.enum(WRITE_OFF_REASONS).optional(),
   })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field must be provided",
+  })
   .refine(
     (data) => {
       if (data.status === "WRITTEN_OFF" && !data.writeOffReason) return false;

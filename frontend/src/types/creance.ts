@@ -73,13 +73,9 @@ export interface CreanceAccountRef {
 /** Row shape returned by GET /api/creances (rule: matches CreanceFull in openapi.yaml). */
 export interface CreanceFull {
   id: string;
-  accountId?: string;
-  account?: CreanceAccountRef;
-  /** Legacy dev-mock fields retained until the mock fallback is removed. */
-  clientId?: string;
-  client?: Pick<CreanceClientRef, "id" | "displayName">;
+  accountId: string;
+  account: CreanceAccountRef;
   assignedUserId: string | null;
-  custcode?: string;
   amount: string;
   originalTotal: string;
   paidAmount: string;

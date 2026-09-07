@@ -1,56 +1,64 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import * as authApi from "@/lib/api/auth";
 import { registerUnauthorizedHandler } from "@/lib/api/client";
-import { clearSession, getSession, saveSession, subscribeToSession } from "@/lib/auth/session";
-import { useHasMounted } from "@/hooks/use-has-mounted";
 import type { SessionUser } from "@/types/user";
 
 interface SessionContextValue {
   user: SessionUser | null;
-  /** True until the client has hydrated — avoids a flash of gated content before localStorage can be read. */
   isInitializing: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
+const SESSION_QUERY_KEY = ["auth", "me"] as const;
 const SessionContext = createContext<SessionContextValue | null>(null);
 
-const getServerSnapshot = () => null;
-
 export const SessionProvider = ({ children }: { children: React.ReactNode }) => {
-  // The session cache lives in lib/auth/session.ts (a tiny external store, see its pub-sub) —
-  // login/logout write to it directly, and this subscription re-renders automatically. No local
-  // useState/useEffect duplication needed.
-  const user = useSyncExternalStore(subscribeToSession, getSession, getServerSnapshot);
-  const isInitializing = !useHasMounted();
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const sessionQuery = useQuery({
+    queryKey: SESSION_QUERY_KEY,
+    queryFn: authApi.getCurrentUser,
+    retry: false,
+    staleTime: 0,
+  });
 
   useEffect(() => {
     registerUnauthorizedHandler(() => {
-      clearSession();
+      queryClient.setQueryData(SESSION_QUERY_KEY, null);
       router.replace("/login");
     });
-  }, [router]);
+  }, [queryClient, router]);
 
   const login = useCallback(async (username: string, password: string) => {
     const sessionUser = await authApi.login(username, password);
-    saveSession(sessionUser);
-  }, []);
+    queryClient.setQueryData(SESSION_QUERY_KEY, sessionUser);
+  }, [queryClient]);
 
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
     } finally {
-      clearSession();
+      queryClient.setQueryData(SESSION_QUERY_KEY, null);
       router.replace("/login");
     }
-  }, [router]);
+  }, [queryClient, router]);
 
   return (
-    <SessionContext.Provider value={{ user, isInitializing, login, logout }}>{children}</SessionContext.Provider>
+    <SessionContext.Provider
+      value={{
+        user: sessionQuery.data ?? null,
+        isInitializing: sessionQuery.isPending,
+        login,
+        logout,
+      }}
+    >
+      {children}
+    </SessionContext.Provider>
   );
 };
 

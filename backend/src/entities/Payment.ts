@@ -73,16 +73,14 @@ export class Payment {
   @Column({ type: "varchar2", length: 64, nullable: true })
   paymentMethod!: string | null;
 
-  // Back-reference to the import run that created this row. Nullable only
-  // defensively (every real row will have one) — allows orphan cleanup if
-  // a partial import is later rolled back.
+  // Back-reference to the import run that created this row.
   @Index()
-  @Column({ type: "varchar2", length: 36, nullable: true })
-  paymentImportId!: string | null;
+  @Column({ type: "varchar2", length: 36 })
+  paymentImportId!: string;
 
-  @ManyToOne(() => PaymentImport, { onDelete: "SET NULL", nullable: true })
+  @ManyToOne(() => PaymentImport, { onDelete: "NO ACTION" })
   @JoinColumn({ name: "paymentImportId" })
-  paymentImport!: PaymentImport | null;
+  paymentImport!: PaymentImport;
 
   // Active créance resolved at import time. Nullable for pre-existing
   // payments or accounts with no active recovery case at the moment of

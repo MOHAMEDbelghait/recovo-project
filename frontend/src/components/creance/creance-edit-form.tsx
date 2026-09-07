@@ -8,9 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { updateCreance } from "@/lib/api/creances";
-import { PendingBackendError } from "@/lib/api/pending-endpoints";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { statusKey } from "@/lib/i18n/role-label";
 import { CREANCE_STATUS, WRITE_OFF_REASONS, type CreanceStatus, type WriteOffReason } from "@/types/creance";
@@ -20,7 +19,7 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
   const { t } = useLocale();
   const [status, setStatus] = useState<CreanceStatus>(creance.status as CreanceStatus);
   const [blacklistReason, setBlacklistReason] = useState(creance.blacklistReason ?? "");
-  const [writeOffReason, setWriteOffReason] = useState<WriteOffReason | "">("");
+  const [writeOffReason, setWriteOffReason] = useState<WriteOffReason | "">(creance.writeOffReason ?? "");
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
@@ -31,9 +30,6 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
     },
   });
 
-  const pendingError = mutation.error instanceof PendingBackendError ? mutation.error : null;
-  const otherError = mutation.error && !pendingError ? mutation.error : null;
-
   return (
     <form
       className="space-y-4"
@@ -42,15 +38,9 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceI
         mutation.mutate();
       }}
     >
-      {pendingError && (
-        <Alert>
-          <AlertTitle>{t("creanceEdit.notAvailableYetTitle")}</AlertTitle>
-          <AlertDescription>{pendingError.message}</AlertDescription>
-        </Alert>
-      )}
-      {otherError && (
+      {mutation.error && (
         <Alert variant="destructive">
-          <AlertDescription>{otherError.message}</AlertDescription>
+          <AlertDescription>{mutation.error.message}</AlertDescription>
         </Alert>
       )}
 

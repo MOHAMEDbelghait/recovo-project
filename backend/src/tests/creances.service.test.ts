@@ -427,6 +427,31 @@ describe("CreancesService — atFinalStep query builder path", () => {
       expect(trimmed).not.toMatch(/[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/);
     }
   });
+
+  test("excludes every terminal status and DISPUTED from the final-step queue", async () => {
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn(),
+    };
+    const qb = createMockQueryBuilder();
+    repo.createQueryBuilder.mockReturnValue(qb);
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, {
+      page: 1,
+      limit: 10,
+      atFinalStep: true,
+    } as never);
+
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      "creance.status NOT IN (:...resolvedStatuses)",
+      { resolvedStatuses: ["PAID", "UNRECOVERED", "WRITTEN_OFF", "DISPUTED"] },
+    );
+  });
 });
 
 describe("CreancesService — search query builder path", () => {

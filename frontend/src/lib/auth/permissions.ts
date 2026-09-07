@@ -18,6 +18,7 @@ export type PortalAction =
   | "IMPORT_EXCEL"
   | "EXPORT"
   | "EDIT_CREANCE"
+  | "UPDATE_ACCOUNT_STATUS"
   | "MANAGE_USERS"
   | "VIEW_AUDIT_LOGS"
   | "RUN_RELANCE_SCHEDULER"
@@ -30,7 +31,9 @@ const PERMISSIONS: Record<PortalAction, UserRole[]> = {
   VIEW_NOTIFICATIONS: [UserRole.ADMIN, UserRole.USER],
   IMPORT_EXCEL: [UserRole.ADMIN],
   EXPORT: [UserRole.ADMIN, UserRole.USER],
-  EDIT_CREANCE: [UserRole.ADMIN],
+  // Role-level: USER is allowed to edit créances, but the actual write must also be scoped to the assigned creance.
+  EDIT_CREANCE: [UserRole.ADMIN, UserRole.USER],
+  UPDATE_ACCOUNT_STATUS: [UserRole.ADMIN, UserRole.USER],
   MANAGE_USERS: [UserRole.ADMIN],
   VIEW_AUDIT_LOGS: [UserRole.ADMIN],
   RUN_RELANCE_SCHEDULER: [UserRole.ADMIN],
@@ -39,8 +42,9 @@ const PERMISSIONS: Record<PortalAction, UserRole[]> = {
 };
 
 /**
- * The single source of truth every gate (nav item, button, route) must call. This is UX-layer
- * gating only — the backend is the real enforcement boundary (see frontend-agent-rules.md §12).
+ * Role-level permission check. Callers that also need a resource-level check (for example,
+ * assignment ownership for EDIT_CREANCE or UPLOAD_DOCUMENT on a USER) must combine this with
+ * the appropriate resource gating. The backend is the real enforcement boundary.
  */
 export const can = (role: UserRole | undefined, action: PortalAction): boolean => {
   if (!role) return false;

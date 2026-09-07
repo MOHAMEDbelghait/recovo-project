@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { INTERACTION_TYPE } from "../../entities/Interaction.js";
+import { INTERACTION_TYPE, type InteractionType } from "../../entities/Interaction.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
 
 export const CreateInteractionSchema = z.object({
@@ -45,11 +45,11 @@ export type InteractionResponse = {
   id: string;
   creanceId: string | null;
   clientId: string;
-  type: string;
+  type: InteractionType;
   notes: string;
   promisedAmount: string | null;
   promisedDate: string | null;
   createdByUserId: string;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 };

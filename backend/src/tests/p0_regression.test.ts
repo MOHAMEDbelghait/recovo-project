@@ -111,7 +111,7 @@ const mockPayment = (overrides: Partial<Payment> = {}): Payment => {
   payment.codCaisse = "C01";
   payment.numDoc = "DOC-001";
   payment.paymentMethod = "ESPECES";
-  payment.paymentImportId = null;
+  payment.paymentImportId = "40000000-0000-0000-0000-000000000001";
   payment.creanceId = null;
   payment.importedAt = new Date();
   payment.createdAt = new Date();

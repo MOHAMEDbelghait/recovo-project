@@ -8,7 +8,7 @@ import { seaweed } from "../../config/seaweed.js";
 import { Document } from "../../entities/Document.js";
 import { AppError } from "../../utils/AppError.js";
 import { logger } from "../../utils/logger.js";
-import type { DownloadedFile, StoredFile } from "./files.types.js";
+import type { CreanceDocumentResponse, DownloadedFile, StoredFile } from "./files.types.js";
 
 const CREANCE_DOCUMENTS_PREFIX = "creances";
 const CREANCE_DOCUMENTS_SEGMENT = "documents";
@@ -138,9 +138,10 @@ const listCreanceDocuments = async (
   creanceId: string,
   page: number,
   limit: number,
-): Promise<{ items: Document[]; page: number; limit: number; total: number }> => {
-  const [items, total] = await documentRepo().findAndCount({
+): Promise<{ items: CreanceDocumentResponse[]; page: number; limit: number; total: number }> => {
+  const [documents, total] = await documentRepo().findAndCount({
     where: { creanceId },
+    relations: { uploadedByUser: true },
     select: {
       id: true,
       creanceId: true,
@@ -148,12 +149,31 @@ const listCreanceDocuments = async (
       contentType: true,
       size: true,
       uploadedByUserId: true,
+      uploadedByUser: {
+        id: true,
+        username: true,
+      },
       createdAt: true,
     },
     order: { createdAt: "DESC" },
     skip: (page - 1) * limit,
     take: limit,
   });
+  const items = documents.map((document) => ({
+    id: document.id,
+    creanceId: document.creanceId,
+    originalFilename: document.originalFilename,
+    contentType: document.contentType,
+    size: document.size,
+    uploadedByUserId: document.uploadedByUserId,
+    uploadedBy: document.uploadedByUser
+      ? {
+          id: document.uploadedByUser.id,
+          username: document.uploadedByUser.username,
+        }
+      : null,
+    createdAt: document.createdAt.toISOString(),
+  }));
 
   return { items, page, limit, total };
 };

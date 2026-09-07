@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth/session-context";
 import { Loader2 } from "lucide-react";
 
-/** Redirects to /login when there's no cached session. Real auth is still enforced per-request by the backend. */
+/** Redirects to /login when the backend reports that there is no authenticated session. */
 export const AuthGuard = ({ children }: { children: React.ReactNode }) => {
   const { user, isInitializing } = useSession();
   const router = useRouter();

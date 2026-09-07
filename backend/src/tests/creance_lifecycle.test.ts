@@ -189,7 +189,7 @@ describe("Créance lifecycle — one active créance per account", () => {
   describe("findActiveCreanceForAccount", () => {
     test("returns null when account has zero créances", async () => {
       const repo = createMockRepo();
-      repo.findOne.mockResolvedValue(null);
+      repo.find.mockResolvedValue([]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -203,7 +203,7 @@ describe("Créance lifecycle — one active créance per account", () => {
     test("returns null when account has only terminal créances", async () => {
       const repo = createMockRepo();
       // findOne with status IN active statuses returns null → no active créance
-      repo.findOne.mockResolvedValue(null);
+      repo.find.mockResolvedValue([]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -217,7 +217,7 @@ describe("Créance lifecycle — one active créance per account", () => {
     test("returns the active créance when one exists", async () => {
       const repo = createMockRepo();
       const activeCreance = mockCreance({ status: "IN_PROGRESS" });
-      repo.findOne.mockResolvedValue(activeCreance);
+      repo.find.mockResolvedValue([activeCreance]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -231,14 +231,14 @@ describe("Créance lifecycle — one active créance per account", () => {
 
     test("queries only for active statuses using In()", async () => {
       const repo = createMockRepo();
-      repo.findOne.mockResolvedValue(null);
+      repo.find.mockResolvedValue([]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
 
       await CreancesService.findActiveCreanceForAccount(mockAccount().id);
 
-      expect(repo.findOne).toHaveBeenCalledWith(
+      expect(repo.find).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
             accountId: mockAccount().id,
@@ -250,7 +250,7 @@ describe("Créance lifecycle — one active créance per account", () => {
 
     test("accepts an optional EntityManager for transactional use", async () => {
       const txRepo = createMockRepo();
-      txRepo.findOne.mockResolvedValue(null);
+      txRepo.find.mockResolvedValue([]);
       const manager = { getRepository: vi.fn().mockReturnValue(txRepo) };
 
       await CreancesService.findActiveCreanceForAccount(
@@ -259,14 +259,14 @@ describe("Créance lifecycle — one active créance per account", () => {
       );
 
       expect(manager.getRepository).toHaveBeenCalledWith(Creance);
-      expect(txRepo.findOne).toHaveBeenCalled();
+      expect(txRepo.find).toHaveBeenCalled();
     });
   });
 
   describe("guardOneActiveCreancePerAccount", () => {
     test("does not throw when account has zero active créances", async () => {
       const repo = createMockRepo();
-      repo.findOne.mockResolvedValue(null);
+      repo.find.mockResolvedValue([]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -279,7 +279,7 @@ describe("Créance lifecycle — one active créance per account", () => {
     test("throws 409 when account already has an active créance", async () => {
       const repo = createMockRepo();
       const activeCreance = mockCreance({ status: "PENDING" });
-      repo.findOne.mockResolvedValue(activeCreance);
+      repo.find.mockResolvedValue([activeCreance]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -292,7 +292,7 @@ describe("Créance lifecycle — one active créance per account", () => {
     test("allows creation when all previous créances are terminal", async () => {
       const repo = createMockRepo();
       // No active créance found
-      repo.findOne.mockResolvedValue(null);
+      repo.find.mockResolvedValue([]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -307,7 +307,7 @@ describe("Créance lifecycle — one active créance per account", () => {
       async (activeStatus) => {
         const repo = createMockRepo();
         const activeCreance = mockCreance({ status: activeStatus as CreanceStatus });
-        repo.findOne.mockResolvedValue(activeCreance);
+        repo.find.mockResolvedValue([activeCreance]);
         vi.mocked(AppDataSource.getRepository).mockReturnValue(
           repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
         );
@@ -325,7 +325,7 @@ describe("Créance lifecycle — one active créance per account", () => {
       // The guard checks if there's an active one; with one active it blocks.
       const repo = createMockRepo();
       const activeCreance = mockCreance({ status: "IN_PROGRESS" });
-      repo.findOne.mockResolvedValue(activeCreance);
+      repo.find.mockResolvedValue([activeCreance]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -339,7 +339,7 @@ describe("Créance lifecycle — one active créance per account", () => {
     test("creating a new créance after previous one becomes terminal is allowed", async () => {
       const repo = createMockRepo();
       // All créances are now terminal → findActiveCreance returns null
-      repo.findOne.mockResolvedValue(null);
+      repo.find.mockResolvedValue([]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -352,7 +352,7 @@ describe("Créance lifecycle — one active créance per account", () => {
     test("PAID → new PENDING lifecycle is valid", async () => {
       const repo = createMockRepo();
       // Previous créance is PAID (terminal) → no active found
-      repo.findOne.mockResolvedValue(null);
+      repo.find.mockResolvedValue([]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -364,7 +364,7 @@ describe("Créance lifecycle — one active créance per account", () => {
 
     test("WRITTEN_OFF → new PENDING lifecycle is valid", async () => {
       const repo = createMockRepo();
-      repo.findOne.mockResolvedValue(null);
+      repo.find.mockResolvedValue([]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );
@@ -376,7 +376,7 @@ describe("Créance lifecycle — one active créance per account", () => {
 
     test("UNRECOVERED → new PENDING lifecycle is valid", async () => {
       const repo = createMockRepo();
-      repo.findOne.mockResolvedValue(null);
+      repo.find.mockResolvedValue([]);
       vi.mocked(AppDataSource.getRepository).mockReturnValue(
         repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
       );

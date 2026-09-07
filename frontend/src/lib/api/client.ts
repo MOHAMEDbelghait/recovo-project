@@ -1,6 +1,5 @@
 import axios, { type AxiosError } from "axios";
 import { ApiError, type ApiErrorPayload, type ApiSuccessResponse, type Paginated } from "@/types/api";
-import { clearSession } from "@/lib/auth/session";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -29,7 +28,6 @@ apiClient.interceptors.response.use(
     const payload = error.response?.data;
 
     if (status === 401) {
-      clearSession();
       onUnauthorized?.();
     }
 

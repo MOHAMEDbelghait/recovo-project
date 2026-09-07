@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -13,6 +14,11 @@ import { Client } from "./Client.js";
 import { decimalTransformer } from "../utils/decimalTransformer.js";
 import { dateOnlyTransformer } from "../utils/dateOnlyTransformer.js";
 
+export const ACCOUNT_STATUS = ["ACTIVE", "ACTIVE_WITH_DEBTS", "DEACTIVATED"] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUS)[number];
+
+const accountStatusCheck = ACCOUNT_STATUS.map((value) => `'${value}'`).join(", ");
+
 /**
  * Billing account — the per-custcode grouping layer between Client and Creance.
  *
@@ -26,6 +32,7 @@ import { dateOnlyTransformer } from "../utils/dateOnlyTransformer.js";
  * account-level facts, not per-créance facts.
  */
 @Entity("accounts")
+@Check("CHK_ACCOUNT_STATUS", `"status" IN (${accountStatusCheck})`)
 export class Account {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
@@ -44,6 +51,10 @@ export class Account {
   // upserts on this column, making re-imports idempotent (rule 17).
   @Column({ type: "varchar2", length: 128, unique: true })
   custcode!: string;
+
+  @Index()
+  @Column({ type: "varchar2", length: 24, default: "ACTIVE" })
+  status!: AccountStatus;
 
   // Commercial — internal rep/agent code for this account.
   @Column({ type: "varchar2", length: 64, nullable: true })

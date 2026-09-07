@@ -33,8 +33,8 @@ const toResponse = (interaction: Interaction): InteractionResponse => ({
   promisedAmount: interaction.promisedAmount?.toFixed(2) ?? null,
   promisedDate: formatDateOnly(interaction.promisedDate),
   createdByUserId: interaction.createdByUserId,
-  createdAt: interaction.createdAt,
-  updatedAt: interaction.updatedAt,
+  createdAt: interaction.createdAt.toISOString(),
+  updatedAt: interaction.updatedAt.toISOString(),
 });
 
 const list = async (

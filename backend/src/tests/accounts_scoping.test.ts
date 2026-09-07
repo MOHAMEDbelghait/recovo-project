@@ -28,6 +28,7 @@ vi.mock("../config/data-source.js", () => ({
         findOne: vi.fn().mockResolvedValue({
           id: "acc-1",
           custcode: "CUST-001",
+          status: "ACTIVE",
           commercialCode: null,
           csGroup: null,
           accountActiveDate: null,
@@ -81,7 +82,8 @@ describe("Accounts module — GET /api/accounts/:id open visibility", () => {
     expect(result.id).toBe("acc-1");
     expect(result.creances).toEqual([]);
     expect(result.creanceCount).toBe(0);
-    expect(result.status).toBe(null);
+    expect(result.status).toBe("ACTIVE");
+    expect(result.creanceRollupStatus).toBe(null);
     expect(result.confirmedPaymentTotal).toBe("0.00");
   });
 
@@ -91,7 +93,8 @@ describe("Accounts module — GET /api/accounts/:id open visibility", () => {
     expect(result.creances).toEqual([]);
     expect(result.creanceCount).toBe(0);
     // Rollup of an empty list is null (defensive — doesn't occur by construction).
-    expect(result.status).toBe(null);
+    expect(result.status).toBe("ACTIVE");
+    expect(result.creanceRollupStatus).toBe(null);
     expect(result.confirmedPaymentTotal).toBe("0.00");
   });
 

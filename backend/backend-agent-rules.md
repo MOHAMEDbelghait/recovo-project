@@ -137,7 +137,10 @@ Never use `req.user.id` — it is strictly mapped to `req.user.userId`.
 The current visibility model is **broad read, narrow write**:
 - Detail reads by id (`GET .../:id`) for créances, clients, and accounts are open to every authenticated user regardless of assignment. Only a genuinely nonexistent id returns 404.
 - List endpoints default to records assigned to the calling `USER`. An explicit assignment filter such as `assignedUserId=<another user>` or `unassigned=true` is honored for every role; this is the intentional browse-by-user capability.
-- Writes remain assignment- and/or role-gated. Reassignment, status/blacklist/write-off changes, and manual relance-step overrides are ADMIN-only. Interaction/document creation and document upload enforce their existing assignment or role checks in the service layer.
+- Writes remain assignment- and/or role-gated. Role-level `ADMIN` privileges bypass assignment gates and apply to any créance; resource-level `USER` write privileges apply only when `assignedUserId === req.user.userId`.
+- ADMIN-only operations: user management, audit logs, billing import, payment import, créance (re)assignment and bulk assignment, and the relance-scheduler manual run.
+- Status, blacklist, write-off, and manual relance-step changes on a créance are allowed for `ADMIN` OR the assigned `USER`. An unassigned `USER` or a `USER` assigned to a different créance is denied.
+- Interaction creation and document upload are assignment-gated (assigned `USER` or `ADMIN`). Interaction edit remains creator-or-`ADMIN`. Document list/download remains open to any authenticated user.
 
 Keep assignment checks for writes in the service layer, not controllers. Do not add assignment checks to detail reads by id.
 

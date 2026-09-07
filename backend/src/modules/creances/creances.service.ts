@@ -10,7 +10,7 @@ import {
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import { ACTIVE_CREANCE_STATUSES, isAllowedCreanceTransition, isTerminalCreanceStatus } from "../../constants/creanceLifecycle.js";
+import { ACTIVE_CREANCE_STATUSES, TERMINAL_CREANCE_STATUSES, isAllowedCreanceTransition, isTerminalCreanceStatus } from "../../constants/creanceLifecycle.js";
 import { RELANCE_EXCLUDED_STATUSES, RELANCE_TRACKS } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { User, UserRole } from "../../entities/User.js";
@@ -278,7 +278,7 @@ const listAtFinalStep = async (
     .leftJoinAndSelect("account.client", "client")
     .where(finalStepPredicate, FINAL_STEP_PARAMS)
     .andWhere("creance.status NOT IN (:...resolvedStatuses)", {
-      resolvedStatuses: ["PAID", "WRITTEN_OFF", "DISPUTED"],
+      resolvedStatuses: [...TERMINAL_CREANCE_STATUSES, "DISPUTED"],
     });
 
   applyListFilters(qb, requestingUser, query);
@@ -643,6 +643,10 @@ const assign = async (
   targetAssignedUserId: string,
   actingUser: UserContext,
 ): Promise<Creance> => {
+  if (!shouldBypassAssignmentScope(actingUser.role)) {
+    throw new AppError("You do not have permission to perform this action", 403);
+  }
+
   const creance = await creanceRepo().findOne({ where: { id: creanceId } });
   if (!creance) {
     throw new AppError("Créance not found", 404);
@@ -679,6 +683,10 @@ const bulkAssign = async (
   dto: BulkAssignCreanceInput,
   actingUser: UserContext,
 ): Promise<BulkAssignResult> => {
+  if (!shouldBypassAssignmentScope(actingUser.role)) {
+    throw new AppError("You do not have permission to perform this action", 403);
+  }
+
   await validateAssignee(dto.assignedUserId);
 
   const previousAssignments = new Map<string, string | null>();
@@ -912,13 +920,18 @@ const findActiveCreanceForAccount = async (
   const repo = manager
     ? manager.getRepository(Creance)
     : creanceRepo();
-  return repo.findOne({
+  const currentCreances = await repo.find({
     where: {
       accountId,
       status: In([...ACTIVE_CREANCE_STATUSES]),
     },
     select: { id: true, status: true, accountId: true },
+    take: 2,
   });
+  if (currentCreances.length > 1) {
+    throw new AppError("This account has multiple current créances", 409);
+  }
+  return currentCreances[0] ?? null;
 };
 
 /**

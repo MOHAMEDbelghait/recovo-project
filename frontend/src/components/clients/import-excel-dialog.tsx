@@ -15,11 +15,16 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { importBillingFile } from "@/lib/api/billing-import";
+import { importBillingFile, type BillingImportResult } from "@/lib/api/billing-import";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
 
-export const ImportExcelDialog = () => {
+interface ImportExcelDialogProps {
+  onResult?: (result: BillingImportResult) => void;
+  onError?: (message: string) => void;
+}
+
+export const ImportExcelDialog = ({ onResult, onError }: ImportExcelDialogProps) => {
   const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -37,6 +42,7 @@ export const ImportExcelDialog = () => {
           skipped: summary.recordsSkipped,
         }),
       );
+      onResult?.(summary);
       queryClient.invalidateQueries({ queryKey: ["creances"] });
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["client"] });
@@ -44,7 +50,9 @@ export const ImportExcelDialog = () => {
       setFile(null);
     },
     onError: (err) => {
-      setError(err instanceof ApiError ? err.message : t("importExcel.failToast"));
+      const message = err instanceof ApiError ? err.message : t("importExcel.failToast");
+      setError(message);
+      onError?.(message);
     },
   });
 

@@ -62,8 +62,8 @@ const toResponse = (notification: Notification): NotificationResponse => ({
   relatedCreanceId: notification.relatedCreanceId,
   relatedCreanceIds: notification.relatedCreanceIds,
   isRead: notification.isRead,
-  readAt: notification.readAt,
-  createdAt: notification.createdAt,
+  readAt: notification.readAt?.toISOString() ?? null,
+  createdAt: notification.createdAt.toISOString(),
 });
 
 /**

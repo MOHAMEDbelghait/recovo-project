@@ -67,7 +67,13 @@ const createMockRepo = () => {
   return {
     create: vi.fn((input: Partial<Notification>) => {
       const n = new Notification();
-      Object.assign(n, { readAt: null, relatedCreanceId: null, relatedCreanceIds: null, isRead: false }, input);
+      Object.assign(n, {
+        readAt: null,
+        relatedCreanceId: null,
+        relatedCreanceIds: null,
+        isRead: false,
+        createdAt: new Date("2026-08-23T10:00:00Z"),
+      }, input);
       return n;
     }),
     save: vi.fn((input: Notification | Notification[]) => {
@@ -336,7 +342,8 @@ describe("NotificationsService — personal scope", () => {
     const result = await NotificationsService.markAsRead(userA, "a-1");
 
     expect(result.isRead).toBe(true);
-    expect(result.readAt).toBeInstanceOf(Date);
+    expect(typeof result.readAt).toBe("string");
+    expect(result.createdAt).toBe(before.toISOString());
     const [first, second] = mockRepo.getStored();
     expect(first!.isRead).toBe(true);
     expect(second!.isRead).toBe(false);

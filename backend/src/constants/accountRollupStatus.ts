@@ -3,9 +3,8 @@ import type { CreanceStatus } from "../entities/Creance.js";
 /**
  * ⚠️ ASSUMPTION — NOT A CONFIRMED BUSINESS RULE. ⚠️
  *
- * An account's own "status" is not a stored field (consistent with how
- * `computedTotal` is never stored either) — it is derived from its créances'
- * statuses when more than one créance exists under an account. This constant
+ * This rollup is separate from the account's persisted lifecycle `status`.
+ * It derives a summary from the account's créance statuses. This constant
  * defines the priority order: the highest-attention status present among an
  * account's créances wins (lowest rank = highest attention).
  *

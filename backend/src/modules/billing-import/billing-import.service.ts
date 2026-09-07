@@ -7,6 +7,7 @@ import type { BillingSyncStatus } from "../../entities/BillingSyncLog.js";
 import { Client } from "../../entities/Client.js";
 import type { ClientType } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
+import { isActiveCreanceStatus } from "../../constants/creanceLifecycle.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { selectTrack } from "../../constants/relance.js";
 import { AppError } from "../../utils/AppError.js";
@@ -151,7 +152,7 @@ const buildPaymentLikelyPayload = (
  * Client.email are also never touched here — neither exists in the current
  * billing file format.
  */
-const importRow = async (
+export const importRow = async (
   manager: EntityManager,
   row: ParsedBillingRow,
   registryCache: Map<string, string>,
@@ -182,13 +183,11 @@ const importRow = async (
 
   const existingAccount = await accountRepo.findOne({
     where: { custcode: row.custcode },
-    select: { id: true, phone: true },
+    select: { id: true, phone: true, status: true },
+    lock: { mode: "pessimistic_write" },
   });
 
   if (existingAccount) {
-    await accountRepo.update({ id: existingAccount.id }, accountRawFields);
-    counters.accountsUpdated += 1;
-
     const creances = await creanceRepo.find({
       where: { accountId: existingAccount.id },
       relations: { account: { client: true } },
@@ -212,48 +211,65 @@ const importRow = async (
           },
         },
       },
-      order: { createdAt: "DESC" },
     });
+    const currentCreances = creances.filter((creance) =>
+      isActiveCreanceStatus(creance.status),
+    );
 
-    if (creances.length === 0) {
-      // One-active-créance-per-account guard — should never fire here (zero
-      // créances means no active one), but checked defensively within the
-      // transaction to prevent races.
+    if (currentCreances.length > 1) {
+      counters.multiCreanceAccountsFound += 1;
+      throw new AppError(
+        `Account ${existingAccount.id} has multiple current créances`,
+        409,
+      );
+    }
+
+    if (existingAccount.status === "ACTIVE") {
+      if (currentCreances.length !== 0) {
+        throw new AppError(
+          `ACTIVE account ${existingAccount.id} already has a current créance`,
+          409,
+        );
+      }
+
       await CreancesService.guardOneActiveCreancePerAccount(existingAccount.id, manager);
-
+      await accountRepo.update(
+        { id: existingAccount.id },
+        { ...accountRawFields, status: "DEACTIVATED" },
+      );
       await creanceRepo.save(
         creanceRepo.create({
           ...creanceFields,
-          // First créance ever seen for this account — this IS the créance's
-          // creation, so originalAmount is captured here, and only here.
           originalAmount: row.totFactureIn,
           relanceTrackId: selectTrack(row.totFactureIn, Boolean(existingAccount.phone)),
+          relanceStepIndex: 0,
+          relanceStepUpdatedAt: null,
           accountId: existingAccount.id,
           status: "PENDING",
           reference: row.referenceBL,
         }),
       );
+      counters.accountsUpdated += 1;
       counters.creancesCreated += 1;
-
       return null;
     }
 
-    const targetCreance = creances[0];
-    const paymentPayload = buildPaymentLikelyPayload(targetCreance, row.totFactureIn);
-
-    if (creances.length === 1) {
-      await creanceRepo.update({ id: targetCreance.id }, creanceFields);
-      counters.creancesUpdated += 1;
-    } else {
-      logger.warn(
-        `Billing import row ${row.rowNumber}: account ${existingAccount.id} has ${creances.length} creances; updating only the most recently created`,
-        { accountId: existingAccount.id, count: creances.length },
+    if (currentCreances.length !== 1) {
+      throw new AppError(
+        `${existingAccount.status} account ${existingAccount.id} has no current créance`,
+        409,
       );
-      counters.multiCreanceAccountsFound += 1;
-      await creanceRepo.update({ id: targetCreance.id }, creanceFields);
-      counters.creancesUpdated += 1;
     }
 
+    const targetCreance = currentCreances[0];
+    const paymentPayload = buildPaymentLikelyPayload(targetCreance, row.totFactureIn);
+    await accountRepo.update(
+      { id: existingAccount.id },
+      { ...accountRawFields, status: "DEACTIVATED" },
+    );
+    await creanceRepo.update({ id: targetCreance.id }, creanceFields);
+    counters.accountsUpdated += 1;
+    counters.creancesUpdated += 1;
     return paymentPayload;
   }
 
@@ -319,6 +335,7 @@ const importRow = async (
     accountRepo.create({
       clientId,
       custcode: row.custcode,
+      status: "DEACTIVATED",
       ...accountRawFields,
     }),
   );
@@ -331,6 +348,8 @@ const importRow = async (
       // originalAmount is captured here, and only here.
       originalAmount: row.totFactureIn,
       relanceTrackId: selectTrack(row.totFactureIn, Boolean(newAccount.phone)),
+      relanceStepIndex: 0,
+      relanceStepUpdatedAt: null,
       accountId: newAccount.id,
       status: "PENDING",
       reference: row.referenceBL,

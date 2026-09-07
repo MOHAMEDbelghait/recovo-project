@@ -10,9 +10,17 @@ export const CreateUserSchema = z.object({
   role: z.nativeEnum(UserRole).default(UserRole.USER),
 });
 
-export const UpdateUserSchema = z.object({
-  role: z.nativeEnum(UserRole).optional(),
-  isActive: z.boolean().optional(),
+export const UpdateUserSchema = z
+  .object({
+    role: z.nativeEnum(UserRole).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field must be provided",
+  });
+
+export const UserIdParamsSchema = z.object({
+  id: z.string().uuid("User id must be a valid UUID"),
 });
 
 export const ListUsersQuerySchema = pageSizeSchema.extend({

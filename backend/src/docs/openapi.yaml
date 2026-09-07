@@ -26,9 +26,10 @@ info:
     - `Account` = the per-custcode billing entity between Client and
       Creance. PK: UUID `id`. Business/natural key: `custcode` (UNIQUE
       per account). The import upserts on `Account.custcode`, so a
-      re-import of the same `custcode` updates the same account (and
-      refreshes the billing-owned fields of its most recently created
-      créance). A client may own multiple accounts, each with its own
+      import of the same `custcode` updates the same account. `Account.status`
+      controls whether the import creates a new recovery case (`ACTIVE`) or
+      refreshes the existing current créance (`ACTIVE_WITH_DEBTS` or
+      `DEACTIVATED`). A client may own multiple accounts, each with its own
       `custcode`.
     - `Creance` = one billing record under an Account. PK: UUID `id`.
       Its own identifier is the DB-generated UUID; it also has an
@@ -39,10 +40,10 @@ info:
       but at most ONE may be in an **active** status at any time.
       Active statuses: `PENDING`, `IN_PROGRESS`, `PROMISED`, `DISPUTED`,
       `LEGAL`. Terminal (resolved) statuses: `PAID`, `UNRECOVERED`,
-      `WRITTEN_OFF`. A new Creance can only be created for an Account
-      once all previous ones are terminal. The billing import enforces
-      this rule — attempting to create a second active Creance returns
-      409 Conflict.
+      `WRITTEN_OFF`. The billing import creates a new Creance only when
+      `Account.status` is `ACTIVE`; terminal history alone never starts a new
+      recovery cycle. `ACTIVE_WITH_DEBTS` and `DEACTIVATED` must have exactly
+      one current active Creance, otherwise the row fails safely.
 
     Detail reads by id for clients, accounts, and créances are open to every
     authenticated user regardless of assignment. Client and créance list
@@ -464,6 +465,16 @@ paths:
                 status: error
                 message: "You are not authorized to access this platform"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+        "429":
+          description: Too many login attempts for this username and client network identity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: "Too many requests. Please try again later."
+                requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
   /auth/logout:
     post:
@@ -810,12 +821,11 @@ paths:
 
         **Domain model enforced by the import (code-derived):** `custcode` is
         a UNIQUE column on `Account`, not on `Creance`. The import upserts on
-        `custcode` (1:1 with Account). Re-importing a row with the SAME
-        `custcode` UPDATES the same account's billing fields and refreshes the
-        billing-owned fields of the account's most recently created créance;
-        it never creates a second account. A second row with a DIFFERENT
-        `custcode` creates a new account (and a new créance) under the same or
-        a different client.
+        `custcode` (1:1 with Account). An imported `ACTIVE` account starts a
+        new recovery cycle and gets a new `PENDING` Creance. An imported
+        `ACTIVE_WITH_DEBTS` or `DEACTIVATED` account continues its existing
+        current Creance. Every imported account becomes `DEACTIVATED`. A
+        different `custcode` creates a new account and its initial Creance.
 
 
         Behavior notes reflecting the actual import logic:
@@ -823,27 +833,20 @@ paths:
         - Rows with `Nbre_Facture_Impayer = 0` are skipped (nothing to
           collect) and counted in `recordsSkipped` — they are not errors.
 
-        - Accounts are matched by `custcode`. Existing accounts get their
-          billing reference fields refreshed. The most recently created
-          créance under that account gets its billing-owned fields refreshed.
-          Collector-owned fields (`status`, `assignedUserId`,
-          `relanceStepIndex`) and the client link are **never** overwritten.
-          `Account.phone` and `Client.email` are also never touched by
-          import — see the `Account`/`Client` schemas.
+        - Accounts are matched by `custcode` and locked during row processing.
+          `ACTIVE` creates a new Creance even when terminal historical Creances
+          exist. `ACTIVE_WITH_DEBTS` and `DEACTIVATED` select the single active
+          current Creance; they never create another one. Existing current
+          Creances receive only billing-owned field updates. `originalAmount`,
+          status, assignment, and relance fields remain unchanged.
 
-        - **One-active-créance-per-account rule:** an account may have at
-          most one créance in an active status (`PENDING`, `IN_PROGRESS`,
-          `PROMISED`, `DISPUTED`, `LEGAL`) at any time. If the import would
-          create a new créance for an account that already has an active one,
-          the row fails with a 409 Conflict error and is counted in
-          `recordsSkipped`. Existing re-imports of the same créance (same
-          custcode, account already has créances) are unaffected — they update
-          the existing créance's billing fields without creating a new one.
-
-        - A defensive self-heal exists for accounts that somehow have more
-          than one créance: only the most recently created créance is updated,
-          `multiCreanceAccountsFound` is incremented, and a warning is logged.
-          This should normally be 0.
+        - **One-current-créance-per-account rule:** at most one Creance may
+          have an active status (`PENDING`, `IN_PROGRESS`, `PROMISED`,
+          `DISPUTED`, `LEGAL`). An `ACTIVE` account that already has one, a
+          debt-bearing/deactivated account without one, or any account with
+          multiple current Creances is inconsistent and fails safely without
+          creating or selecting a duplicate. A database unique index is the
+          final concurrent-insert guard.
 
         - Client grouping: ORGANIZATION rows sharing a `Num_Registre` are
           grouped under one Client (matched on the UNIQUE `registryNumber`
@@ -1328,8 +1331,8 @@ paths:
       description: >
         Returns one account, its own fields, and the full list of its
         créances. `computedTotal` and `creanceCount` are computed at query
-        time from the account's créances; `status` is the derived rollup
-        status.
+        time from the account's créances. `status` is the persisted account
+        lifecycle status; `creanceRollupStatus` is derived from its créances.
 
 
         **Open to every authenticated user:** assignment is not checked for
@@ -1377,6 +1380,65 @@ paths:
                 status: error
                 message: "Account not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  /accounts/{id}/status:
+    patch:
+      tags: [Accounts]
+      summary: Update an account's lifecycle status
+      description: >
+        Updates the persisted account lifecycle status. ADMIN may update any
+        account; USER may update an account only when assigned to at least one
+        créance under it.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [ACTIVE, ACTIVE_WITH_DEBTS, DEACTIVATED]
+                  example: ACTIVE_WITH_DEBTS
+              required: [status]
+      responses:
+        "200":
+          description: Account status updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/Account"
+        "400":
+          description: Invalid account UUID, empty body, or unsupported status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The caller is not allowed to update this account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No account with this id exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /accounts/{id}/payments:
     get:
@@ -1558,9 +1620,9 @@ paths:
           description: >
             `true` returns créances that are at the last step of whichever
             relance track currently applies (Track A = step 7, Track B/C =
-            step 5, Track D = step 3), AND whose status is not already PAID,
-            WRITTEN_OFF, or DISPUTED. This is a human review queue, not an
-            automated action. Combines with the other filters.
+            step 5, Track D = step 3), AND whose status is not PAID,
+            UNRECOVERED, WRITTEN_OFF, or DISPUTED. This is a human review
+            queue, not an automated action. Combines with the other filters.
         - name: wilaya
           in: query
           required: false
@@ -1712,9 +1774,9 @@ paths:
           description: >
             `true` returns créances that are at the last step of whichever
             relance track currently applies (Track A = step 7, Track B/C =
-            step 5, Track D = step 3), AND whose status is not already PAID,
-            WRITTEN_OFF, or DISPUTED. This is a human review queue, not an
-            automated action. Combines with the other filters.
+            step 5, Track D = step 3), AND whose status is not PAID,
+            UNRECOVERED, WRITTEN_OFF, or DISPUTED. This is a human review
+            queue, not an automated action. Combines with the other filters.
         - name: wilaya
           in: query
           required: false
@@ -3541,15 +3603,16 @@ components:
         Creance. One Client may own many Accounts, and one Account may own
         many Creances over its lifetime. However, at most ONE Creance per
         Account may be in an active status at any time (active = `PENDING`,
-        `IN_PROGRESS`, `PROMISED`, `DISPUTED`, `LEGAL`). A new active
-        Creance can only be created once all prior ones have reached a
-        terminal status (`PAID`, `UNRECOVERED`, `WRITTEN_OFF`).
+        `IN_PROGRESS`, `PROMISED`, `DISPUTED`, `LEGAL`). Billing import creates
+        a new Creance only for an `ACTIVE` account; `ACTIVE_WITH_DEBTS` and
+        `DEACTIVATED` accounts continue their single current Creance.
 
 
         `custcode` lives here and is UNIQUE per account. The import upserts
-        on `custcode`; re-importing the same custcode updates this account
-        and refreshes the billing-owned fields of its most recently created
-        créance. `reference` on Creance is display-only and is not used for
+        on `custcode`; importing an existing custcode follows the persisted
+        account lifecycle status to create a new cycle or update the single
+        current Creance. It never selects a Creance merely because it is the
+        newest. `reference` on Creance is display-only and is not used for
         matching.
 
 
@@ -3563,12 +3626,11 @@ components:
         math uses it.
 
 
-        **Unconfirmed rollup status:** an account's `status` (used in
-        `AccountDetail` and `ClientAccountSummary`) is derived from its
-        créances' statuses using the priority
-        `LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > WRITTEN_OFF > PAID`.
-        This priority is an assumption, NOT a confirmed business rule, and
-        may change.
+        `status` is the persisted account lifecycle status. Account detail
+        also exposes `creanceRollupStatus`, derived from its créances using the
+        priority `LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING >
+        UNRECOVERED > WRITTEN_OFF > PAID`. This rollup priority is an
+        assumption and may change.
 
 
         **`phone` — not populated by anything today.** It exists for a
@@ -3596,6 +3658,10 @@ components:
             Real-world reference number from the billing export. UNIQUE per
             account; the import upserts on this value.
           example: "1.10025478"
+        status:
+          type: string
+          enum: [ACTIVE, ACTIVE_WITH_DEBTS, DEACTIVATED]
+          example: ACTIVE_WITH_DEBTS
         commercialCode:
           type: [string, "null"]
           description: Commercial — internal rep/agent code.
@@ -3662,7 +3728,7 @@ components:
           format: date-time
           example: "2026-08-09T15:19:36.471Z"
       required:
-        [id, clientId, custcode, commercialCode, csGroup, accountActiveDate,
+        [id, clientId, custcode, status, commercialCode, csGroup, accountActiveDate,
          accountSnapshotDeactDate, totalFactureRaw, totalFactureDp,
          totalFactureCo, paidInvoiceCount, totalGcRaw, phone, createdAt,
          updatedAt]
@@ -3805,9 +3871,9 @@ components:
       type: object
       description: >
         One account with its own fields plus the full list of its créances.
-        `computedTotal` is SUM of this account's créance amounts, `creanceCount`
-        is the number of those créances, and `status` is the unconfirmed rollup
-        status derived from them.
+        `computedTotal` is SUM of this account's créance amounts and
+        `creanceCount` is the number of those créances. `status` is persisted;
+        `creanceRollupStatus` is derived from the nested créances.
       properties:
         id:
           type: string
@@ -3872,9 +3938,14 @@ components:
             No mutable `totalPaid` column is stored on Account.
           example: "15000.00"
         status:
+          type: string
+          enum: [ACTIVE, ACTIVE_WITH_DEBTS, DEACTIVATED]
+          description: Persisted account lifecycle status.
+          example: ACTIVE_WITH_DEBTS
+        creanceRollupStatus:
           type: [string, "null"]
           enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF, null]
-          description: Derived rollup status; see `Account` schema note.
+          description: Derived rollup of the account's créance statuses.
           example: PENDING
         client:
           type: object
@@ -3900,7 +3971,7 @@ components:
         [id, custcode, commercialCode, csGroup, accountActiveDate,
          totalFactureRaw, totalFactureDp, totalFactureCo, paidInvoiceCount,
          totalGcRaw, createdAt, updatedAt, computedTotal, creanceCount,
-         confirmedPaymentTotal, status, client, creances]
+         confirmedPaymentTotal, status, creanceRollupStatus, client, creances]
 
     Creance:
       type: object
@@ -4677,9 +4748,11 @@ components:
           description: Raw payment-method label from the source.
           example: "ESPECES"
         paymentImportId:
-          type: [string, "null"]
+          type: string
           format: uuid
-          description: Back-reference to the import run that created this row.
+          description: >
+            Non-nullable back-reference to the payment file import run that
+            created this row. Payments are created exclusively by that pipeline.
           example: "40000000-0000-0000-0000-000000000001"
         creanceId:
           type: [string, "null"]

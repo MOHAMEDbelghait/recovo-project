@@ -1,6 +1,9 @@
 import type { ClientType } from "@/types/client";
 import type { CreanceStatus } from "@/types/creance";
 
+export const ACCOUNT_STATUS = ["ACTIVE", "ACTIVE_WITH_DEBTS", "DEACTIVATED"] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUS)[number];
+
 export interface AccountCreanceItem {
   id: string;
   accountId: string;
@@ -35,7 +38,8 @@ export interface AccountDetail {
   computedTotal: string;
   confirmedPaymentTotal: string;
   creanceCount: number;
-  status: CreanceStatus | null;
+  status: AccountStatus;
+  creanceRollupStatus: CreanceStatus | null;
   client: { id: string; type: ClientType; displayName: string };
   creances: AccountCreanceItem[];
 }

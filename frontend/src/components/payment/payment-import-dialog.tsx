@@ -24,7 +24,7 @@ import type { MessageKey } from "@/lib/i18n/t";
 
 const EXPECTED_FILENAME = /^FI119_TRAITE_POS_\d{8}\.csv$/i;
 
-const statusTone: Record<PaymentImportStatus, string> = {
+export const statusTone: Record<PaymentImportStatus, string> = {
   SUCCESS:
     "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
   PARTIAL:
@@ -33,7 +33,7 @@ const statusTone: Record<PaymentImportStatus, string> = {
     "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300",
 };
 
-const statusLabelKeys: Record<PaymentImportStatus, MessageKey> = {
+export const statusLabelKeys: Record<PaymentImportStatus, MessageKey> = {
   SUCCESS: "paymentImport.statusLabels.SUCCESS",
   PARTIAL: "paymentImport.statusLabels.PARTIAL",
   FAILED: "paymentImport.statusLabels.FAILED",
@@ -48,7 +48,12 @@ const ResultField = ({ label, value }: { label: string; value: React.ReactNode }
   </div>
 );
 
-export const PaymentImportDialog = () => {
+interface PaymentImportDialogProps {
+  onResult?: (result: PaymentImportResult) => void;
+  onError?: (message: string) => void;
+}
+
+export const PaymentImportDialog = ({ onResult, onError }: PaymentImportDialogProps) => {
   const { t } = useLocale();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -80,12 +85,15 @@ export const PaymentImportDialog = () => {
     mutationFn: importPaymentFile,
     onSuccess: (data) => {
       setResult(data);
+      onResult?.(data);
       queryClient.invalidateQueries({ queryKey: ["account"] });
       queryClient.invalidateQueries({ queryKey: ["account-payments"] });
       toast.success(t("paymentImport.successToast"));
     },
     onError: (err) => {
-      setError(err instanceof ApiError ? err.message : t("paymentImport.errorToast"));
+      const message = err instanceof ApiError ? err.message : t("paymentImport.errorToast");
+      setError(message);
+      onError?.(message);
     },
   });
 

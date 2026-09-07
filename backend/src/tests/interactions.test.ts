@@ -81,6 +81,9 @@ describe("InteractionsService — update", () => {
     );
 
     expect(result.notes).toBe("Updated notes");
+    expect(result.type).toBe("CALL");
+    expect(typeof result.createdAt).toBe("string");
+    expect(typeof result.updatedAt).toBe("string");
     expect(mockRepo.save).toHaveBeenCalledTimes(1);
   });
 

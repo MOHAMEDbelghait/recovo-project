@@ -73,8 +73,7 @@ const mockPayment = (overrides: Partial<Payment> = {}): Payment => {
   payment.codCaisse = "C01";
   payment.numDoc = "DOC-001";
   payment.paymentMethod = "ESPECES";
-  payment.paymentImportId = null;
-  payment.paymentImport = null;
+  payment.paymentImportId = "40000000-0000-0000-0000-000000000001";
   payment.creanceId = null;
   payment.creance = null;
   payment.importedAt = new Date();
@@ -410,7 +409,7 @@ describe("Payment data model — one-active-Creance rule remains intact", () => 
   test("guardOneActiveCreancePerAccount still blocks second active créance after Payment entity exists", async () => {
     const repo = createMockRepo();
     const activeCreance = mockCreance({ status: "PENDING" });
-    repo.findOne.mockResolvedValue(activeCreance);
+    repo.find.mockResolvedValue([activeCreance]);
     vi.mocked(AppDataSource.getRepository).mockReturnValue(
       repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
     );
@@ -423,7 +422,7 @@ describe("Payment data model — one-active-Creance rule remains intact", () => 
   test("findActiveCreanceForAccount still works correctly with Payment entity in the schema", async () => {
     const repo = createMockRepo();
     const activeCreance = mockCreance({ status: "IN_PROGRESS" });
-    repo.findOne.mockResolvedValue(activeCreance);
+    repo.find.mockResolvedValue([activeCreance]);
     vi.mocked(AppDataSource.getRepository).mockReturnValue(
       repo as unknown as ReturnType<typeof AppDataSource.getRepository>,
     );
@@ -433,7 +432,7 @@ describe("Payment data model — one-active-Creance rule remains intact", () => 
     expect(result!.status).toBe("IN_PROGRESS");
 
     // Verify it queries with the correct active statuses.
-    expect(repo.findOne).toHaveBeenCalledWith(
+    expect(repo.find).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           status: In([...ACTIVE_CREANCE_STATUSES]),

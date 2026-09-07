@@ -1,18 +1,25 @@
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { computeAccountRollupStatus } from "../../constants/accountRollupStatus.js";
+import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
 import { Account } from "../../entities/Account.js";
 import { Creance } from "../../entities/Creance.js";
+import { UserRole } from "../../entities/User.js";
 import { Payment } from "../../entities/Payment.js";
 import { AppError } from "../../utils/AppError.js";
+import { audit } from "../../utils/auditLogger.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { buildCreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
 import { dateOnlyTransformer } from "../../utils/dateOnlyTransformer.js";
 import { formatDateOnly } from "../../utils/formatDateOnly.js";
 import type { UserContext } from "../../utils/queryScoping.js";
 import { PaymentsService } from "../payments/payments.service.js";
-import type { AccountCreanceItem, AccountDetail } from "./accounts.types.js";
+import type {
+  AccountCreanceItem,
+  AccountDetail,
+  UpdateAccountStatusInput,
+} from "./accounts.types.js";
 
 const accountRepo = () => AppDataSource.getRepository(Account);
 const creanceRepo = () => AppDataSource.getRepository(Creance);
@@ -27,9 +34,8 @@ const paymentRepo = () => AppDataSource.getRepository(Payment);
  * regardless of assignment. Only a genuinely nonexistent account returns 404.
  *
  * `computedTotal` is SUM of this account's créance amounts, computed at query
- * time, never cached. `status` is the account rollup status derived from its
- * créances' statuses via `ACCOUNT_ROLLUP_STATUS_PRIORITY` (see that constant
- * for the unconfirmed-priority caveat).
+ * time, never cached. `status` is the persisted account lifecycle status;
+ * `creanceRollupStatus` is derived from the account's créances.
  */
 const getById = async (_user: UserContext, accountId: string): Promise<AccountDetail> => {
   const [account, allCreances, confirmedPaymentSum] = await Promise.all([
@@ -39,6 +45,7 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
       select: {
         id: true,
         custcode: true,
+        status: true,
         commercialCode: true,
         csGroup: true,
         accountActiveDate: true,
@@ -158,7 +165,8 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
     computedTotal,
     creanceCount: allCreances.length,
     confirmedPaymentTotal,
-    status: computeAccountRollupStatus(allCreances.map((c) => c.status)),
+    status: account.status,
+    creanceRollupStatus: computeAccountRollupStatus(allCreances.map((c) => c.status)),
     client: {
       id: account.client.id,
       type: account.client.type,
@@ -168,6 +176,45 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
   };
 };
 
+const updateStatus = async (
+  user: UserContext,
+  accountId: string,
+  input: UpdateAccountStatusInput,
+): Promise<Account> => {
+  const account = await accountRepo().findOne({ where: { id: accountId } });
+  if (!account) {
+    throw new AppError("Account not found", 404);
+  }
+
+  if (user.role === UserRole.USER) {
+    const assignedCreance = await creanceRepo().findOne({
+      where: { accountId, assignedUserId: user.userId },
+      select: { id: true },
+    });
+    if (!assignedCreance) {
+      throw new AppError("You are not assigned to this account", 403);
+    }
+  }
+
+  const previousStatus = account.status;
+  account.status = input.status;
+  const updatedAccount = await accountRepo().save(account);
+
+  if (previousStatus !== updatedAccount.status) {
+    audit({
+      userId: user.userId,
+      username: user.username,
+      action: AUDIT_ACTIONS.ACCOUNT_STATUS_CHANGED,
+      entity: "ACCOUNT",
+      entityId: accountId,
+      payload: { previousStatus, status: updatedAccount.status },
+    }).catch(() => {});
+  }
+
+  return updatedAccount;
+};
+
 export const AccountsService = {
   getById,
+  updateStatus,
 };

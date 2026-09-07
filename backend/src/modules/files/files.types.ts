@@ -28,6 +28,20 @@ export const CreanceDocumentDownloadParamsSchema = z.object({
 export type CreanceDocumentUploadParams = z.infer<typeof CreanceDocumentUploadParamsSchema>;
 export type CreanceDocumentDownloadParams = z.infer<typeof CreanceDocumentDownloadParamsSchema>;
 
+export interface CreanceDocumentResponse {
+  id: string;
+  creanceId: string;
+  originalFilename: string;
+  contentType: string;
+  size: number;
+  uploadedByUserId: string | null;
+  uploadedBy: {
+    id: string;
+    username: string;
+  } | null;
+  createdAt: string;
+}
+
 export interface StoredFile {
   filerPath: string;
   fileId: string;

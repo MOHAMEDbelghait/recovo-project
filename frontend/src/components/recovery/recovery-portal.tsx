@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronDown, ChevronRight, DollarSign, Download, FileText, Filter, Flag, ListChecks, MapPin, Search, TriangleAlert, UserRound } from "lucide-react";
-import { getAccount } from "@/lib/api/accounts";
+import { getAccount, updateAccountStatus } from "@/lib/api/accounts";
 import { getClient } from "@/lib/api/clients";
 import { listInteractions } from "@/lib/api/interactions";
-import { bulkAssignCreances, exportCreances, getCreance, getCreanceAssignmentSummary, listCreances, type CreanceExportFormat } from "@/lib/api/creances";
+import { bulkAssignCreances, exportCreances, getCreance, getCreanceAssignmentSummary, listCreances, type CreanceAssignmentSummary, type CreanceExportFormat } from "@/lib/api/creances";
 import { listAllUsers } from "@/lib/api/users";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
 import { AccountPayments } from "@/components/payment/account-payments";
@@ -23,13 +23,15 @@ import { toast } from "sonner";
 import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { can } from "@/lib/auth/permissions";
 import { useSession } from "@/lib/auth/session-context";
 import { useLocale } from "@/lib/i18n/locale-context";
-import type { AccountCreanceItem } from "@/types/account";
+import type { AccountCreanceItem, AccountDetail, AccountStatus } from "@/types/account";
 import type { ClientAccountSummary, ClientCreanceItem } from "@/types/client";
 import type { CreanceFull, CreanceStatus, RelanceActionLabel, RelanceActor, RelanceProgressStep } from "@/types/creance";
 import { UserRole } from "@/types/user";
 import type { MessageKey } from "@/lib/i18n/t";
+import { ApiError } from "@/types/api";
 import { useTablePageSize } from "@/hooks/use-table-page-size";
 import { ALGERIA_WILAYAS } from "@/lib/wilayas";
 
@@ -71,6 +73,16 @@ const StatusPill = ({ status }: { status: CreanceStatus | null }) => {
     <span className="size-1.5 rounded-full bg-current" />{t(`status.${status}`)}
   </span>
 ) : <span className="text-sm text-muted-foreground">—</span>;
+};
+
+const AccountStatusPill = ({ status }: { status: AccountStatus }) => {
+  const { t } = useLocale();
+  return (
+    <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+      <span className="size-1.5 rounded-full bg-current" />
+      {t(`accountStatus.${status}`)}
+    </span>
+  );
 };
 
 const Metric = ({ label, value, accent, hint }: { label: string; value: string; accent?: boolean; hint?: string }) => {
@@ -120,7 +132,10 @@ const Info = ({ label, value, hint }: { label: string; value: React.ReactNode; h
 
 const Loading = () => <div className="space-y-3">{[1, 2, 3, 4].map((item) => <div key={item} className="h-20 animate-pulse rounded-xl bg-muted" />)}</div>;
 const ErrorState = ({ message }: { message?: string }) => { const { t } = useLocale(); return <Card className="border-destructive/30 text-sm text-destructive">{message ?? t("recovery.loadError")}</Card>; };
-const assignedLabel = (id: string | null, unassigned: string) => id ? `Agent ${id.slice(0, 6)}` : unassigned;
+const resolvedAssignedName = (assignedUserId: string | null, summary: CreanceAssignmentSummary[] | undefined, unassignedLabel: string, fallbackLabel: string) =>
+  assignedUserId ? summary?.find((entry) => entry.userId === assignedUserId)?.username ?? fallbackLabel : unassignedLabel;
+const TERMINAL_CREANCE_STATUSES: CreanceStatus[] = ["PAID", "UNRECOVERED", "WRITTEN_OFF"];
+const isTerminalCreance = (status: CreanceStatus) => TERMINAL_CREANCE_STATUSES.includes(status);
 
 const PaginationControls = ({ page, pageSize, totalPages, hasPrevious, hasNext, onPageChange, onPageSizeChange }: { page: number; pageSize: number; totalPages: number; hasPrevious: boolean; hasNext: boolean; onPageChange: (page: number) => void; onPageSizeChange: (size: number) => void }) => {
   const { t } = useLocale();
@@ -148,19 +163,39 @@ function NestedCreanceDetails({ item }: { item: NestedCreance }) {
         <div className="mt-2 divide-y">{interactions.map((interaction) => <div key={interaction.id} className="py-3 first:pt-2"><div className="flex items-center justify-between gap-3"><strong className="text-sm">{t(`workflow.${interactionLabelKey(interaction.type)}`)}</strong><span className="text-xs text-muted-foreground">{formatDate(interaction.createdAt)}</span></div><p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{interaction.notes}</p></div>)}</div>
       </div>
       <div className="space-y-3 lg:ps-7">
-        <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.originalTotal")}</span><strong className="font-mono">{formatAmount(item.originalTotal)}</strong></div>
         <div className="flex items-center justify-between gap-4 text-sm">
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="cursor-help text-muted-foreground underline decoration-dotted underline-offset-2">{t("recovery.paidAmount")}</span>
+              <span className="cursor-help text-muted-foreground underline decoration-dotted underline-offset-2">{t("recovery.originalTotal")}</span>
             </TooltipTrigger>
             <TooltipContent className="max-w-xs">
-              <p className="text-xs">{t("recovery.paidAmountHint")}</p>
+              <p className="text-xs">{t("recovery.originalTotalHint")}</p>
+            </TooltipContent>
+          </Tooltip>
+          <strong className="font-mono">{formatAmount(item.originalTotal)}</strong>
+        </div>
+        <div className="flex items-center justify-between gap-4 text-sm">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="cursor-help text-muted-foreground underline decoration-dotted underline-offset-2">{isTerminalCreance(item.status) ? t("recovery.billingInferredPaid") : t("recovery.confirmedPayments")}</span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">
+              <p className="text-xs">{isTerminalCreance(item.status) ? t("recovery.paidAmountTerminalHint") : t("recovery.paidAmountActiveHint")}</p>
             </TooltipContent>
           </Tooltip>
           <strong className="font-mono text-emerald-600">{formatAmount(item.paidAmount)}</strong>
         </div>
-        <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.remainingAmount")}</span><strong className="font-mono">{formatAmount(item.remainingAmount)}</strong></div>
+        <div className="flex items-center justify-between gap-4 text-sm">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="cursor-help text-muted-foreground underline decoration-dotted underline-offset-2">{t("recovery.remainingAmount")}</span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">
+              <p className="text-xs">{isTerminalCreance(item.status) ? t("recovery.remainingAmountTerminalHint") : t("recovery.remainingAmountActiveHint")}</p>
+            </TooltipContent>
+          </Tooltip>
+          <strong className="font-mono">{formatAmount(item.remainingAmount)}</strong>
+        </div>
         <div className="flex items-center justify-between gap-4 text-sm"><span className="text-muted-foreground">{t("recovery.unpaidInvoices")}</span><strong>{item.unpaidInvoiceCount}</strong></div>
         <div className="flex justify-end border-t pt-3"><Link href={`/creances/${item.id}`} className="inline-flex items-center gap-2 text-sm font-semibold text-red-600 hover:text-red-700">{t("recovery.openFile")}<ChevronRight className="size-4" /></Link></div>
       </div>
@@ -170,6 +205,7 @@ function NestedCreanceDetails({ item }: { item: NestedCreance }) {
 
 function CreanceRows({ items, expandable = false, embedded = false }: { items: NestedCreance[]; expandable?: boolean; embedded?: boolean }) {
   const { t } = useLocale();
+  const assignmentSummaryQuery = useQuery({ queryKey: ["creances", "assignment-summary"], queryFn: getCreanceAssignmentSummary });
   const [expanded, setExpanded] = useState<string | null>(null);
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   useEffect(() => {
@@ -186,7 +222,7 @@ function CreanceRows({ items, expandable = false, embedded = false }: { items: N
       <div role={expandable ? "button" : undefined} tabIndex={expandable ? 0 : undefined} aria-expanded={expandable ? expanded === item.id : undefined} onClick={expandable ? () => setExpanded(expanded === item.id ? null : item.id) : undefined} onKeyDown={expandable ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setExpanded(expanded === item.id ? null : item.id); } } : undefined} className={cn("group grid grid-cols-[1fr_1fr_1fr_1fr_24px] items-center gap-3 px-4 py-3.5 transition-colors hover:bg-red-50/50 dark:hover:bg-red-950/10", expandable && "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-500", expanded === item.id && "bg-red-50/65 dark:bg-red-950/20")}>
         <Link href={`/creances/${item.id}`} onClick={(event) => event.stopPropagation()} className={cn("w-fit font-mono text-sm font-semibold hover:text-red-600 hover:underline", expanded === item.id && "text-red-600")}>{formatAmount(item.amount)}</Link>
         <StatusPill status={item.status} />
-        <span className="truncate text-sm">{assignedLabel(item.assignedUserId, t("recovery.unassignedAgent"))}</span>
+        <span className="truncate text-sm">{resolvedAssignedName(item.assignedUserId, assignmentSummaryQuery.data, t("recovery.unassignedAgent"), t("common.agent"))}</span>
         <span className="text-sm text-muted-foreground">{formatDate(item.lastSyncedAt)}</span>
         {expandable ? <span className="flex size-7 items-center justify-center rounded-full transition-colors group-hover:bg-background" aria-label={t("recovery.showDetails")}><ChevronDown className={cn("size-4 transition-transform duration-200", expanded === item.id && "rotate-180 text-red-600")} /></span> : <Link href={`/creances/${item.id}`}><ChevronRight className="size-4 text-muted-foreground" /></Link>}
       </div>
@@ -226,8 +262,7 @@ function ClientAccountRow({ account, expanded, hasActiveAccount, onToggle }: { a
       {detailsQuery.isError && <ErrorState message={detailsQuery.error instanceof Error ? detailsQuery.error.message : undefined} />}
       {detailsQuery.data && <>
         <div className="flex items-center gap-2 border-b border-red-100 pb-3 text-sm dark:border-red-950"><span className="size-2 rounded-full bg-red-600" /><span className="font-medium text-muted-foreground">Custcode</span><strong className="font-mono text-red-600">{detailsQuery.data.custcode}</strong></div>
-        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4 xl:[&>div:not(:first-child)]:border-s xl:[&>div:not(:first-child)]:ps-6">
-          <Info label="Custcode" value={detailsQuery.data.custcode} />
+        <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3 xl:[&>div:not(:first-child)]:border-s xl:[&>div:not(:first-child)]:ps-6">
           <Info label={t("recovery.commercialCode")} value={detailsQuery.data.commercialCode ?? "—"} />
           <Info label={t("recovery.activation")} value={formatDate(detailsQuery.data.accountActiveDate)} />
           <Info label={t("recovery.paidInvoices")} value={detailsQuery.data.paidInvoiceCount?.toString() ?? "—"} />
@@ -254,8 +289,8 @@ export function ClientRecoveryPage() {
   return <div className="space-y-5">
     <div className="text-sm text-muted-foreground"><Link href="/clients" className="text-red-600 hover:underline">{t("recovery.clients")}</Link><span className="mx-2">›</span>{displayName}</div>
     <div className="sticky -top-4 z-20 -mx-4 flex flex-wrap items-start justify-between gap-5 border-b bg-page-background px-4 py-1 before:absolute before:-top-4 before:inset-x-0 before:h-4 before:bg-page-background before:content-[''] sm:-mx-6 sm:px-6">
-      <div className="flex items-center gap-3"><span className="flex size-12 items-center justify-center rounded-xl bg-red-600 text-lg font-bold text-white">{displayName.charAt(0)}</span><div><h1 className="text-2xl font-bold">{displayName}</h1><p className="mt-1 text-sm text-muted-foreground">{client.wilaya ?? "—"} · {client.registryNumber ?? (client.type === "INDIVIDUAL" ? "Particulier" : "—")} · UUID : {client.id}</p></div></div>
-      <div className="flex flex-wrap gap-3"><Metric label={t("recovery.totalDue")} value={formatAmount(client.computedTotal)} accent /><Metric label={t("recovery.accounts")} value={String(client.accounts.length)} /><Metric label={t("recovery.receivables")} value={String(client.creances.length)} /></div>
+      <div className="flex items-center gap-3"><span className="flex size-12 items-center justify-center rounded-xl bg-red-600 text-lg font-bold text-white">{displayName.charAt(0)}</span><div><h1 className="text-2xl font-bold">{displayName}</h1><p className="mt-1 text-sm text-muted-foreground">{client.type === "ORGANIZATION" ? t("recovery.organization") : t("recovery.individual")} · {client.wilaya ?? "—"} · {client.registryNumber ?? "—"}</p></div></div>
+      <div className="flex flex-wrap gap-3"><Metric label={t("recovery.totalDue")} value={formatAmount(client.computedTotal)} accent hint={t("recovery.totalDueHint")} /><Metric label={t("recovery.accounts")} value={String(client.accounts.length)} /><Metric label={t("recovery.receivables")} value={String(client.creances.length)} /></div>
     </div>
     <Card><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5"><Info label={t("recovery.type")} value={client.type === "ORGANIZATION" ? t("recovery.organization") : t("recovery.individual")} /><Info label={t("recovery.contact")} value={client.contactName ?? "—"} /><Info label={t("recovery.wilaya")} value={client.wilaya ?? "—"} /><Info label={t("recovery.address")} value={client.address ?? "—"} /><Info label={t("recovery.createdOn")} value={formatDate(client.createdAt)} /></div></Card>
     <section><Card className="overflow-hidden p-0"><div className="flex items-center gap-2 border-b px-5 py-4 font-semibold"><Building2 className="size-5 text-red-600" />{t("recovery.accounts")} <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{client.accounts.length}</span></div><div className="grid grid-cols-[1.4fr_.7fr_1fr_1fr_28px] gap-4 border-b bg-muted/45 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><span>Custcode</span><span>{t("recovery.receivables")}</span><span>{t("recovery.totalDue")}</span><span>{t("recovery.status")}</span><span /></div>{client.accounts.map((account) => <ClientAccountRow key={account.id} account={account} expanded={expandedAccountId === account.id} hasActiveAccount={expandedAccountId !== null} onToggle={() => setExpandedAccountId((current) => current === account.id ? null : account.id)} />)}</Card></section>
@@ -265,17 +300,49 @@ export function ClientRecoveryPage() {
 export function AccountRecoveryPage() {
   const { t } = useLocale();
   const { id } = useParams<{ id: string }>();
+  const { user } = useSession();
+  const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["account", id], queryFn: () => getAccount(id), enabled: Boolean(id) });
+  const mutation = useMutation({
+    mutationFn: () => updateAccountStatus(id, "ACTIVE_WITH_DEBTS"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["account", id] });
+      queryClient.invalidateQueries({ queryKey: ["accounts", id] });
+      toast.success(t("recovery.accountStatusUpdated"));
+    },
+  });
   if (query.isLoading) return <Loading />;
   if (!query.data) return <ErrorState message={query.error instanceof Error ? query.error.message : undefined} />;
   const account = query.data;
+  const canUpdateStatus = can(user?.role, "UPDATE_ACCOUNT_STATUS") && (
+    user?.role === UserRole.ADMIN || account.creances.some((creance) => creance.assignedUserId === user?.id)
+  );
+  const statusError = mutation.error instanceof ApiError
+    ? mutation.error.status === 400
+      ? t("recovery.accountStatusInvalid")
+      : mutation.error.status === 403
+        ? t("recovery.accountStatusForbidden")
+        : mutation.error.status === 404
+          ? t("recovery.accountStatusNotFound")
+          : mutation.error.message
+    : mutation.error
+      ? t("recovery.accountStatusUpdateFailed")
+      : null;
   return <div className="space-y-5">
     <div className="text-sm text-muted-foreground"><Link href="/clients" className="text-red-600">{t("recovery.clients")}</Link><span className="mx-2">›</span><Link href={`/clients/${account.client.id}`} className="text-red-600">{account.client.displayName}</Link><span className="mx-2">›</span>{account.custcode}</div>
-    <div className="flex flex-wrap items-center justify-between gap-4"><div className="flex items-center gap-3"><span className="flex size-11 items-center justify-center rounded-lg bg-red-600 font-bold text-white">A</span><div><h1 className="text-2xl font-bold">{t("recovery.accountTitle", { custcode: account.custcode })}</h1><div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">{account.client.displayName}<StatusPill status={account.status} /></div></div></div><div className="flex flex-wrap gap-3"><Metric label={t("recovery.totalDue")} value={formatAmount(account.computedTotal)} accent /><Metric label={t("recovery.receivables")} value={String(account.creanceCount)} /><Tooltip><TooltipTrigger asChild><div><Metric label={t("recovery.confirmedPayments")} value={formatAmount(account.confirmedPaymentTotal)} /></div></TooltipTrigger><TooltipContent><p className="max-w-xs text-xs">{t("recovery.confirmedPaymentsHint")}</p></TooltipContent></Tooltip></div></div>
-    <Card><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4"><Info label="Custcode" value={account.custcode} /><Info label={t("recovery.commercialCode")} value={account.commercialCode ?? "—"} /><Info label={t("recovery.activation")} value={formatDate(account.accountActiveDate)} /><Info label={t("recovery.paidInvoices")} value={account.paidInvoiceCount?.toString() ?? "—"} /></div></Card>
+    <div className="flex flex-wrap items-center justify-between gap-4"><div className="flex items-center gap-3"><span className="flex size-11 items-center justify-center rounded-lg bg-red-600 font-bold text-white">A</span><div><h1 className="text-2xl font-bold">{t("recovery.accountTitle", { custcode: account.custcode })}</h1><div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground"><AccountStatusPill status={account.status} />{account.creanceRollupStatus && <StatusPill status={account.creanceRollupStatus} />}</div></div></div><div className="flex flex-wrap gap-3"><Metric label={t("recovery.totalDue")} value={formatAmount(account.computedTotal)} accent hint={t("recovery.totalDueHint")} /><Metric label={t("recovery.receivables")} value={String(account.creanceCount)} /><Tooltip><TooltipTrigger asChild><div><Metric label={t("recovery.confirmedPayments")} value={formatAmount(account.confirmedPaymentTotal)} /></div></TooltipTrigger><TooltipContent><p className="max-w-xs text-xs">{t("recovery.confirmedPaymentsHint")}</p></TooltipContent></Tooltip></div></div>
+    {canUpdateStatus && account.status !== "ACTIVE_WITH_DEBTS" && <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>{t("recovery.setActiveWithDebts")}</Button>}
+    {statusError && <p className="text-sm text-destructive">{statusError}</p>}
+    <Card><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5"><Info label="Custcode" value={account.custcode} /><Info label={t("recovery.commercialCode")} value={account.commercialCode ?? "—"} /><Info label={t("recovery.accountGroup")} value={account.csGroup ?? "—"} /><Info label={t("recovery.activation")} value={formatDate(account.accountActiveDate)} /><Info label={t("recovery.paidInvoices")} value={account.paidInvoiceCount?.toString() ?? "—"} /></div></Card>
     <section><h2 className="mb-3 text-lg font-semibold">{t("recovery.accountReceivables")} <span className="ms-2 text-sm font-normal text-muted-foreground">{account.creances.length}</span></h2><CreanceRows items={account.creances} expandable /></section>
     <section className="space-y-3"><h2 className="text-lg font-semibold">{t("recovery.paymentHistory")}</h2><AccountPayments accountId={account.id} /></section>
+    <BillingReferences account={account} />
   </div>;
+}
+
+function BillingReferences({ account }: { account: AccountDetail }) {
+  const { t } = useLocale();
+  return <Card className="p-0"><details className="group"><summary className="flex cursor-pointer list-none items-center justify-between p-5 [&::-webkit-details-marker]:hidden"><h2 className="font-semibold">{t("recovery.billingReferences")}</h2><ChevronDown className="size-5 text-muted-foreground transition-transform group-open:rotate-180" /></summary><div className="border-t p-5"><p className="mb-4 text-sm text-muted-foreground">{t("recovery.billingReferencesHint")}</p><div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4"><Info label={t("recovery.totalInvoices")} value={formatAmount(account.totalFactureRaw)} /><Info label={t("recovery.directPaymentInvoices")} value={formatAmount(account.totalFactureDp)} /><Info label={t("recovery.collectionInvoices")} value={formatAmount(account.totalFactureCo)} /><Info label={t("recovery.totalGuarantees")} value={formatAmount(account.totalGcRaw)} /></div></div></details></Card>;
 }
 
 const Timeline = ({ steps, nextPercent }: { steps: RelanceProgressStep[]; nextPercent: number | null }) => {
@@ -294,24 +361,24 @@ export function CreanceRecoveryPage() {
   const { t } = useLocale();
   const query = useQuery({ queryKey: ["creance", id], queryFn: () => getCreance(id), enabled: Boolean(id) });
   const assignmentSummaryQuery = useQuery({ queryKey: ["creances", "assignment-summary"], queryFn: getCreanceAssignmentSummary });
-  const accountId = query.data?.account?.id;
-  const clientId = query.data?.account?.client.id;
+  const accountId = query.data?.account.id;
+  const clientId = query.data?.account.client.id;
   const accountDetailsQuery = useQuery({ queryKey: ["account", accountId], queryFn: () => getAccount(accountId!), enabled: Boolean(accountId) });
   const clientDetailsQuery = useQuery({ queryKey: ["client", clientId], queryFn: () => getClient(clientId!), enabled: Boolean(clientId) });
   if (query.isLoading) return <Loading />;
   if (!query.data) return <ErrorState message={query.error instanceof Error ? query.error.message : undefined} />;
   const item = query.data;
-  const client = item.account?.client;
+  const client = item.account.client;
   const clientDetails = clientDetailsQuery.data;
   const accountDetails = accountDetailsQuery.data;
   const dossier = t("recovery.receivable");
-  const agentName = item.assignedUserId ? assignmentSummaryQuery.data?.find((entry) => entry.userId === item.assignedUserId)?.username ?? assignedLabel(item.assignedUserId, t("recovery.unassignedAgent")) : t("recovery.unassignedAgent");
+  const agentName = resolvedAssignedName(item.assignedUserId, assignmentSummaryQuery.data, t("recovery.unassignedAgent"), t("common.agent"));
   const canWriteAssignedWork = user?.role === UserRole.ADMIN || item.assignedUserId === user?.id;
   return <div className="space-y-5">
     <div className="text-sm text-muted-foreground"><Link href={client ? `/clients/${client.id}` : "/clients"} className="text-red-600">{client?.displayName ?? "Clients"}</Link><span className="mx-2">›</span>{dossier}</div>
-    <Card><div className="flex flex-wrap items-start justify-between gap-5"><div><div className="flex items-center gap-3"><h1 className="font-mono text-2xl font-bold">{dossier}</h1><StatusPill status={item.status} /></div><p className="mt-2 text-sm"><Link href={`/clients/${client?.id}`} className="font-medium text-red-600">{client?.displayName ?? "—"}</Link><span className="mx-2 text-muted-foreground">·</span><Link href={`/accounts/${item.account?.id}`} className="font-mono text-muted-foreground">{item.account?.custcode ?? "—"}</Link></p></div><div className="flex flex-wrap justify-end gap-2"><span className="h-fit rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span><CreanceActions creance={item} /></div></div><div className="mt-5 flex flex-wrap gap-3"><Metric label={t("recovery.originalTotal")} value={formatAmount(item.originalTotal)} /><Metric label={t("recovery.paidAmount")} value={formatAmount(item.paidAmount)} hint={t("recovery.paidAmountHint")} /><Metric label={t("recovery.remainingAmount")} value={formatAmount(item.remainingAmount)} accent /><Metric label={t("recovery.unpaidInvoices")} value={String(item.unpaidInvoiceCount)} /><Metric label={t("recovery.synced")} value={formatDate(item.lastSyncedAt)} /></div></Card>
+    <Card><div className="flex flex-wrap items-start justify-between gap-5"><div><h1 className="text-2xl font-bold">{client?.displayName ?? "—"}</h1><p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Link href={`/accounts/${item.account.id}`} className="font-mono text-red-600">{item.account.custcode ?? "—"}</Link><span>·</span><StatusPill status={item.status} /><span>·</span><span className="inline-flex items-center gap-1.5"><UserRound className="size-3.5" />{t("recovery.assigned")}: <span className="font-medium text-foreground">{agentName}</span></span></p></div><div className="flex flex-wrap justify-end gap-2"><span className="h-fit rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span><CreanceActions creance={item} /></div></div><div className="mt-5 flex flex-wrap gap-3"><Metric label={t("recovery.originalTotal")} value={formatAmount(item.originalTotal)} hint={t("recovery.originalTotalHint")} /><Metric label={isTerminalCreance(item.status) ? t("recovery.billingInferredPaid") : t("recovery.confirmedPayments")} value={formatAmount(item.paidAmount)} hint={isTerminalCreance(item.status) ? t("recovery.paidAmountTerminalHint") : t("recovery.paidAmountActiveHint")} /><Metric label={t("recovery.remainingAmount")} value={formatAmount(item.remainingAmount)} accent hint={isTerminalCreance(item.status) ? t("recovery.remainingAmountTerminalHint") : t("recovery.remainingAmountActiveHint")} /><Metric label={t("recovery.unpaidInvoices")} value={String(item.unpaidInvoiceCount)} /><Metric label={t("recovery.synced")} value={formatDate(item.lastSyncedAt)} /></div></Card>
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]"><div className="space-y-5"><Card><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{t("recovery.recoveryProgress")}</h2><span className="text-xs text-muted-foreground">{t("recovery.daysSinceCreation", { count: item.relanceProgress.daysSinceCreation })}</span></div><Timeline steps={item.relanceProgress.steps} nextPercent={item.relanceProgress.nextStep?.progressPercent ?? null} />{item.relanceProgress.nextStep && <div className="mt-5 rounded-lg border border-red-100 bg-red-50/60 p-3 text-sm dark:border-red-950 dark:bg-red-950/20"><span className="font-semibold">{t("recovery.nextStep")}</span> {t(ACTION_KEYS[item.relanceProgress.nextStep.actionLabel])} · {ACTOR_KEYS[item.relanceProgress.nextStep.actor] ? t(ACTOR_KEYS[item.relanceProgress.nextStep.actor]!) : item.relanceProgress.nextStep.actor} · {t("recovery.inDays", { count: item.relanceProgress.nextStep.daysRemaining })}</div>}</Card><Card><InteractionsPanel creanceId={item.id} canAdd={canWriteAssignedWork} /></Card><Card><h2 className="mb-4 font-semibold">{t("recovery.documents")}</h2><CreanceDocuments creanceId={item.id} canUpload={canWriteAssignedWork} /></Card></div>
-      <aside className="space-y-5"><Card><h2 className="font-semibold">{t("recovery.fileInformation")}</h2><div className="mt-4 space-y-3"><Info label={t("recovery.createdOn")} value={formatDate(item.createdAt)} /></div></Card><Card><h2 className="font-semibold">{t("recovery.clientInformation")}</h2>{clientDetailsQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">{t("common.loading")}</p> : clientDetailsQuery.isError ? <p className="mt-4 text-sm text-destructive">{t("recovery.loadError")}</p> : <div className="mt-4 space-y-3"><Info label={t("recovery.clientUuid")} value={clientDetails?.id ?? "—"} /><Info label={t("recovery.type")} value={clientDetails?.type === "ORGANIZATION" ? t("recovery.organization") : clientDetails?.type === "INDIVIDUAL" ? t("recovery.individual") : "—"} /><Info label={t("recovery.registryNumber")} value={clientDetails?.registryNumber ?? "—"} /><Info label={t("recovery.contact")} value={clientDetails?.contactName ?? "—"} /><Info label={t("recovery.wilaya")} value={clientDetails?.wilaya ?? "—"} /><Info label={t("recovery.address")} value={clientDetails?.address ?? "—"} /></div>}</Card><Card><h2 className="font-semibold">{t("recovery.accountInformation")}</h2>{accountDetailsQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">{t("common.loading")}</p> : accountDetailsQuery.isError ? <p className="mt-4 text-sm text-destructive">{t("recovery.loadError")}</p> : <div className="mt-4 space-y-3"><Info label={t("recovery.commercialCode")} value={accountDetails?.commercialCode ?? "—"} /><Info label={t("recovery.accountGroup")} value={accountDetails?.csGroup ?? "—"} /><Info label={t("recovery.activation")} value={formatDate(accountDetails?.accountActiveDate)} /><Info label={t("recovery.totalInvoices")} value={formatAmount(accountDetails?.totalFactureRaw)} /><Info label={t("recovery.directPaymentInvoices")} value={formatAmount(accountDetails?.totalFactureDp)} /><Info label={t("recovery.collectionInvoices")} value={formatAmount(accountDetails?.totalFactureCo)} /><Info label={t("recovery.paidInvoices")} value={accountDetails?.paidInvoiceCount?.toString() ?? "—"} /><Info label={t("recovery.totalGuarantees")} value={formatAmount(accountDetails?.totalGcRaw)} /></div>}</Card><Card><h2 className="font-semibold">{t("recovery.assignment")}</h2><div className="mt-4 flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-full bg-red-600 font-semibold text-white">{agentName === t("recovery.unassignedAgent") ? "?" : agentName.charAt(0).toUpperCase()}</span><div><div className="font-semibold">{agentName}</div><div className="text-xs text-muted-foreground">{t("recovery.recoveryAgent")}</div></div></div></Card></aside></div>
+      <aside className="space-y-5"><Card><h2 className="font-semibold">{t("recovery.fileInformation")}</h2><div className="mt-4 space-y-3"><Info label={t("recovery.createdOn")} value={formatDate(item.createdAt)} /></div></Card><Card><h2 className="font-semibold">{t("recovery.clientInformation")}</h2>{clientDetailsQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">{t("common.loading")}</p> : clientDetailsQuery.isError ? <p className="mt-4 text-sm text-destructive">{t("recovery.loadError")}</p> : <div className="mt-4 space-y-3"><Info label={t("recovery.type")} value={clientDetails?.type === "ORGANIZATION" ? t("recovery.organization") : clientDetails?.type === "INDIVIDUAL" ? t("recovery.individual") : "—"} /><Info label={t("recovery.registryNumber")} value={clientDetails?.registryNumber ?? "—"} /><Info label={t("recovery.contact")} value={clientDetails?.contactName ?? "—"} /><Info label={t("recovery.wilaya")} value={clientDetails?.wilaya ?? "—"} /><Info label={t("recovery.address")} value={clientDetails?.address ?? "—"} /></div>}</Card><Card><h2 className="font-semibold">{t("recovery.accountInformation")}</h2>{accountDetailsQuery.isLoading ? <p className="mt-4 text-sm text-muted-foreground">{t("common.loading")}</p> : accountDetailsQuery.isError ? <p className="mt-4 text-sm text-destructive">{t("recovery.loadError")}</p> : <div className="mt-4 space-y-3"><Info label={t("recovery.commercialCode")} value={accountDetails?.commercialCode ?? "—"} /><Info label={t("recovery.accountGroup")} value={accountDetails?.csGroup ?? "—"} /><Info label={t("recovery.activation")} value={formatDate(accountDetails?.accountActiveDate)} /><Info label={t("recovery.paidInvoices")} value={accountDetails?.paidInvoiceCount?.toString() ?? "—"} />{accountDetails && <BillingReferences account={accountDetails} />}</div>}</Card><Card><h2 className="font-semibold">{t("recovery.assignment")}</h2><div className="mt-4 flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-full bg-red-600 font-semibold text-white">{agentName === t("recovery.unassignedAgent") ? "?" : agentName.charAt(0).toUpperCase()}</span><div><div className="font-semibold">{agentName}</div><div className="text-xs text-muted-foreground">{t("recovery.recoveryAgent")}</div></div></div></Card></aside></div>
   </div>;
 }
 
@@ -466,8 +533,8 @@ export function CreancesRecoveryPage() {
       </div>
       {rows.length === 0 && <div className="p-10 text-center text-sm text-muted-foreground">{t("recovery.noFilterMatch")}</div>}
       {rows.map((item: CreanceFull) => <div key={item.id} data-creance-id={item.id} className={cn("grid items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10", selectionEnabled ? "grid-cols-[32px_1.4fr_1fr_1fr_1fr_1fr_24px]" : "grid-cols-[1.4fr_1fr_1fr_1fr_1fr_24px]")}>
-        {selectionEnabled && <span><input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelection(item.id)} aria-label={t("recovery.selectReceivable", { reference: item.account?.custcode ?? "—" })} className="size-4 accent-red-600" /></span>}
-        <Link href={`/creances/${item.id}`} onClick={() => rememberScrollPosition(item.id)} className="contents"><span className="flex min-w-0 items-center gap-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">{(item.account?.client.displayName?.trim().charAt(0) || "?").toUpperCase()}</span><span className="truncate font-medium">{item.account?.client.displayName ?? "—"}</span></span><span className="font-mono text-red-600">{item.account?.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>
+        {selectionEnabled && <span><input type="checkbox" checked={selectedIds.includes(item.id)} onChange={() => toggleSelection(item.id)} aria-label={t("recovery.selectReceivable", { reference: item.account.custcode ?? "—" })} className="size-4 accent-red-600" /></span>}
+        <Link href={`/creances/${item.id}`} onClick={() => rememberScrollPosition(item.id)} className="contents"><span className="flex min-w-0 items-center gap-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">{(item.account.client.displayName?.trim().charAt(0) || "?").toUpperCase()}</span><span className="truncate font-medium">{item.account.client.displayName ?? "—"}</span></span><span className="font-mono text-red-600">{item.account.custcode ?? "—"}</span><span className="font-mono font-semibold">{formatAmount(item.amount)}</span><StatusPill status={item.status} /><span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>
       </div>)}
     </Card>
     <PaginationControls page={page} pageSize={pageSize} totalPages={query.data.pagination.totalPages} hasPrevious={query.data.pagination.hasPrevious} hasNext={query.data.pagination.hasNext} onPageChange={setPage} onPageSizeChange={(value) => { setPageSize(value); setPage(1); }} />

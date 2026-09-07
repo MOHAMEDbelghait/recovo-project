@@ -27,7 +27,7 @@ interface CreanceCardProps {
 export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: CreanceCardProps) => {
   const { t } = useLocale();
   const { user } = useSession();
-  const canEdit = can(role, "EDIT_CREANCE");
+  const canEdit = can(role, "EDIT_CREANCE") && (role === UserRole.ADMIN || creance.assignedUserId === user?.id);
   const canUpload = role === UserRole.ADMIN || creance.assignedUserId === user?.id;
 
   return (
@@ -57,10 +57,17 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
             </TabsList>
 
             <TabsContent value="overview" className="grid grid-cols-2 gap-4 pt-2 text-sm sm:grid-cols-3">
-              <Field label={t("recovery.originalTotal")} value={formatAmount(creance.originalTotal)} />
-              <Field label={t("recovery.paidAmount")} value={formatAmount(creance.paidAmount)} hint={t("recovery.paidAmountHint")} />
-              <Field label={t("recovery.remainingAmount")} value={formatAmount(creance.remainingAmount)} />
-              <Field label={t("creanceCard.unpaidInvoices")} value={String(creance.unpaidInvoiceCount)} />
+              {(() => {
+                const terminal = ["PAID", "UNRECOVERED", "WRITTEN_OFF"].includes(creance.status);
+                return (
+                  <>
+                    <Field label={t("recovery.originalTotal")} value={formatAmount(creance.originalTotal)} hint={t("recovery.originalTotalHint")} />
+                    <Field label={terminal ? t("recovery.billingInferredPaid") : t("recovery.confirmedPayments")} value={formatAmount(creance.paidAmount)} hint={terminal ? t("recovery.paidAmountTerminalHint") : t("recovery.paidAmountActiveHint")} />
+                    <Field label={t("recovery.remainingAmount")} value={formatAmount(creance.remainingAmount)} hint={terminal ? t("recovery.remainingAmountTerminalHint") : t("recovery.remainingAmountActiveHint")} />
+                    <Field label={t("creanceCard.unpaidInvoices")} value={String(creance.unpaidInvoiceCount)} />
+                  </>
+                );
+              })()}
               <Field label={t("creanceCard.cardNumber")} value={creance.cardNum ?? "—"} />
               <Field label={t("creanceCard.lastSynced")} value={formatDate(creance.lastSyncedAt)} />
               <Field label={t("creanceCard.blacklistReason")} value={creance.blacklistReason ?? t("creanceCard.none")} />

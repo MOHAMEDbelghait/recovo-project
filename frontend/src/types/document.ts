@@ -7,5 +7,9 @@ export interface CreanceDocument {
   contentType: string;
   size: number;
   uploadedByUserId: string | null;
+  uploadedBy: {
+    id: string;
+    username: string;
+  } | null;
   createdAt: string;
 }

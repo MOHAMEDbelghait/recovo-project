@@ -30,6 +30,6 @@ export type NotificationResponse = {
   relatedCreanceId: string | null;
   relatedCreanceIds: string[] | null;
   isRead: boolean;
-  readAt: Date | null;
-  createdAt: Date;
+  readAt: string | null;
+  createdAt: string;
 };

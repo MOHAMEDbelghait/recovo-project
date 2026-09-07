@@ -87,6 +87,8 @@
   --sidebar-ring: oklch(0.708 0 0);
   /* Dedicated page-canvas grey (distinct from --muted, which drives badges/hovers/skeletons
      elsewhere) — matches the light-grey app background behind white cards in the mockups. */
+  --font-inter: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-geist-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --page-background: #fafafb;
   /* Zebra-stripe grey for alternating table rows — sampled directly from the mockups
      (frontend-specs/page1_1.png: #f9fafc), same cool blue-grey family as --table-header but much

@@ -13,6 +13,7 @@ import type { Request, Response, NextFunction } from "express";
 import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error.middleware.js";
 import { requestId } from "./middlewares/requestId.middleware.js";
+import { apiRateLimiter, authRateLimiter } from "./middlewares/rateLimit.middleware.js";
 import { logger } from "./utils/logger.js";
 import { AppError } from "./utils/AppError.js";
 import { authRoutes } from "./modules/auth/auth.routes.js";
@@ -43,6 +44,7 @@ if (!openApiSpec || Object.keys(openApiSpec).length === 0) {
 
 const app = express();
 
+app.set("trust proxy", env.TRUST_PROXY_HOPS);
 app.use(requestId);
 app.use(helmet());
 app.use(
@@ -53,6 +55,8 @@ app.use(
 );
 app.use(express.json());
 app.use(cookieParser());
+app.use("/api/auth/login", authRateLimiter);
+app.use("/api", apiRateLimiter);
 app.use(
   morgan("dev", {
     stream: { write: (message) => logger.info(message.trim()) },

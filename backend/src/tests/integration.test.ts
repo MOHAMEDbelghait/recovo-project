@@ -1,8 +1,11 @@
 import { vi } from "vitest";
 import { UserRole } from "../entities/User.js";
 import { requireRole } from "../middlewares/rbac.middleware.js";
+import { validate, validateParams } from "../middlewares/validate.middleware.js";
 import type { AuthRequest } from "../middlewares/auth.middleware.js";
-import type { Response, NextFunction } from "express";
+import type { Request, Response, NextFunction } from "express";
+import { UpdateCreanceSchema } from "../modules/creances/creances.types.js";
+import { UpdateUserSchema, UserIdParamsSchema } from "../modules/users/users.types.js";
 import { AppError } from "../utils/AppError.js";
 
 vi.mock("../config/data-source.js", () => ({
@@ -53,5 +56,34 @@ describe("Integration & End-to-End Scoping Verification Tests", () => {
 
     middleware({ user: adminUser } as AuthRequest, {} as Response, next);
     expect(nextCalled).toBe(true);
+  });
+
+  test.each(["PATCH", "DELETE"])("%s /users/:id rejects an invalid UUID", () => {
+    const middleware = validateParams(UserIdParamsSchema);
+    let caughtError: AppError | undefined;
+    const next: NextFunction = (err?: unknown) => {
+      if (err instanceof AppError) caughtError = err;
+    };
+
+    middleware({ params: { id: "not-a-uuid" } } as unknown as Request, {} as Response, next);
+
+    expect(caughtError?.statusCode).toBe(400);
+    expect(caughtError?.message).toContain("User id must be a valid UUID");
+  });
+
+  test.each([
+    ["user", UpdateUserSchema],
+    ["créance", UpdateCreanceSchema],
+  ])("PATCH %s rejects an empty payload", (_resource, schema) => {
+    const middleware = validate(schema);
+    let caughtError: AppError | undefined;
+    const next: NextFunction = (err?: unknown) => {
+      if (err instanceof AppError) caughtError = err;
+    };
+
+    middleware({ body: {} } as Request, {} as Response, next);
+
+    expect(caughtError?.statusCode).toBe(400);
+    expect(caughtError?.message).toContain("At least one field must be provided");
   });
 });

@@ -6,11 +6,25 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { exportDailyDigest, getUnreadNotificationCount, listNotifications, markAllNotificationsAsRead, markNotificationAsRead, type DailyDigestExportFormat } from "@/lib/api/notifications";
 import { useLocale } from "@/lib/i18n/locale-context";
+import type { MessageKey } from "@/lib/i18n/t";
 import { cn } from "@/lib/utils";
-import type { Notification } from "@/types/notification";
+import type { Notification, NotificationType } from "@/types/notification";
+
+const NOTIFICATION_TYPE_KEYS: Record<NotificationType, MessageKey> = {
+  RELANCE_STEP_ADVANCED: "notifications.typeLabels.relance" as MessageKey,
+  UNASSIGNED_CREANCE_ADVANCED: "notifications.typeLabels.unassigned" as MessageKey,
+  DAILY_ACTION_DIGEST: "notifications.typeLabels.dailyDigest" as MessageKey,
+  PAYMENT_LIKELY_DETECTED: "notifications.typeLabels.payment" as MessageKey,
+};
+
+export const NotificationTypeBadge = ({ type }: { type: NotificationType }) => {
+  const { t } = useLocale();
+  return <Badge variant="secondary" className="h-fit text-[10px] font-medium">{t(NOTIFICATION_TYPE_KEYS[type])}</Badge>;
+};
 
 const notificationsKey = ["notifications"] as const;
 const unreadKey = ["notifications", "unread-count"] as const;
@@ -70,7 +84,7 @@ export const NotificationsMenu = () => {
       {notifications.data?.items.map((notification) => <div key={notification.id} className={cn("relative border-b transition-colors last:border-b-0 hover:bg-muted/60", !notification.isRead && "bg-red-50/60 dark:bg-red-950/15")}>
         {!notification.isRead && <span className="absolute start-1.5 top-4 size-1.5 rounded-full bg-red-600" />}
         <button type="button" onClick={() => openNotification(notification)} className="block w-full cursor-pointer px-4 py-3 text-start">
-          <span className="flex items-start justify-between gap-3"><span className="font-semibold leading-5">{notification.title}</span><ChevronDown className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform", expandedId === notification.id && "rotate-180 text-red-600")} /></span>
+          <span className="flex items-start justify-between gap-3"><span className="flex flex-wrap items-center gap-2"><NotificationTypeBadge type={notification.type} /><span className="font-semibold leading-5">{notification.title}</span></span><ChevronDown className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform", expandedId === notification.id && "rotate-180 text-red-600")} /></span>
           <span className={cn("mt-1 block text-sm leading-5 text-muted-foreground", expandedId !== notification.id && "line-clamp-2")}>{notification.message}</span>
           <span className="mt-2 block text-xs text-muted-foreground">{dateTime(notification.createdAt)}</span>
         </button>
