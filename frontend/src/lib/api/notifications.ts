@@ -30,12 +30,14 @@ export const markAllNotificationsAsRead = async (): Promise<number> => {
   return unwrap<{ count: number }>(response).count;
 };
 
-export const exportDailyDigest = async (id: string, format: DailyDigestExportFormat): Promise<{ blob: Blob; filename: string }> => {
+export const exportDailyDigest = async (id: string, format: DailyDigestExportFormat, createdAt: string): Promise<{ blob: Blob; filename: string }> => {
   const response = await apiClient.get(`/notifications/${id}/export`, {
     params: { format },
     responseType: "blob",
   });
   const disposition = String(response.headers["content-disposition"] ?? "");
-  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? `daily-digest-${id}.${format}`;
+  const date = new Date(createdAt);
+  const digestDate = Number.isNaN(date.getTime()) ? "unknown" : `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, "0")}${String(date.getUTCDate()).padStart(2, "0")}`;
+  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? `daily-digest-${digestDate}.${format}`;
   return { blob: response.data as Blob, filename };
 };

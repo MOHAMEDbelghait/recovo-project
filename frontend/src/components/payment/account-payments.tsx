@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, FileText } from "lucide-react";
 import Link from "next/link";
 import { listAccountPayments } from "@/lib/api/payments";
 import { useLocale } from "@/lib/i18n/locale-context";
@@ -12,7 +12,8 @@ import { useTablePageSize } from "@/hooks/use-table-page-size";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
+import { TableSkeleton } from "@/components/ui/loading-states";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import type { PaymentListItem } from "@/types/payment";
 
@@ -31,13 +32,7 @@ export const AccountPayments = ({ accountId }: AccountPaymentsProps) => {
   });
 
   if (query.isLoading) {
-    return (
-      <div className="space-y-2">
-        {Array.from({ length: 5 }).map((_, index) => (
-          <Skeleton key={index} className="h-12 w-full" />
-        ))}
-      </div>
-    );
+    return <TableSkeleton rows={5} />;
   }
 
   if (query.isError) {
@@ -56,14 +51,14 @@ export const AccountPayments = ({ accountId }: AccountPaymentsProps) => {
   const pagination = query.data?.pagination;
 
   if (payments.length === 0) {
-    return <Card className="p-10 text-center text-sm text-muted-foreground">{t("paymentHistory.noPayments")}</Card>;
+    return <EmptyState icon={FileText} className="py-10" title={t("paymentHistory.noPayments")} />;
   }
 
   return (
     <Card className="overflow-hidden p-0">
       <div className="overflow-hidden">
-        <div className="grid grid-cols-[1.2fr_1.2fr_1fr_1fr_40px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          <span>{t("paymentHistory.amount")}</span>
+        <div className="grid grid-cols-[minmax(140px,1fr)_130px_1fr_120px_40px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <span className="text-end">{t("paymentHistory.amount")}</span>
           <span>{t("paymentHistory.paymentDate")}</span>
           <span>{t("paymentHistory.paymentMethod")}</span>
           <span>{t("paymentHistory.creance")}</span>
@@ -131,8 +126,8 @@ const PaymentRow = ({ payment }: { payment: PaymentListItem }) => {
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="border-b last:border-0">
-      <div className="grid w-full grid-cols-[1.2fr_1.2fr_1fr_1fr_40px] items-center gap-3 px-4 py-3.5 text-start transition hover:bg-red-50/50 dark:hover:bg-red-950/10">
-        <span className="min-w-0 break-words font-mono font-semibold">{formatAmount(payment.amount)}</span>
+      <div className="grid w-full grid-cols-[minmax(140px,1fr)_130px_1fr_120px_40px] items-center gap-3 px-4 py-3.5 text-start transition hover:bg-red-50/50 dark:hover:bg-red-950/10">
+        <span className="min-w-0 break-words text-end font-mono font-semibold tabular-nums">{formatAmount(payment.amount)}</span>
         <span className="min-w-0 break-words">{formatDate(payment.paymentDate)}</span>
         <span className="min-w-0 truncate text-muted-foreground">{payment.paymentMethod ?? "—"}</span>
         <span className="min-w-0 break-words">
@@ -173,6 +168,6 @@ const PaymentRow = ({ payment }: { payment: PaymentListItem }) => {
 const PaymentField = ({ label, value }: { label: string; value: string | null }) => (
   <div>
     <div className="text-xs text-muted-foreground">{label}</div>
-    <div className="font-mono font-medium">{value ?? "—"}</div>
+    <div className="font-mono font-medium tabular-nums">{value ?? "—"}</div>
   </div>
 );

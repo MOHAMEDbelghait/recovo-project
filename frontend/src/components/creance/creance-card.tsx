@@ -13,11 +13,11 @@ import { CreanceEditForm } from "@/components/creance/creance-edit-form";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { useSession } from "@/lib/auth/session-context";
 import { statusKey } from "@/lib/i18n/role-label";
-import type { ClientCreanceItem } from "@/types/client";
+import type { CreanceFull } from "@/types/creance";
 import { UserRole } from "@/types/user";
 
 interface CreanceCardProps {
-  creance: ClientCreanceItem;
+  creance: CreanceFull;
   clientId: string;
   role: UserRole | undefined;
   expanded: boolean;
@@ -37,7 +37,7 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
         onClick={onToggle}
       >
         <div className="flex items-center gap-3">
-          <span className="font-semibold text-red-600">{creance.account.custcode}</span>
+          <span className="font-mono font-semibold text-foreground">{creance.account.custcode}</span>
           <Badge variant="secondary">{t(statusKey(creance.status))}</Badge>
           {creance.blacklistReason && <Badge variant="destructive">{creance.blacklistReason}</Badge>}
         </div>

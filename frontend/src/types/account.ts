@@ -14,9 +14,12 @@ export interface AccountCreanceItem {
   unpaidInvoiceCount: number;
   engagedAmount: string;
   cardNum: string | null;
+  reference: string | null;
   blacklistReason: string | null;
   status: CreanceStatus;
   assignedUserId: string | null;
+  relanceStepIndex: number;
+  relanceTrackId: import("@/types/creance").RelanceTrackId;
   lastSyncedAt: string;
   createdAt: string;
 }

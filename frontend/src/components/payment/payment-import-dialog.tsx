@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FileUpload } from "@/components/ui/file-upload";
 import { importPaymentFile } from "@/lib/api/payments";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { cn } from "@/lib/utils";
@@ -75,7 +75,6 @@ export const PaymentImportDialog = ({ onResult, onError }: PaymentImportDialogPr
   const handleSelect = (selected: File | null) => {
     setFile(selected);
     setError(null);
-    setResult(null);
     if (selected && !isValidPaymentFilename(selected.name)) {
       setError(t("paymentImport.filenameHint"));
     }
@@ -124,21 +123,14 @@ export const PaymentImportDialog = ({ onResult, onError }: PaymentImportDialogPr
           <DialogDescription>{t("paymentImport.dialogDescription")}</DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-
         {!result ? (
           <>
             <p className="text-xs text-muted-foreground">{t("paymentImport.filenameHint")}</p>
-            <input
+            <FileUpload
               ref={inputRef}
-              type="file"
               accept=".csv"
+              error={error}
               onChange={(e) => handleSelect(e.target.files?.[0] ?? null)}
-              className="block w-full text-sm file:me-4 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
             />
           </>
         ) : (

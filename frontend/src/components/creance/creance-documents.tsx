@@ -3,11 +3,13 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, FileText, Loader2 } from "lucide-react";
+import { Download, FileText, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { creanceDocumentDownloadUrl, listCreanceDocuments, uploadCreanceDocument } from "@/lib/api/documents";
+import { FileUpload } from "@/components/ui/file-upload";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ListSkeleton } from "@/components/ui/loading-states";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
 import { formatBytes, formatDate } from "@/lib/format";
@@ -46,38 +48,45 @@ export const CreanceDocuments = ({ creanceId, canUpload = true }: { creanceId: s
       queryClient.invalidateQueries({ queryKey: ["creance-documents", creanceId] });
       toast.success(t("creanceDocuments.uploadedToast", { filename: doc.originalFilename }));
       if (inputRef.current) inputRef.current.value = "";
+      setError(null);
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : t("creanceDocuments.uploadFailed")),
   });
 
+  const handleFileChange = (file: File | null) => {
+    setError(null);
+    if (file) mutation.mutate(file);
+  };
+
   return (
     <div className="space-y-4">
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-
       {canUpload && (
         <div className="flex items-center gap-2">
-          <input
+          <FileUpload
             ref={inputRef}
-            type="file"
-            onChange={(e) => {
-              setError(null);
-              const file = e.target.files?.[0];
-              if (file) mutation.mutate(file);
-            }}
-            className="block flex-1 text-sm file:me-4 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
+            error={error}
+            onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)}
+            className="flex-1"
           />
           {mutation.isPending && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
         </div>
       )}
 
       {documentsQuery.isLoading ? (
-        <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
+        <ListSkeleton rows={3} />
       ) : documents.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("creanceDocuments.noDocsYet")}</p>
+        <EmptyState
+          icon={FileText}
+          title={t("creanceDocuments.noDocsYet")}
+          action={
+            canUpload ? (
+              <Button size="sm" onClick={() => inputRef.current?.click()}>
+                <Upload className="size-4" />
+                {t("common.add")}
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <ul className="space-y-2">
           {documents.map((doc) => {

@@ -1,4 +1,4 @@
-import type { CreanceAccountRef, CreanceFull } from "@/types/creance";
+import type { CreanceStatus } from "@/types/creance";
 
 /** Mirrors backend/src/entities/Client.ts. */
 export type ClientType = "INDIVIDUAL" | "ORGANIZATION";
@@ -30,8 +30,23 @@ export interface ClientAccountSummary {
   status: import("@/types/creance").CreanceStatus | null;
 }
 
-export interface ClientCreanceItem extends Omit<CreanceFull, "account" | "accountId" | "clientId" | "client" | "custcode"> {
-  account: CreanceAccountRef;
+export interface ClientCreanceItem {
+  id: string;
+  accountId: string;
+  custcode: string;
+  amount: string;
+  originalTotal: string;
+  paidAmount: string;
+  remainingAmount: string;
+  unpaidInvoiceCount: number;
+  engagedAmount: string;
+  cardNum: string | null;
+  reference: string | null;
+  blacklistReason: string | null;
+  status: CreanceStatus;
+  assignedUserId: string | null;
+  lastSyncedAt: string;
+  createdAt: string;
 }
 
 export type ClientDetail = Omit<ClientSummary, "accountCount"> & {

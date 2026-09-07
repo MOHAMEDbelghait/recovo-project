@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FileUpload } from "@/components/ui/file-upload";
 import { importBillingFile, type BillingImportResult } from "@/lib/api/billing-import";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { ApiError } from "@/types/api";
@@ -32,6 +32,15 @@ export const ImportExcelDialog = ({ onResult, onError }: ImportExcelDialogProps)
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) {
+      setFile(null);
+      setError(null);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  };
+
   const mutation = useMutation({
     mutationFn: importBillingFile,
     onSuccess: (summary) => {
@@ -46,8 +55,7 @@ export const ImportExcelDialog = ({ onResult, onError }: ImportExcelDialogProps)
       queryClient.invalidateQueries({ queryKey: ["creances"] });
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["client"] });
-      setOpen(false);
-      setFile(null);
+      handleOpenChange(false);
     },
     onError: (err) => {
       const message = err instanceof ApiError ? err.message : t("importExcel.failToast");
@@ -63,7 +71,7 @@ export const ImportExcelDialog = ({ onResult, onError }: ImportExcelDialogProps)
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button className="h-9 gap-2 rounded-full bg-red-600 hover:bg-red-700">
           <Upload className="size-4" />
@@ -76,22 +84,18 @@ export const ImportExcelDialog = ({ onResult, onError }: ImportExcelDialogProps)
           <DialogDescription>{t("importExcel.dialogDescription")}</DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-
-        <input
+        <FileUpload
           ref={inputRef}
-          type="file"
           accept=".xlsx"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className="block w-full text-sm file:me-4 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
+          error={error}
+          onChange={(e) => {
+            setError(null);
+            setFile(e.target.files?.[0] ?? null);
+          }}
         />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)} disabled={mutation.isPending}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={mutation.isPending}>
             {t("common.cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={!file || mutation.isPending} className="gap-2">

@@ -121,7 +121,7 @@ export default function ClientsPage() {
               <Link key={client.id} data-client-id={client.id} href={`/clients/${client.id}`} onClick={() => rememberScrollPosition(client.id)} className="grid grid-cols-[minmax(280px,1fr)_110px_160px_130px_130px_24px] items-center gap-3 border-b px-4 py-3.5 transition last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10">
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-red-600 font-bold text-white">{displayName.charAt(0).toUpperCase()}</span>
-                  <div className="min-w-0"><div className="truncate text-sm font-semibold">{displayName}</div><div className="truncate font-mono text-[11px] text-muted-foreground">{client.id.slice(0, 12)}… · {client.type === "ORGANIZATION" ? t("clients.organization") : t("clients.individual")}</div></div>
+                  <div className="min-w-0"><div className="truncate text-sm font-semibold">{displayName}</div><div className="truncate text-[11px] text-muted-foreground">{client.type === "ORGANIZATION" ? t("clients.organization") : t("clients.individual")}</div></div>
                 </div>
                 <span className="w-fit rounded-full bg-muted px-2.5 py-1 text-xs font-semibold">{client.accountCount}</span>
                 <span className="font-mono text-sm font-semibold">{formatAmount(client.computedTotal)}</span>

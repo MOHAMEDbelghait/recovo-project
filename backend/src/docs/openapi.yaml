@@ -3966,7 +3966,7 @@ components:
           type: array
           description: Créances under this account visible to the caller.
           items:
-            $ref: "#/components/schemas/CreanceSummary"
+            $ref: "#/components/schemas/AccountCreanceSummary"
       required:
         [id, custcode, commercialCode, csGroup, accountActiveDate,
          totalFactureRaw, totalFactureDp, totalFactureCo, paidInvoiceCount,
@@ -4198,6 +4198,22 @@ components:
             is the current `amount` (billing balance, Tot_Facture_In).
           example: "145230.50"
       required: [originalTotal, paidAmount, remainingAmount]
+
+    AccountCreanceSummary:
+      allOf:
+        - $ref: "#/components/schemas/CreanceSummary"
+        - type: object
+          description: Recovery position required by the Account Detail receivables table.
+          properties:
+            relanceTrackId:
+              type: string
+              enum: [TRACK_A, TRACK_B, TRACK_C, TRACK_D]
+              example: TRACK_A
+            relanceStepIndex:
+              type: integer
+              minimum: 0
+              example: 0
+          required: [relanceTrackId, relanceStepIndex]
 
     CreanceSummary:
       allOf:

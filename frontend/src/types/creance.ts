@@ -83,6 +83,7 @@ export interface CreanceFull {
   unpaidInvoiceCount: number;
   engagedAmount: string;
   cardNum: string | null;
+  reference: string | null;
   blacklistReason: string | null;
   writeOffReason: WriteOffReason | null;
   writeOffAt: string | null;

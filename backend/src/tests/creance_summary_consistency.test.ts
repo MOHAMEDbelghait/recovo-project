@@ -36,8 +36,11 @@ const makeCreance = (overrides: Partial<Creance> = {}): Creance => {
   c.unpaidInvoiceCount = 1;
   c.engagedAmount = new Decimal("0.00");
   c.cardNum = null;
+  c.reference = null;
   c.blacklistReason = null;
   c.status = "PENDING";
+  c.relanceTrackId = "TRACK_B";
+  c.relanceStepIndex = 2;
   c.assignedUserId = null;
   c.lastSyncedAt = lastSyncedAt;
   c.createdAt = creanceDate;
@@ -112,6 +115,8 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
     expect(result.creances).toHaveLength(1);
     const summary = result.creances[0]!;
     expect(summary.createdAt).toEqual(creanceDate);
+    expect(summary.relanceTrackId).toBe("TRACK_B");
+    expect(summary.relanceStepIndex).toBe(2);
   });
 
   test("Client Detail returns createdAt in each CreanceSummary", async () => {
@@ -172,7 +177,7 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
     expect(summary.createdAt).toEqual(creanceDate);
   });
 
-  test("Account Detail and Client Detail CreanceSummary shapes expose the same fields", async () => {
+  test("Account Detail CreanceSummary adds only its relance position fields", async () => {
     const account = new Account();
     account.id = "20000000-0000-0000-0000-000000000001";
     account.custcode = "CUST-001";
@@ -251,6 +256,7 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
     const accountKeys = Object.keys(accountResult.creances[0]!).sort();
     const clientKeys = Object.keys(clientResult.creances[0]!).sort();
 
-    expect(accountKeys).toEqual(clientKeys);
+    expect(accountKeys.filter((key) => key !== "relanceTrackId" && key !== "relanceStepIndex")).toEqual(clientKeys);
+    expect(accountResult.creances[0]).toMatchObject({ relanceTrackId: "TRACK_B", relanceStepIndex: 2 });
   });
 });

@@ -563,7 +563,7 @@ describe("NotificationsController — digest export response flow", () => {
 
     const headers = res.getHeaders();
     expect(headers["Content-Type"]).toBe("text/csv; charset=utf-8");
-    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-2026-08-23.csv"');
+    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-20260823.csv"');
     expect(res.getBody()).toContain("Custcode");
   });
 
@@ -577,7 +577,7 @@ describe("NotificationsController — digest export response flow", () => {
     expect(headers["Content-Type"]).toBe(
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
-    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-2026-08-23.xlsx"');
+    expect(headers["Content-Disposition"]).toBe('attachment; filename="daily-digest-20260823.xlsx"');
   });
 
   test("filename uses the digest's creation date, not the notification id", async () => {
@@ -587,7 +587,7 @@ describe("NotificationsController — digest export response flow", () => {
     await exportNotification(createMockReq(userA, "digest-export-a", "csv"), res);
 
     const contentDisposition = res.getHeaders()["Content-Disposition"];
-    expect(contentDisposition).toContain("daily-digest-2026-08-23.csv");
+    expect(contentDisposition).toContain("daily-digest-20260823.csv");
     expect(contentDisposition).not.toContain("digest-export-a");
   });
 
@@ -603,7 +603,7 @@ describe("NotificationsController — digest export response flow", () => {
     await exportNotification(createMockReq(userA, "older-digest", "csv"), res);
 
     expect(res.getHeaders()["Content-Disposition"]).toBe(
-      'attachment; filename="daily-digest-2026-08-15.csv"',
+      'attachment; filename="daily-digest-20260815.csv"',
     );
   });
 
@@ -621,7 +621,7 @@ describe("NotificationsController — digest export response flow", () => {
     await exportNotification(createMockReq(userA, "late-utc-digest", "csv"), res);
 
     expect(res.getHeaders()["Content-Disposition"]).toBe(
-      'attachment; filename="daily-digest-2026-08-31.csv"',
+      'attachment; filename="daily-digest-20260831.csv"',
     );
   });
 

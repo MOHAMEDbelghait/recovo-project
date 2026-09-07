@@ -20,6 +20,7 @@ export type CreanceSummaryItem = {
   unpaidInvoiceCount: number;
   engagedAmount: string;
   cardNum: string | null;
+  reference: string | null;
   blacklistReason: string | null;
   status: CreanceStatus;
   assignedUserId: string | null;

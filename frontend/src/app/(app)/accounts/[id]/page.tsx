@@ -1,4 +1,4 @@
-import { AccountRecoveryPage } from "@/components/recovery/recovery-portal";
+import { AccountRecoveryPage } from "@/components/recovery/account-recovery-page";
 
 export default function AccountPage() {
   return <AccountRecoveryPage />;

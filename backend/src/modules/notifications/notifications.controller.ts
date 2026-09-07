@@ -44,7 +44,7 @@ export const exportNotification = async (req: AuthRequest, res: Response) => {
   );
 
   const extension = exportData.format;
-  const digestDate = formatDateOnly(exportData.createdAt) ?? "unknown";
+  const digestDate = formatDateOnly(exportData.createdAt)?.replaceAll("-", "") ?? "unknown";
   const fileName = `daily-digest-${digestDate}.${extension}`;
   res.setHeader(
     "Content-Type",

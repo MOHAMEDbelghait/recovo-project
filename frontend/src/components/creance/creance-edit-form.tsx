@@ -12,10 +12,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { updateCreance } from "@/lib/api/creances";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { statusKey } from "@/lib/i18n/role-label";
-import { CREANCE_STATUS, WRITE_OFF_REASONS, type CreanceStatus, type WriteOffReason } from "@/types/creance";
-import type { ClientCreanceItem } from "@/types/client";
+import { CREANCE_STATUS, WRITE_OFF_REASONS, type CreanceFull, type CreanceStatus, type WriteOffReason } from "@/types/creance";
 
-export const CreanceEditForm = ({ creance, clientId }: { creance: ClientCreanceItem; clientId: string }) => {
+export const CreanceEditForm = ({ creance, clientId }: { creance: CreanceFull; clientId: string }) => {
   const { t } = useLocale();
   const [status, setStatus] = useState<CreanceStatus>(creance.status as CreanceStatus);
   const [blacklistReason, setBlacklistReason] = useState(creance.blacklistReason ?? "");

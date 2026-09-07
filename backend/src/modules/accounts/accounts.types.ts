@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ACCOUNT_STATUS, type AccountStatus } from "../../entities/Account.js";
 import type { ClientType } from "../../entities/Client.js";
 import type { CreanceStatus } from "../../entities/Creance.js";
+import type { TrackId } from "../../constants/relance.js";
 import type { CreanceSummaryItem } from "../../types/creanceSummary.js";
 
 export const AccountIdParamsSchema = z.object({
@@ -21,12 +22,15 @@ export type UpdateAccountStatusInput = z.infer<typeof UpdateAccountStatusSchema>
 /**
  * One créance under an account, in the account detail's `creances[]` list.
  *
- * Aliased to the canonical `CreanceSummaryItem` so the frontend can reuse one
- * row component across both account and client detail views. `accountId` is
+ * Extends the canonical `CreanceSummaryItem` with the persisted relance
+ * position consumed by the Account Detail receivables table. `accountId` is
  * redundant with the parent account's id but kept for parity with the client-
  * detail creance item shape.
  */
-export type AccountCreanceItem = CreanceSummaryItem;
+export type AccountCreanceItem = CreanceSummaryItem & {
+  relanceTrackId: TrackId;
+  relanceStepIndex: number;
+};
 
 /**
  * Account detail — mirrors how `ClientDetail` returns `creances[]` today: one
