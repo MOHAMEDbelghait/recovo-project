@@ -10,7 +10,7 @@ import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { formatDateOnlyRequired } from "../../utils/formatDateOnly.js";
 import { logger } from "../../utils/logger.js";
-import { parsePaymentCsv } from "./payment-import.parser.js";
+import { parsePaymentFile } from "./payment-import.parser.js";
 import type {
   ParsedPaymentFile,
   PaymentImportActor,
@@ -166,8 +166,8 @@ export const importPaymentFile = async (
   filename: string,
   actor: PaymentImportActor,
 ): Promise<PaymentImportSummary> => {
-  // Step 1: parse and validate the entire CSV before any DB write.
-  const parsed = parsePaymentCsv(buffer, filename);
+  // Step 1: parse and validate the entire file before any DB write.
+  const parsed = await parsePaymentFile(buffer, filename);
 
   // Step 2: idempotency check — if this filename already exists, refuse.
   // The DB UNIQUE constraint is the final race-condition protection inside

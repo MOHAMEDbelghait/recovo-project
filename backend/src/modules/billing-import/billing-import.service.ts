@@ -16,10 +16,11 @@ import { logger } from "../../utils/logger.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { CreancesService } from "../creances/creances.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
-import { parseFile, SOURCE_COLUMNS } from "./billing-import.parser.service.js";
+import { parseBillingFile, SOURCE_COLUMNS } from "./billing-import.parser.service.js";
 import type {
   BillingImportActor,
   BillingImportSummary,
+  ParsedBillingFile,
   ParsedBillingRow,
 } from "./billing-import.types.js";
 
@@ -404,13 +405,14 @@ const fireAudit = (
  */
 const importFile = async (
   buffer: Buffer,
+  filename: string,
   actor: BillingImportActor,
 ): Promise<BillingImportSummary> => {
   const runAt = new Date();
 
-  let rows: ParsedBillingRow[];
+  let parsed: ParsedBillingFile;
   try {
-    rows = await parseFile(buffer);
+    parsed = await parseBillingFile(buffer, filename);
   } catch (err) {
     const message = err instanceof AppError ? err.message : "Unreadable billing export";
     if (!(err instanceof AppError)) {
@@ -422,6 +424,8 @@ const importFile = async (
       ? err
       : new AppError("The billing export could not be processed.", 400);
   }
+
+  const { rows } = parsed;
 
   const counters: RowCounters = {
     clientsCreated: 0,
@@ -439,7 +443,7 @@ const importFile = async (
 
   let recordsProcessed = 0;
   let skippedZeroUnpaid = 0;
-  let failedRows = 0;
+  let failedRows = new Set(parsed.errors.map((e) => e.row)).size;
 
   for (const row of rows) {
     try {
@@ -515,6 +519,6 @@ const importFile = async (
 };
 
 export const BillingImportService = {
-  parseFile,
+  parseBillingFile,
   importFile,
 };

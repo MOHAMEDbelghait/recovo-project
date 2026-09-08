@@ -7,12 +7,13 @@ import { AppError } from "../../utils/AppError.js";
 import { PaymentImportService } from "./payment-import.service.js";
 
 const UPLOAD_FIELD_NAME = "file";
-const CSV_EXTENSION = ".csv";
-const CSV_MIME_TYPES = [
+const PAYMENT_EXTENSIONS = [".csv", ".xlsx"];
+const PAYMENT_MIME_TYPES = [
   "text/csv",
   "text/plain",
   "application/csv",
-  "application/vnd.ms-excel", // some Windows uploads arrive as this
+  "application/vnd.ms-excel", // some Windows CSV uploads arrive as this
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   "application/octet-stream",  // generic fallback for browser/tools
 ];
 
@@ -25,13 +26,13 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: env.MAX_UPLOAD_SIZE_BYTES, files: 1 },
   fileFilter: (_req, file, callback) => {
-    const isCsv =
-      path.extname(file.originalname).toLowerCase() === CSV_EXTENSION;
-    const acceptableMime = CSV_MIME_TYPES.includes(file.mimetype);
-    if (!isCsv || !acceptableMime) {
+    const isPayment =
+      PAYMENT_EXTENSIONS.includes(path.extname(file.originalname).toLowerCase());
+    const acceptableMime = PAYMENT_MIME_TYPES.includes(file.mimetype);
+    if (!isPayment || !acceptableMime) {
       return callback(
         new AppError(
-          "Only .csv payment files are accepted.",
+          "Only .csv and .xlsx payment files are accepted.",
           400,
         ),
       );
@@ -68,7 +69,7 @@ export const acceptPaymentFile = (
 export const importPaymentFile = async (req: AuthRequest, res: Response) => {
   if (!req.file) {
     throw new AppError(
-      `A .csv payment file is required in the "${UPLOAD_FIELD_NAME}" field.`,
+      `A .csv or .xlsx payment file is required in the "${UPLOAD_FIELD_NAME}" field.`,
       400,
     );
   }

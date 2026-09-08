@@ -33,6 +33,24 @@ export type ParsedBillingRow = {
   birthdate: Date | null;              // Birthdate (INDIVIDUAL clients only)
 };
 
+export type BillingRowError = {
+  /** 1-based row number in the source file. */
+  row: number;
+  /** The source column name that failed validation, or a generic label. */
+  field: string;
+  /** Human-readable reason, actionable and non-technical. */
+  reason: string;
+};
+
+export type ParsedBillingFile = {
+  /** Valid billing rows that can be imported. */
+  rows: ParsedBillingRow[];
+  /** Row-level validation errors found during parsing. */
+  errors: BillingRowError[];
+  /** Total number of data rows encountered (valid + invalid). */
+  rowCount: number;
+};
+
 export type BillingImportSummary = {
   recordsProcessed: number;
   recordsSkipped: number;

@@ -1,7 +1,17 @@
+import { parse } from "csv-parse/sync";
 import ExcelJS from "exceljs";
 import { Decimal } from "decimal.js";
+import path from "node:path";
 import { AppError } from "../../utils/AppError.js";
-import type { ParsedBillingRow } from "./billing-import.types.js";
+import {
+  parseDecimal as parseAmount,
+  parsePaymentDate as parseDelimitedDate,
+} from "../payment-import/payment-import.parser.js";
+import type {
+  BillingRowError,
+  ParsedBillingFile,
+  ParsedBillingRow,
+} from "./billing-import.types.js";
 
 /**
  * Source columns we read, keyed by their exact header names in the export
@@ -46,10 +56,17 @@ const REQUIRED_COLUMNS: SourceField[] = [
   "nbreFactureImpayer",
 ];
 
+type Converters = {
+  text: (raw: unknown, field: string) => string | null;
+  decimal: (raw: unknown, field: string) => Decimal | null;
+  integer: (raw: unknown, field: string) => number | null;
+  date: (raw: unknown, field: string) => Date | null;
+};
+
 /** Flattens an exceljs cell to trimmed text, or null when effectively empty. */
 const cellText = (value: ExcelJS.CellValue): string | null => {
   if (value === null || value === undefined) return null;
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
   if (typeof value === "object") {
     if ("richText" in value) {
       return cellText(value.richText.map((part) => part.text).join(""));
@@ -100,12 +117,266 @@ const cellDate = (value: ExcelJS.CellValue): Date | null => {
 const normalizeBlacklistReason = (raw: string | null): string | null =>
   raw === null || raw === "NULL" ? null : raw;
 
+const xlsxConverters: Converters = {
+  text: (raw, _field) => cellText(raw as ExcelJS.CellValue),
+  decimal: (raw, field) => cellDecimal(raw as ExcelJS.CellValue, field),
+  integer: (raw, field) => cellInteger(raw as ExcelJS.CellValue, field),
+  date: (raw, _field) => cellDate(raw as ExcelJS.CellValue),
+};
+
+const normalizeString = (raw: string | undefined | null): string | null => {
+  if (raw === null || raw === undefined) return null;
+  const trimmed = String(raw).trim();
+  return trimmed === "" ? null : trimmed;
+};
+
+const csvConverters: Converters = {
+  text: (raw, _field) => normalizeString(raw as string | null),
+  decimal: (raw, field) => {
+    const text = normalizeString(raw as string | null);
+    if (text === null) return null;
+    return parseAmount(text, field);
+  },
+  integer: (raw, field) => {
+    const text = normalizeString(raw as string | null);
+    if (text === null) return null;
+    const d = parseAmount(text, field);
+    if (!d.isInteger()) {
+      throw new Error(`Column "${field}" holds a non-integer value: "${d}"`);
+    }
+    return d.toNumber();
+  },
+  date: (raw, field) => {
+    const text = normalizeString(raw as string | null);
+    if (text === null) return null;
+    return parseDelimitedDate(text, field);
+  },
+};
+
+function buildBillingRow(
+  record: Partial<Record<SourceField, unknown>>,
+  rowNumber: number,
+  converters: Converters,
+): { row: ParsedBillingRow | null; errors: BillingRowError[] } {
+  const errors: BillingRowError[] = [];
+  const hasErrorFor = (field: SourceField) =>
+    errors.some((e) => e.field === SOURCE_COLUMNS[field]);
+
+  const getString = (field: SourceField): string | null =>
+    record[field] === undefined
+      ? null
+      : converters.text(record[field], SOURCE_COLUMNS[field]);
+
+  const getDecimal = (field: SourceField): Decimal | null => {
+    if (record[field] === undefined) return null;
+    try {
+      return converters.decimal(record[field], SOURCE_COLUMNS[field]);
+    } catch (err) {
+      errors.push({
+        row: rowNumber,
+        field: SOURCE_COLUMNS[field],
+        reason: (err as Error).message,
+      });
+      return null;
+    }
+  };
+
+  const getInteger = (field: SourceField): number | null => {
+    if (record[field] === undefined) return null;
+    try {
+      return converters.integer(record[field], SOURCE_COLUMNS[field]);
+    } catch (err) {
+      errors.push({
+        row: rowNumber,
+        field: SOURCE_COLUMNS[field],
+        reason: (err as Error).message,
+      });
+      return null;
+    }
+  };
+
+  const getDate = (field: SourceField): Date | null => {
+    if (record[field] === undefined) return null;
+    try {
+      return converters.date(record[field], SOURCE_COLUMNS[field]);
+    } catch (err) {
+      errors.push({
+        row: rowNumber,
+        field: SOURCE_COLUMNS[field],
+        reason: (err as Error).message,
+      });
+      return null;
+    }
+  };
+
+  const custcode = getString("custcode");
+  if (custcode === null && !hasErrorFor("custcode")) {
+    errors.push({
+      row: rowNumber,
+      field: SOURCE_COLUMNS.custcode,
+      reason: "custcode is required and must not be empty",
+    });
+  }
+
+  const csType = getString("csType");
+  if (csType === null && !hasErrorFor("csType")) {
+    errors.push({
+      row: rowNumber,
+      field: SOURCE_COLUMNS.csType,
+      reason: "cs_type is required and must not be empty",
+    });
+  }
+
+  const totFactureIn = getDecimal("totFactureIn");
+  if (totFactureIn === null && !hasErrorFor("totFactureIn")) {
+    errors.push({
+      row: rowNumber,
+      field: SOURCE_COLUMNS.totFactureIn,
+      reason: "Tot_Facture_In is required and must not be empty",
+    });
+  }
+
+  const nbreFactureImpayer = getInteger("nbreFactureImpayer");
+  if (nbreFactureImpayer === null && !hasErrorFor("nbreFactureImpayer")) {
+    errors.push({
+      row: rowNumber,
+      field: SOURCE_COLUMNS.nbreFactureImpayer,
+      reason: "Nbre_Facture_Impayer is required and must not be empty",
+    });
+  }
+
+  const nomCompte = getString("nomCompte");
+  const prenomCompte = getString("prenomCompte");
+  const wilaya = getString("wilaya");
+  const address = getString("address");
+  const csGroup = getString("csGroup");
+  const cardNum = getString("cardNum");
+  const numRegistre = getString("numRegistre");
+  const montantEng = getDecimal("montantEng");
+  const reasonBlacklist = normalizeBlacklistReason(getString("reasonBlacklist"));
+  const commercialCode = getString("commercialCode");
+  const accountActiveDate = getDate("accountActiveDate");
+  const accountSnapshotDeactDate = getDate("accountSnapshotDeactDate");
+  const totalFactureRaw = getDecimal("totalFactureRaw");
+  const totalFactureDp = getDecimal("totalFactureDp");
+  const totalFactureCo = getDecimal("totalFactureCo");
+  const paidInvoiceCount = getInteger("paidInvoiceCount");
+  const totalGcRaw = getDecimal("totalGcRaw");
+  const referenceBL = getString("referenceBL");
+  const birthdate = getDate("birthdate");
+
+  if (errors.length > 0) {
+    return { row: null, errors };
+  }
+
+  return {
+    row: {
+      rowNumber,
+      custcode,
+      nomCompte,
+      prenomCompte,
+      wilaya,
+      address,
+      csType,
+      csGroup,
+      cardNum,
+      numRegistre,
+      totFactureIn,
+      nbreFactureImpayer,
+      montantEng,
+      reasonBlacklist,
+      commercialCode,
+      accountActiveDate,
+      accountSnapshotDeactDate,
+      totalFactureRaw,
+      totalFactureDp,
+      totalFactureCo,
+      paidInvoiceCount,
+      totalGcRaw,
+      referenceBL,
+      birthdate,
+    } as ParsedBillingRow,
+    errors: [],
+  };
+}
+
+function buildColumnMap(headerKeys: string[]): Map<SourceField, string> {
+  const map = new Map<SourceField, string>();
+  for (const [field, sourceName] of Object.entries(SOURCE_COLUMNS)) {
+    const found = headerKeys.find(
+      (key) => key.toLowerCase() === sourceName.toLowerCase(),
+    );
+    if (found) {
+      map.set(field as SourceField, found);
+    }
+  }
+  return map;
+}
+
+function assertRequiredColumns(map: Map<SourceField, string>): void {
+  const missing = REQUIRED_COLUMNS.filter((field) => !map.has(field));
+  if (missing.length > 0) {
+    const names = missing.map((field) => SOURCE_COLUMNS[field]).join(", ");
+    throw new AppError(
+      `The uploaded file is missing required column(s): ${names}. Make sure this is the billing export with its original header row.`,
+      400,
+    );
+  }
+}
+
 /**
- * Reads the uploaded workbook (single data sheet, header row first) into
- * typed rows. Throws AppError(400) when the file is not a recognizable
- * billing export — that is a caller mistake, not a server fault.
+ * Reads the uploaded billing CSV into typed rows and row-level errors.
  */
-export const parseFile = async (buffer: Buffer): Promise<ParsedBillingRow[]> => {
+export const parseBillingCsv = (buffer: Buffer): ParsedBillingFile => {
+  let records: Record<string, string>[] = [];
+  try {
+    records = parse(buffer, {
+      columns: true,
+      bom: true,
+      trim: true,
+      relax_column_count: true,
+      skip_empty_lines: true,
+    }) as Record<string, string>[];
+  } catch (err) {
+    throw new AppError(
+      `The uploaded file could not be parsed as CSV: ${(err as Error).message}. Make sure this is the billing export with its original header row.`,
+      400,
+    );
+  }
+
+  if (records.length === 0) {
+    throw new AppError("The uploaded CSV has a header row but no data rows.", 400);
+  }
+
+  const columnMap = buildColumnMap(Object.keys(records[0]));
+  assertRequiredColumns(columnMap);
+
+  const rows: ParsedBillingRow[] = [];
+  const errors: BillingRowError[] = [];
+  for (let i = 0; i < records.length; i += 1) {
+    const recordRaw = records[i];
+    const rowNumber = i + 2;
+    const record: Partial<Record<SourceField, unknown>> = {};
+    for (const [field, key] of columnMap) {
+      record[field] = recordRaw[key];
+    }
+
+    const { row, errors: rowErrors } = buildBillingRow(
+      record,
+      rowNumber,
+      csvConverters,
+    );
+    if (row) rows.push(row);
+    errors.push(...rowErrors);
+  }
+
+  return { rows, errors, rowCount: records.length };
+};
+
+/**
+ * Reads the uploaded billing workbook into typed rows and row-level errors.
+ */
+export const parseBillingXlsx = async (buffer: Buffer): Promise<ParsedBillingFile> => {
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
@@ -122,10 +393,13 @@ export const parseFile = async (buffer: Buffer): Promise<ParsedBillingRow[]> => 
   }
 
   const headerRow = sheet.getRow(1);
+  const headerKeys: string[] = [];
   const columnIndexByField = new Map<SourceField, number>();
   headerRow.eachCell((cell, colNumber) => {
-    const header = cellText(cell.value)?.toLowerCase();
-    if (!header) return;
+    const text = cellText(cell.value);
+    if (!text) return;
+    headerKeys.push(text);
+    const header = text.toLowerCase();
     for (const [field, sourceName] of Object.entries(SOURCE_COLUMNS)) {
       if (sourceName.toLowerCase() === header) {
         columnIndexByField.set(field as SourceField, colNumber);
@@ -133,57 +407,43 @@ export const parseFile = async (buffer: Buffer): Promise<ParsedBillingRow[]> => 
     }
   });
 
-  const missing = REQUIRED_COLUMNS.filter((field) => !columnIndexByField.has(field));
-  if (missing.length > 0) {
-    const names = missing.map((field) => SOURCE_COLUMNS[field]).join(", ");
-    throw new AppError(
-      `The uploaded file is missing required column(s): ${names}. Make sure this is the billing export with its original header row.`,
-      400,
-    );
-  }
-
   const rows: ParsedBillingRow[] = [];
+  const errors: BillingRowError[] = [];
+  let rowCount = 0;
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber);
-    const value = (field: SourceField): ExcelJS.CellValue => {
-      const index = columnIndexByField.get(field);
-      return index === undefined ? null : row.getCell(index).value;
-    };
+    if (row.actualCellCount === 0) continue;
 
-    // Trailing formatting-only rows come back as fully empty — not data errors.
-    if (row.actualCellCount === 0 || cellText(value("custcode")) === null) continue;
+    const record: Partial<Record<SourceField, unknown>> = {};
+    for (const [field, colNumber] of columnIndexByField) {
+      record[field] = row.getCell(colNumber).value;
+    }
 
-    rows.push({
+    rowCount += 1;
+    const { row: parsedRow, errors: rowErrors } = buildBillingRow(
+      record,
       rowNumber,
-      custcode: cellText(value("custcode")),
-      nomCompte: cellText(value("nomCompte")),
-      prenomCompte: cellText(value("prenomCompte")),
-      wilaya: cellText(value("wilaya")),
-      address: cellText(value("address")),
-      csType: cellText(value("csType")),
-      csGroup: cellText(value("csGroup")),
-      cardNum: cellText(value("cardNum")),
-      numRegistre: cellText(value("numRegistre")),
-      totFactureIn: cellDecimal(value("totFactureIn"), SOURCE_COLUMNS.totFactureIn),
-      nbreFactureImpayer: cellInteger(
-        value("nbreFactureImpayer"),
-        SOURCE_COLUMNS.nbreFactureImpayer,
-      ),
-      montantEng: cellDecimal(value("montantEng"), SOURCE_COLUMNS.montantEng),
-      reasonBlacklist: normalizeBlacklistReason(cellText(value("reasonBlacklist"))),
-      // Newly captured fields:
-      commercialCode: cellText(value("commercialCode")),
-      accountActiveDate: cellDate(value("accountActiveDate")),
-      accountSnapshotDeactDate: cellDate(value("accountSnapshotDeactDate")),
-      totalFactureRaw: cellDecimal(value("totalFactureRaw"), SOURCE_COLUMNS.totalFactureRaw),
-      totalFactureDp: cellDecimal(value("totalFactureDp"), SOURCE_COLUMNS.totalFactureDp),
-      totalFactureCo: cellDecimal(value("totalFactureCo"), SOURCE_COLUMNS.totalFactureCo),
-      paidInvoiceCount: cellInteger(value("paidInvoiceCount"), SOURCE_COLUMNS.paidInvoiceCount),
-      totalGcRaw: cellDecimal(value("totalGcRaw"), SOURCE_COLUMNS.totalGcRaw),
-      referenceBL: cellText(value("referenceBL")),
-      birthdate: cellDate(value("birthdate")),
-    });
+      xlsxConverters,
+    );
+    if (parsedRow) rows.push(parsedRow);
+    errors.push(...rowErrors);
   }
 
-  return rows;
+  return { rows, errors, rowCount };
+};
+
+/**
+ * Dispatches to the CSV or XLSX parser based on the uploaded filename.
+ */
+export const parseBillingFile = async (
+  buffer: Buffer,
+  filename: string,
+): Promise<ParsedBillingFile> => {
+  const ext = path.extname(filename).toLowerCase();
+  if (ext === ".xlsx") return parseBillingXlsx(buffer);
+  if (ext === ".csv") return parseBillingCsv(buffer);
+  throw new AppError(
+    "Only .xlsx and .csv billing files are accepted.",
+    400,
+  );
 };

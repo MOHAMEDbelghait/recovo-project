@@ -132,7 +132,7 @@ describe("Payment CSV parser — filename validation", () => {
   });
 
   test("filename with wrong extension is rejected", () => {
-    expect(() => validatePaymentFilename("FI119_TRAITE_POS_20260823.xlsx")).toThrow(
+    expect(() => validatePaymentFilename("FI119_TRAITE_POS_20260823.pdf")).toThrow(
       /does not match/,
     );
   });

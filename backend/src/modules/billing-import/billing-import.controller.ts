@@ -7,10 +7,12 @@ import { AppError } from "../../utils/AppError.js";
 import { BillingImportService } from "./billing-import.service.js";
 
 const UPLOAD_FIELD_NAME = "file";
-const XLSX_EXTENSION = ".xlsx";
-const XLSX_MIME_TYPES = [
+const BILLING_EXTENSIONS = [".xlsx", ".csv"];
+const BILLING_MIME_TYPES = [
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/octet-stream", // some browsers/tools upload .xlsx as a generic binary
+  "text/csv",
+  "application/csv",
+  "application/octet-stream", // some browsers/tools upload generic binaries
 ];
 
 /**
@@ -22,11 +24,11 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: env.MAX_UPLOAD_SIZE_BYTES, files: 1 },
   fileFilter: (_req, file, callback) => {
-    const isXlsx =
-      path.extname(file.originalname).toLowerCase() === XLSX_EXTENSION &&
-      XLSX_MIME_TYPES.includes(file.mimetype);
-    if (!isXlsx) {
-      return callback(new AppError("Only .xlsx billing exports are accepted.", 400));
+    const isBilling =
+      BILLING_EXTENSIONS.includes(path.extname(file.originalname).toLowerCase()) &&
+      BILLING_MIME_TYPES.includes(file.mimetype);
+    if (!isBilling) {
+      return callback(new AppError("Only .xlsx and .csv billing exports are accepted.", 400));
     }
     callback(null, true);
   },
@@ -60,17 +62,21 @@ export const acceptBillingFile = (
 export const importBillingFile = async (req: AuthRequest, res: Response) => {
   if (!req.file) {
     throw new AppError(
-      `An .xlsx billing export is required in the "${UPLOAD_FIELD_NAME}" field.`,
+      `A .xlsx or .csv billing export is required in the "${UPLOAD_FIELD_NAME}" field.`,
       400,
     );
   }
 
-  const summary = await BillingImportService.importFile(req.file.buffer, {
-    userId: req.user!.userId,
-    username: req.user!.username,
-    ipAddress: req.ip ?? null,
-    userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
-  });
+  const summary = await BillingImportService.importFile(
+    req.file.buffer,
+    req.file.originalname,
+    {
+      userId: req.user!.userId,
+      username: req.user!.username,
+      ipAddress: req.ip ?? null,
+      userAgent: (req.headers["user-agent"] as string | undefined) ?? null,
+    },
+  );
 
   res.status(200).json({ success: true, data: summary });
 };

@@ -1,5 +1,7 @@
 import { parse } from "csv-parse/sync";
+import ExcelJS from "exceljs";
 import { Decimal } from "decimal.js";
+import path from "node:path";
 import { AppError } from "../../utils/AppError.js";
 import type {
   ParsedPaymentFile,
@@ -41,16 +43,16 @@ const REQUIRED_COLUMNS: PaymentSourceField[] = [
 
 /**
  * IT payment file naming convention:
- *   FI119_TRAITE_POS_[YYYYMMDD].csv
+ *   FI119_TRAITE_POS_[YYYYMMDD].csv or .xlsx
  *
  * The date portion must be a real calendar date. The extracted date is
  * returned as a UTC-midnight Date so it is timezone-stable (same convention
  * as dateOnlyTransformer).
  */
-const FILENAME_PATTERN = /^FI119_TRAITE_POS_(\d{8})\.csv$/;
+const FILENAME_PATTERN = /^FI119_TRAITE_POS_(\d{8})\.(csv|xlsx)$/;
 
 /**
- * Validates a payment CSV filename and extracts the business date.
+ * Validates a payment filename and extracts the business date.
  *
  * @returns the calendar date encoded in the filename (UTC midnight)
  * @throws AppError(400) if the filename does not match the convention or
@@ -60,7 +62,7 @@ export const validatePaymentFilename = (filename: string): Date => {
   const match = FILENAME_PATTERN.exec(filename);
   if (!match) {
     throw new AppError(
-      `Filename "${filename}" does not match the expected IT payment file format FI119_TRAITE_POS_YYYYMMDD.csv (e.g. FI119_TRAITE_POS_20260823.csv).`,
+      `Filename "${filename}" does not match the expected IT payment file format FI119_TRAITE_POS_YYYYMMDD.csv or FI119_TRAITE_POS_YYYYMMDD.xlsx (e.g. FI119_TRAITE_POS_20260823.csv).`,
       400,
     );
   }
@@ -90,6 +92,26 @@ export const validatePaymentFilename = (filename: string): Date => {
 };
 
 /**
+ * Flattens an exceljs cell to trimmed text, or null when effectively empty.
+ * Dates are normalised to YYYY-MM-DD so the same permissive date parser can
+ * be used for CSV and XLSX payment files.
+ */
+const cellText = (value: ExcelJS.CellValue): string | null => {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value === "object") {
+    if ("richText" in value) {
+      return cellText(value.richText.map((part) => part.text).join(""));
+    }
+    if ("result" in value) return cellText(value.result);
+    if ("text" in value) return cellText(value.text);
+    return null;
+  }
+  const text = String(value).trim();
+  return text === "" ? null : text;
+};
+
+/**
  * Normalizes a raw string cell: trims surrounding whitespace and converts
  * empty strings to null. Preserves leading zeros and internal content
  * exactly (rule 10).
@@ -107,7 +129,7 @@ const normalizeString = (raw: string | undefined | null): string | null => {
  * @throws if the value is not a valid number — never silently converts to
  *   zero (rule 5/6).
  */
-const parseDecimal = (raw: string, field: string): Decimal => {
+export const parseDecimal = (raw: string, field: string): Decimal => {
   // Strip whitespace (including non-breaking spaces common in exports)
   // and normalize European decimal comma to dot.
   let cleaned = raw.replace(/\s/g, "").replace(/\u00A0/g, "");
@@ -154,7 +176,7 @@ const parseDecimal = (raw: string, field: string): Decimal => {
  * current multi-format approach is intentionally permissive until the IT
  * team confirms the exact format.
  */
-const parsePaymentDate = (raw: string, field: string): Date => {
+export const parsePaymentDate = (raw: string, field: string): Date => {
   const trimmed = raw.trim();
 
   // DD/MM/YYYY or DD-MM-YYYY
@@ -219,55 +241,25 @@ const validateCalendarDate = (
   return constructed;
 };
 
+type PaymentRecord = Record<string, string>;
+
 /**
- * Parses the uploaded IT payment CSV into validated, typed rows.
- *
- * File-level errors (invalid filename, missing required header, malformed
- * CSV structure) are thrown as AppError(400) — the file is rejected as a
- * whole.
- *
- * Row-level errors (missing grand_compte, invalid amount, invalid date) are
- * collected in `errors` on the returned ParsedPaymentFile. Valid rows are
- * returned in `rows`. The caller decides whether to proceed with valid rows
- * or reject the file based on the error count.
- *
- * NO deduplication is performed — multiple rows with the same grand_compte
- * are legitimate separate payment transactions (business rule 6).
- *
- * NO database writes are performed — this function is pure parsing.
+ * Validates and normalizes a list of payment records (CSV or XLSX rows) into
+ * typed rows and a list of per-row errors.
  */
-export const parsePaymentCsv = (
-  csvContent: Buffer | string,
+const parsePaymentRecords = (
+  records: PaymentRecord[],
   filename: string,
+  fileDate: Date,
 ): ParsedPaymentFile => {
-  // Step 1: validate filename and extract fileDate (throws on failure)
-  const fileDate = validatePaymentFilename(filename);
-
-  // Step 2: parse CSV structure
-  let records: Record<string, string>[] = [];
-  try {
-    records = parse(csvContent, {
-      columns: true,       // first row is header → object output
-      bom: true,           // strip UTF-8 BOM if present
-      trim: true,          // trim surrounding whitespace on every field
-      relax_column_count: true, // tolerate trailing empty columns
-      skip_empty_lines: true,
-    }) as Record<string, string>[];
-  } catch (err) {
-    throw new AppError(
-      `The uploaded file could not be parsed as CSV: ${(err as Error).message}. Make sure this is the IT payment export FI119_TRAITE_POS_YYYYMMDD.csv with its original header row.`,
-      400,
-    );
-  }
-
   if (records.length === 0) {
     throw new AppError(
-      "The uploaded payment CSV has a header row but no data rows.",
+      "The uploaded payment file has a header row but no data rows.",
       400,
     );
   }
 
-  // Step 3: validate header — build a case-insensitive column lookup
+  // Step 1: validate header — build a case-insensitive column lookup
   const headerKeys = Object.keys(records[0]);
   const columnIndexByField = new Map<PaymentSourceField, string>();
   for (const [field, sourceName] of Object.entries(PAYMENT_SOURCE_COLUMNS)) {
@@ -287,17 +279,17 @@ export const parsePaymentCsv = (
       .map((field) => PAYMENT_SOURCE_COLUMNS[field])
       .join(", ");
     throw new AppError(
-      `The uploaded payment CSV is missing required column(s): ${names}. Make sure this is the IT payment export with its original header row.`,
+      `The uploaded payment file is missing required column(s): ${names}. Make sure this is the IT payment export with its original header row.`,
       400,
     );
   }
 
-  // Step 4: validate and normalize each row
+  // Step 2: validate and normalize each row
   const rows: ParsedPaymentRow[] = [];
   const errors: PaymentRowError[] = [];
 
-  // csv-parse with columns:true strips the header, so records[0] is the
-  // first data row. The row number in the CSV is index + 2 (header is row 1).
+  // The row number is 1-based in the source file; the header is row 1,
+  // data starts at row 2.
   for (let i = 0; i < records.length; i += 1) {
     const record = records[i];
     const rowNumber = i + 2;
@@ -414,4 +406,119 @@ export const parsePaymentCsv = (
     errors,
     rowCount: records.length,
   };
+};
+
+/**
+ * Parses the uploaded IT payment CSV into validated, typed rows.
+ *
+ * File-level errors (invalid filename, missing required header, malformed
+ * CSV structure) are thrown as AppError(400) — the file is rejected as a
+ * whole.
+ *
+ * Row-level errors (missing grand_compte, invalid amount, invalid date) are
+ * collected in `errors` on the returned ParsedPaymentFile.
+ */
+export const parsePaymentCsv = (
+  csvContent: Buffer | string,
+  filename: string,
+): ParsedPaymentFile => {
+  // Step 1: validate filename and extract fileDate (throws on failure)
+  const fileDate = validatePaymentFilename(filename);
+
+  // Step 2: parse CSV structure
+  let records: PaymentRecord[] = [];
+  try {
+    records = parse(csvContent, {
+      columns: true,       // first row is header → object output
+      bom: true,           // strip UTF-8 BOM if present
+      trim: true,          // trim surrounding whitespace on every field
+      relax_column_count: true, // tolerate trailing empty columns
+      skip_empty_lines: true,
+    }) as PaymentRecord[];
+  } catch (err) {
+    throw new AppError(
+      `The uploaded file could not be parsed as CSV: ${(err as Error).message}. Make sure this is the IT payment export FI119_TRAITE_POS_YYYYMMDD.csv with its original header row.`,
+      400,
+    );
+  }
+
+  return parsePaymentRecords(records, filename, fileDate);
+};
+
+/**
+ * Parses the uploaded IT payment XLSX into validated, typed rows.
+ *
+ * File-level errors (invalid filename, missing required header, unreadable
+ * workbook) are thrown as AppError(400) — the file is rejected as a whole.
+ *
+ * Row-level errors (missing grand_compte, invalid amount, invalid date) are
+ * collected in `errors` on the returned ParsedPaymentFile.
+ */
+export const parsePaymentXlsx = async (
+  buffer: Buffer,
+  filename: string,
+): Promise<ParsedPaymentFile> => {
+  // Step 1: validate filename and extract fileDate (throws on failure)
+  const fileDate = validatePaymentFilename(filename);
+
+  // Step 2: load workbook
+  const workbook = new ExcelJS.Workbook();
+  try {
+    await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+  } catch {
+    throw new AppError(
+      "The uploaded file could not be read as an .xlsx workbook. Upload the IT payment export as-is, without re-saving it in another format.",
+      400,
+    );
+  }
+
+  const sheet = workbook.worksheets[0];
+  if (!sheet || sheet.rowCount < 1) {
+    throw new AppError("The uploaded workbook has no data sheet.", 400);
+  }
+
+  // Step 3: read header row and data rows as string records
+  const records: PaymentRecord[] = [];
+  const headerRow = sheet.getRow(1);
+  const headers: string[] = [];
+  headerRow.eachCell((cell, colNumber) => {
+    const text = cellText(cell.value);
+    headers[colNumber - 1] = text ?? "";
+  });
+
+  if (headers.length === 0) {
+    throw new AppError("The uploaded workbook has no header row.", 400);
+  }
+
+  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
+    const row = sheet.getRow(rowNumber);
+    if (row.actualCellCount === 0) continue;
+
+    const record: PaymentRecord = {};
+    row.eachCell((cell, colNumber) => {
+      const header = headers[colNumber - 1];
+      if (header === undefined) return;
+      record[header] = cellText(cell.value) ?? "";
+    });
+
+    records.push(record);
+  }
+
+  return parsePaymentRecords(records, filename, fileDate);
+};
+
+/**
+ * Dispatches to the CSV or XLSX parser based on the uploaded filename.
+ */
+export const parsePaymentFile = (
+  content: Buffer,
+  filename: string,
+): ParsedPaymentFile | Promise<ParsedPaymentFile> => {
+  const ext = path.extname(filename).toLowerCase();
+  if (ext === ".csv") return parsePaymentCsv(content, filename);
+  if (ext === ".xlsx") return parsePaymentXlsx(content, filename);
+  throw new AppError(
+    "Only .csv and .xlsx payment files are accepted.",
+    400,
+  );
 };
