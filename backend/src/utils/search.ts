@@ -34,11 +34,18 @@ const clientSearchFields = [
   "client.registryNumber",
 ] as const;
 
+const clientFullNameSearchFields = [
+  "client.lastName || ' ' || client.firstName",
+  "client.firstName || ' ' || client.lastName",
+  "client.nameField1 || ' ' || client.nameField2",
+  "client.nameField2 || ' ' || client.nameField1",
+] as const;
+
 export const buildClientSearchPredicate = (
   search: string,
 ): [string, { search: string }] => {
   const term = likeTerm(search);
-  const predicate = clientSearchFields
+  const predicate = [...clientSearchFields, ...clientFullNameSearchFields]
     .map((field) => `UPPER(${field}) LIKE UPPER(:search) ESCAPE '!'`)
     .join(" OR ");
   return [`(${predicate})`, { search: term }];
@@ -59,7 +66,7 @@ export const buildCreanceSearchPredicate = (
   search: string,
 ): [string, { search: string }] => {
   const term = likeTerm(search);
-  const predicate = creanceSearchFields
+  const predicate = [...creanceSearchFields, ...clientFullNameSearchFields]
     .map((field) => `UPPER(${field}) LIKE UPPER(:search) ESCAPE '!'`)
     .join(" OR ");
   return [`(${predicate})`, { search: term }];
