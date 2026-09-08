@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Activity, ArrowRight, CheckCircle2, CircleAlert, CircleMinus, LoaderCircle, Play, Settings2, Upload, XCircle } from "lucide-react";
 import { RoleGate } from "@/components/auth/role-gate";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -28,9 +28,19 @@ function OperationsContent() {
   const [billingError, setBillingError] = useState<string | null>(null);
   const [paymentSummary, setPaymentSummary] = useState<PaymentImportResult | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: runRelanceScheduler,
-    onSuccess: (result) => { setSummary(result); setConfirmOpen(false); },
+    onSuccess: (result) => {
+      setSummary(result);
+      setConfirmOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["creance"] });
+      queryClient.invalidateQueries({ queryKey: ["creances"] });
+      queryClient.invalidateQueries({ queryKey: ["client"] });
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
+      queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      queryClient.invalidateQueries({ queryKey: ["audit-logs"] });
+    },
   });
   const unchanged = summary ? Math.max(0, summary.checked - summary.advanced - summary.failed) : 0;
 
@@ -97,7 +107,7 @@ function BillingFileRequirements() {
 
 function PaymentFileRequirements() {
   const { t } = useLocale();
-  return <div className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground"><p className="font-medium text-foreground">{t("paymentImport.fileRequirements")}</p><p className="mt-1.5"><span className="font-semibold text-foreground">{t("paymentImport.filenamePattern")}</span>: <ColumnPill>FI119_TRAITE_POS_YYYYMMDD.csv</ColumnPill> · {t("paymentImport.example")}: <ColumnPill>FI119_TRAITE_POS_20260902.csv</ColumnPill></p><p className="mt-1.5">{t("paymentImport.requiredColumns")}: <ColumnPill>grand_compte</ColumnPill> · <ColumnPill>date_payment</ColumnPill> · <ColumnPill>montant_payer</ColumnPill></p></div>;
+  return <div className="rounded-lg border bg-muted/40 p-4 text-sm text-muted-foreground"><p className="font-medium text-foreground">{t("paymentImport.fileRequirements")}</p><p className="mt-1.5"><span className="font-semibold text-foreground">{t("paymentImport.filenamePattern")}</span>: <ColumnPill>FI119_TRAITE_POS_YYYYMMDD.csv/.xlsx</ColumnPill> · {t("paymentImport.example")}: <ColumnPill>FI119_TRAITE_POS_20260902.csv</ColumnPill></p><p className="mt-1.5">{t("paymentImport.requiredColumns")}: <ColumnPill>grand_compte</ColumnPill> · <ColumnPill>date_payment</ColumnPill> · <ColumnPill>montant_payer</ColumnPill></p></div>;
 }
 
 function BillingResultCard({ result }: { result: BillingImportResult }) {

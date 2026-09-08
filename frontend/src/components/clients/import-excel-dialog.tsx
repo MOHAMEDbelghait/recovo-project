@@ -53,8 +53,11 @@ export const ImportExcelDialog = ({ onResult, onError }: ImportExcelDialogProps)
       );
       onResult?.(summary);
       queryClient.invalidateQueries({ queryKey: ["creances"] });
+      queryClient.invalidateQueries({ queryKey: ["creance"] });
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["client"] });
+      queryClient.invalidateQueries({ queryKey: ["account"] });
+      queryClient.invalidateQueries({ queryKey: ["creances", "assignment-summary"] });
       handleOpenChange(false);
     },
     onError: (err) => {
@@ -86,7 +89,7 @@ export const ImportExcelDialog = ({ onResult, onError }: ImportExcelDialogProps)
 
         <FileUpload
           ref={inputRef}
-          accept=".xlsx"
+          accept=".xlsx,.csv"
           error={error}
           onChange={(e) => {
             setError(null);

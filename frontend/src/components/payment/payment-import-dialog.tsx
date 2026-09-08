@@ -22,7 +22,7 @@ import { ApiError } from "@/types/api";
 import type { PaymentImportResult, PaymentImportStatus } from "@/types/payment";
 import type { MessageKey } from "@/lib/i18n/t";
 
-const EXPECTED_FILENAME = /^FI119_TRAITE_POS_\d{8}\.csv$/i;
+const EXPECTED_FILENAME = /^FI119_TRAITE_POS_\d{8}\.(csv|xlsx)$/i;
 
 export const statusTone: Record<PaymentImportStatus, string> = {
   SUCCESS:
@@ -85,8 +85,12 @@ export const PaymentImportDialog = ({ onResult, onError }: PaymentImportDialogPr
     onSuccess: (data) => {
       setResult(data);
       onResult?.(data);
-      queryClient.invalidateQueries({ queryKey: ["account"] });
       queryClient.invalidateQueries({ queryKey: ["account-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["account"] });
+      queryClient.invalidateQueries({ queryKey: ["creances"] });
+      queryClient.invalidateQueries({ queryKey: ["creance"] });
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
+      queryClient.invalidateQueries({ queryKey: ["client"] });
       toast.success(t("paymentImport.successToast"));
     },
     onError: (err) => {
@@ -128,7 +132,7 @@ export const PaymentImportDialog = ({ onResult, onError }: PaymentImportDialogPr
             <p className="text-xs text-muted-foreground">{t("paymentImport.filenameHint")}</p>
             <FileUpload
               ref={inputRef}
-              accept=".csv"
+              accept=".csv,.xlsx"
               error={error}
               onChange={(e) => handleSelect(e.target.files?.[0] ?? null)}
             />
