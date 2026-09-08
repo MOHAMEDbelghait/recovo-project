@@ -1,6 +1,8 @@
 import {
+  Between,
   In,
   IsNull,
+  LessThanOrEqual,
   MoreThanOrEqual,
   type FindOptionsOrder,
   type FindOptionsWhere,
@@ -63,7 +65,7 @@ const buildListWhere = (
   requestingUser: UserContext,
   query: ListCreancesQuery,
 ): FindOptionsWhere<Creance> => {
-  const { unassigned, assignedUserId, status, wilaya, type, minAmount } = query;
+  const { unassigned, assignedUserId, status, wilaya, type, minAmount, maxAmount } = query;
 
   const where: FindOptionsWhere<Creance> = {};
 
@@ -90,8 +92,12 @@ const buildListWhere = (
     where.account = { client: clientWhere };
   }
 
-  if (minAmount !== undefined) {
+  if (minAmount !== undefined && maxAmount !== undefined) {
+    where.amount = Between(new Decimal(minAmount), new Decimal(maxAmount));
+  } else if (minAmount !== undefined) {
     where.amount = MoreThanOrEqual(new Decimal(minAmount));
+  } else if (maxAmount !== undefined) {
+    where.amount = LessThanOrEqual(new Decimal(maxAmount));
   }
 
   return where;
@@ -183,7 +189,7 @@ const applyListFilters = (
   requestingUser: UserContext,
   query: ListCreancesQuery,
 ): SelectQueryBuilder<Creance> => {
-  const { unassigned, assignedUserId, status, wilaya, type, minAmount } = query;
+  const { unassigned, assignedUserId, status, wilaya, type, minAmount, maxAmount } = query;
 
   if (unassigned === true) {
     qb.andWhere("creance.assignedUserId IS NULL");
@@ -208,6 +214,9 @@ const applyListFilters = (
 
   if (minAmount !== undefined) {
     qb.andWhere("creance.amount >= :minAmount", { minAmount: new Decimal(minAmount).toString() });
+  }
+  if (maxAmount !== undefined) {
+    qb.andWhere("creance.amount <= :maxAmount", { maxAmount: new Decimal(maxAmount).toString() });
   }
 
   return qb;
@@ -325,6 +334,8 @@ const CREANCE_LIST_SELECT = [
   "creance.lastSyncedAt",
   "creance.createdAt",
   "creance.updatedAt",
+  "creance.relanceTrackId",
+  "creance.relanceStepIndex",
   "account.id",
   "account.custcode",
   "account.phone",
