@@ -10,8 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Card, ErrorState, Loading, PaginationControls, pillTrigger, resolvedAssignedName, StatusPill } from "@/components/recovery/recovery-shared";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { Card, ErrorState, PaginationControls, pillTrigger, StatusPill } from "@/components/recovery/recovery-shared";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CreanceRowActions } from "@/components/recovery/creance-workflow";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useLocale } from "@/lib/i18n/locale-context";
@@ -38,6 +39,7 @@ export function CreancesRecoveryPage() {
   const [wilaya, setWilaya] = useState("");
   const [clientType, setClientType] = useState<"" | "INDIVIDUAL" | "ORGANIZATION">("");
   const [minAmount, setMinAmount] = useState("");
+  const [maxAmount, setMaxAmount] = useState("");
   const [atFinalStep, setAtFinalStep] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useTablePageSize("creances", 100);
@@ -59,12 +61,13 @@ export function CreancesRecoveryPage() {
     wilaya: wilaya.trim() || undefined,
     type: clientType || undefined,
     minAmount: minAmount ? (Number(minAmount) as 100000 | 200000 | 500000 | 1000000) : undefined,
+    maxAmount: maxAmount ? (Number(maxAmount) as 100000 | 200000 | 500000 | 1000000) : undefined,
     atFinalStep: atFinalStep || undefined,
     search: search.trim() || undefined,
   };
 
   const query = useQuery({ queryKey: ["creances", queryParams], queryFn: () => listCreances(queryParams) });
-  const usersQuery = useQuery({ queryKey: ["users", "creance-filter"], queryFn: listAllUsers, enabled: user?.role === UserRole.ADMIN });
+  const usersQuery = useQuery({ queryKey: ["users", "all"], queryFn: listAllUsers, enabled: user?.role === UserRole.ADMIN });
   const assignmentSummaryQuery = useQuery({ queryKey: ["creances", "assignment-summary"], queryFn: getCreanceAssignmentSummary });
   const rows = query.data?.items ?? [];
 
@@ -109,40 +112,10 @@ export function CreancesRecoveryPage() {
     }
   };
 
-  if (query.isLoading) return <Loading />;
-  if (!query.data) {
-    const errorMessage = query.error instanceof Error ? query.error.message : "";
-    const isFinalStepOracleError = atFinalStep && errorMessage.includes("RELANCESTEPINDEX") && errorMessage.includes("ORA-00904");
-    if (isFinalStepOracleError) {
-      return (
-        <Card className="border-red-300 bg-red-50/60 dark:border-red-900 dark:bg-red-950/20">
-          <div className="flex items-start gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">
-              <TriangleAlert className="size-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="font-semibold text-red-800 dark:text-red-200">{t("backendDiagnostics.finalStepTitle")}</h2>
-              <p className="mt-1 text-sm text-red-700 dark:text-red-300">{t("backendDiagnostics.finalStepDescription")}</p>
-              <code className="mt-4 block overflow-x-auto rounded-lg border border-red-200 bg-background p-3 text-xs text-red-700 dark:border-red-900 dark:text-red-300">
-                ORA-00904: &quot;CREANCE&quot;.&quot;RELANCESTEPINDEX&quot;: invalid identifier
-              </code>
-              <div className="mt-4 rounded-lg border bg-background p-4 text-sm">
-                <div className="font-semibold">{t("backendDiagnostics.backendTeam")}</div>
-                <p className="mt-1 text-muted-foreground">{t("backendDiagnostics.finalStepFix")}</p>
-                <code className="mt-2 block rounded bg-muted px-2.5 py-2 text-xs">&quot;creance&quot;.&quot;relanceStepIndex&quot;</code>
-              </div>
-              <Button variant="outline" className="mt-4" onClick={() => { setAtFinalStep(false); setPage(1); }}>
-                {t("backendDiagnostics.showAll")}
-              </Button>
-            </div>
-          </div>
-        </Card>
-      );
-    }
-    return <ErrorState message={errorMessage || undefined} />;
-  }
+  const errorMessage = query.error instanceof Error ? query.error.message : "";
+  const isFinalStepOracleError = atFinalStep && errorMessage.includes("RELANCESTEPINDEX") && errorMessage.includes("ORA-00904");
 
-  const activeFilterCount = [search.trim(), status !== "ALL", assignedUserId, unassigned, wilaya.trim(), clientType, minAmount, atFinalStep].filter(Boolean).length;
+  const activeFilterCount = [search.trim(), status !== "ALL", assignedUserId, unassigned, wilaya.trim(), clientType, minAmount, maxAmount, atFinalStep].filter(Boolean).length;
   const clearFilters = () => {
     setSearch("");
     setStatus("ALL");
@@ -151,6 +124,7 @@ export function CreancesRecoveryPage() {
     setWilaya("");
     setClientType("");
     setMinAmount("");
+    setMaxAmount("");
     setAtFinalStep(false);
     setPage(1);
   };
@@ -185,7 +159,11 @@ export function CreancesRecoveryPage() {
       setBulkDialogOpen(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["creances"] }),
+        queryClient.invalidateQueries({ queryKey: ["creance"] }),
         queryClient.invalidateQueries({ queryKey: ["clients"] }),
+        queryClient.invalidateQueries({ queryKey: ["client"] }),
+        queryClient.invalidateQueries({ queryKey: ["account"] }),
+        queryClient.invalidateQueries({ queryKey: ["creances", "assignment-summary"] }),
       ]);
       toast.success(t("recovery.bulkAssignSuccess", { count: result.assigned }));
     } catch (error) {
@@ -219,15 +197,15 @@ export function CreancesRecoveryPage() {
   };
 
   const gridCols = selectionEnabled
-    ? "grid-cols-[32px_1fr_130px_minmax(140px,1fr)_120px_100px_48px]"
-    : "grid-cols-[1fr_130px_minmax(140px,1fr)_120px_100px_48px]";
+    ? "grid-cols-[32px_minmax(180px,1fr)_130px_minmax(140px,1fr)_120px_100px_48px]"
+    : "grid-cols-[minmax(180px,1fr)_130px_minmax(140px,1fr)_120px_100px_48px]";
 
   return (
     <div ref={pageRef} className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">{t("recovery.receivables")}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("recovery.receivablesSummary", { count: query.data.pagination.total })}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("recovery.receivablesSummary", { count: query.data?.pagination.total ?? 0 })}</p>
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -309,19 +287,35 @@ export function CreancesRecoveryPage() {
               </SelectContent>
             </Select>
             <Select value={minAmount || "ALL"} onValueChange={(value) => { setMinAmount(value === "ALL" ? "" : value); setPage(1); }}>
-              <SelectTrigger aria-label={t("recovery.minimumAmount")} className={cn(pillTrigger, "w-60")}>
+              <SelectTrigger aria-label={t("common.minAmount")} className={cn(pillTrigger, "w-60")}>
                 <span className="flex min-w-0 items-center gap-1.5">
                   <DollarSign className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="shrink-0 text-muted-foreground">{t("clients.minDebtLabel")}:</span>
-                  <span className="truncate font-semibold">{minAmount ? `≥ ${Number(minAmount).toLocaleString("en-US")} DZD` : t("clients.allAmounts")}</span>
+                  <span className="shrink-0 text-muted-foreground">{t("common.minAmount")}:</span>
+                  <span className="truncate font-semibold">{minAmount ? `≥ ${formatAmount(minAmount)}` : t("clients.allAmounts")}</span>
                 </span>
               </SelectTrigger>
               <SelectContent position="popper">
                 <SelectItem value="ALL">{t("clients.allAmounts")}</SelectItem>
-                <SelectItem value="100000">≥ 100,000 DZD</SelectItem>
-                <SelectItem value="200000">≥ 200,000 DZD</SelectItem>
-                <SelectItem value="500000">≥ 500,000 DZD</SelectItem>
-                <SelectItem value="1000000">≥ 1,000,000 DZD</SelectItem>
+                <SelectItem value="100000">≥ {formatAmount("100000")}</SelectItem>
+                <SelectItem value="200000">≥ {formatAmount("200000")}</SelectItem>
+                <SelectItem value="500000">≥ {formatAmount("500000")}</SelectItem>
+                <SelectItem value="1000000">≥ {formatAmount("1000000")}</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={maxAmount || "ALL"} onValueChange={(value) => { setMaxAmount(value === "ALL" ? "" : value); setPage(1); }}>
+              <SelectTrigger aria-label={t("common.maxAmount")} className={cn(pillTrigger, "w-60")}>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <DollarSign className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="shrink-0 text-muted-foreground">{t("common.maxAmount")}:</span>
+                  <span className="truncate font-semibold">{maxAmount ? `≤ ${formatAmount(maxAmount)}` : t("clients.allAmounts")}</span>
+                </span>
+              </SelectTrigger>
+              <SelectContent position="popper">
+                <SelectItem value="ALL">{t("clients.allAmounts")}</SelectItem>
+                <SelectItem value="100000">≤ {formatAmount("100000")}</SelectItem>
+                <SelectItem value="200000">≤ {formatAmount("200000")}</SelectItem>
+                <SelectItem value="500000">≤ {formatAmount("500000")}</SelectItem>
+                <SelectItem value="1000000">≤ {formatAmount("1000000")}</SelectItem>
               </SelectContent>
             </Select>
             <Select value={status} onValueChange={(value) => { setStatus(value as CreanceStatus | "ALL"); setPage(1); }}>
@@ -424,69 +418,103 @@ export function CreancesRecoveryPage() {
         </DialogContent>
       </Dialog>
 
+      {!query.data && !query.isLoading && (
+        isFinalStepOracleError ? (
+          <Card className="border-red-300 bg-red-50/60 dark:border-red-900 dark:bg-red-950/20">
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">
+                <TriangleAlert className="size-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="font-semibold text-red-800 dark:text-red-200">{t("backendDiagnostics.finalStepTitle")}</h2>
+                <p className="mt-1 text-sm text-red-700 dark:text-red-300">{t("backendDiagnostics.finalStepDescription")}</p>
+                <code className="mt-4 block overflow-x-auto rounded-lg border border-red-200 bg-background p-3 text-xs text-red-700 dark:border-red-900 dark:text-red-300">
+                  ORA-00904: &quot;CREANCE&quot;.&quot;RELANCESTEPINDEX&quot;: invalid identifier
+                </code>
+                <div className="mt-4 rounded-lg border bg-background p-4 text-sm">
+                  <div className="font-semibold">{t("backendDiagnostics.backendTeam")}</div>
+                  <p className="mt-1 text-muted-foreground">{t("backendDiagnostics.finalStepFix")}</p>
+                  <code className="mt-2 block rounded bg-muted px-2.5 py-2 text-xs">&quot;creance&quot;.&quot;relanceStepIndex&quot;</code>
+                </div>
+                <Button variant="outline" className="mt-4" onClick={() => { setAtFinalStep(false); setPage(1); }}>
+                  {t("backendDiagnostics.showAll")}
+                </Button>
+              </div>
+            </div>
+          </Card>
+        ) : (
+          <ErrorState message={errorMessage || undefined} />
+        )
+      )}
+
       <Card className="overflow-hidden p-0">
-        <div className={cn("grid gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground", gridCols)}>
-          {selectionEnabled && (
-            <span>
-              <input
-                type="checkbox"
-                checked={allVisibleSelected}
-                onChange={toggleAllVisible}
-                aria-label={t("recovery.selectAllPage")}
-                className="size-4 accent-red-600"
-              />
-            </span>
-          )}
-          <span>{t("recovery.client")}</span>
-          <span>{t("recovery.account")}</span>
-          <span className="text-end">{t("recovery.amount")}</span>
-          <span>{t("recovery.status")}</span>
-          <span>{t("recovery.journey")}</span>
-          <span />
-          <span />
-        </div>
-        {rows.length === 0 && <EmptyState icon={FileText} className="py-10" title={t("recovery.noFilterMatch")} />}
-        {rows.map((item: CreanceFull) => (
-          <div key={item.id} data-creance-id={item.id} className={cn("grid items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10", gridCols)}>
+        <div className="overflow-x-auto">
+          <div className={cn("grid gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground", gridCols)}>
             {selectionEnabled && (
               <span>
                 <input
                   type="checkbox"
-                  checked={selectedIds.includes(item.id)}
-                  onChange={() => toggleSelection(item.id)}
-                  aria-label={t("recovery.selectReceivable", { reference: item.reference ?? item.cardNum ?? "—" })}
+                  checked={allVisibleSelected}
+                  onChange={toggleAllVisible}
+                  aria-label={t("recovery.selectAllPage")}
                   className="size-4 accent-red-600"
                 />
               </span>
             )}
-            <Link href={`/creances/${item.id}`} onClick={() => rememberScrollPosition(item.id)} className="contents">
-              <span className="flex min-w-0 items-center gap-2.5">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">
-                  {(item.account.client.displayName?.trim().charAt(0) || "?").toUpperCase()}
-                </span>
-                <span className="truncate font-medium">{item.account.client.displayName ?? "—"}</span>
-              </span>
-              <span className="font-mono font-semibold text-foreground">{item.account.custcode ?? "—"}</span>
-              <span className="text-end font-mono font-semibold tabular-nums">{formatAmount(item.amount)}</span>
-              <StatusPill status={item.status} />
-              <span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span>
-            </Link>
-            <div className="flex justify-end">
-              <CreanceRowActions creance={item} />
-            </div>
+            <span>{t("recovery.client")}</span>
+            <span>{t("recovery.account")}</span>
+            <span className="text-end">{t("recovery.amount")}</span>
+            <span>{t("recovery.status")}</span>
+            <span>{t("recovery.journey")}</span>
+            <span />
+            <span />
           </div>
-        ))}
+          {query.isLoading && <div className="space-y-2 px-4 py-4">{Array.from({ length: 8 }).map((_, index) => <Skeleton key={index} className="h-12 w-full" />)}</div>}
+          {!query.isLoading && rows.length === 0 && <EmptyState icon={FileText} className="py-10" title={t("recovery.noFilterMatch")} />}
+          {!query.isLoading && rows.map((item: CreanceFull) => (
+            <div key={item.id} data-creance-id={item.id} className={cn("grid items-center gap-3 border-b px-4 py-3.5 text-sm last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10", gridCols)}>
+              {selectionEnabled && (
+                <span>
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(item.id)}
+                    onChange={() => toggleSelection(item.id)}
+                    aria-label={t("recovery.selectReceivable", { reference: item.reference ?? item.cardNum ?? "—" })}
+                    className="size-4 accent-red-600"
+                  />
+                </span>
+              )}
+              <Link href={`/creances/${item.id}`} onClick={() => rememberScrollPosition(item.id)} className="contents">
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-xs font-bold text-white">
+                    {(item.account.client.displayName?.trim().charAt(0) || "?").toUpperCase()}
+                  </span>
+                  <span className="truncate font-medium">{item.account.client.displayName ?? "—"}</span>
+                </span>
+                <span className="font-mono font-semibold text-foreground">{item.account.custcode ?? "—"}</span>
+                <span className="text-end font-mono font-semibold tabular-nums">{formatAmount(item.amount)}</span>
+                <StatusPill status={item.status} />
+                <span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span>
+              </Link>
+              <div className="flex justify-end">
+                <CreanceRowActions creance={item} />
+              </div>
+            </div>
+          ))}
+        </div>
       </Card>
 
-      <PaginationControls
-        page={page}
-        pageSize={pageSize}
-        totalPages={query.data.pagination.totalPages}
-        hasPrevious={query.data.pagination.hasPrevious}
-        hasNext={query.data.pagination.hasNext}
-        onPageChange={setPage}
-        onPageSizeChange={(value) => { setPageSize(value); setPage(1); }}
-      />
+      {query.data && (
+        <PaginationControls
+          page={page}
+          pageSize={pageSize}
+          totalPages={query.data.pagination.totalPages}
+          hasPrevious={query.data.pagination.hasPrevious}
+          hasNext={query.data.pagination.hasNext}
+          onPageChange={setPage}
+          onPageSizeChange={(value) => { setPageSize(value); setPage(1); }}
+        />
+      )}
     </div>
   );
 }
