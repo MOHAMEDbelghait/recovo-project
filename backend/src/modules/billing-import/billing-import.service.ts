@@ -185,7 +185,6 @@ export const importRow = async (
   const existingAccount = await accountRepo.findOne({
     where: { custcode: row.custcode },
     select: { id: true, phone: true, status: true },
-    lock: { mode: "pessimistic_write" },
   });
 
   if (existingAccount) {

@@ -110,7 +110,6 @@ describe("billing import account recovery lifecycle", () => {
 
     expect(accountRepo.findOne).toHaveBeenCalledWith(expect.objectContaining({
       select: expect.objectContaining({ status: true }),
-      lock: { mode: "pessimistic_write" },
     }));
     expect(creanceRepo.save).toHaveBeenCalledTimes(1);
     expect(creanceRepo.create).toHaveBeenCalledWith(expect.objectContaining({
