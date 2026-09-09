@@ -152,12 +152,6 @@ export const fr: Messages = {
     UNRECOVERED: "Irrécouvrable",
     WRITTEN_OFF: "Passée en perte",
   },
-  accountStatus: {
-    ACTIVE: "Actif",
-    ACTIVE_WITH_DEBTS: "Actif avec dettes",
-    DEACTIVATED: "Désactivé",
-    changeHint: "Vous devez être administrateur ou assigné à une créance pour modifier le statut de ce compte.",
-  },
   writeOff: {
     reasonLabel: "Motif du passage en perte",
     reasonPlaceholder: "Sélectionner un motif",
@@ -210,7 +204,7 @@ export const fr: Messages = {
     trigger: "Importer Excel",
     dialogTitle: "Importer un export de facturation",
     dialogDescription:
-      "Importez l'export périodique de facturation au format .xlsx ou .csv. Les comptes existants (identifiés par custcode) sont mis à jour sur place — leur statut et leur affectation ne sont jamais écrasés.",
+      "Importez l'export périodique de facturation au format .xlsx ou .csv. Les comptes existants (identifiés par custcode) sont mis à jour sur place — leur affectation n'est jamais écrasée.",
     upload: "Envoyer",
     successToast: "Import terminé — {created} créé(s), {updated} mis à jour, {skipped} ignoré(s).",
     failToast: "Échec de l'import. Veuillez réessayer.",
@@ -383,12 +377,6 @@ export const fr: Messages = {
     paymentHistory: "Historique des paiements",
     billingReferences: "Références de facturation",
     billingReferencesHint: "Valeurs de référence issues de l'export de facturation. Elles ne représentent pas des montants supplémentaires au-delà du Total dû actuel.",
-    setActiveWithDebts: "Définir actif avec dettes",
-    accountStatusUpdated: "Statut du compte mis à jour.",
-    accountStatusInvalid: "Le statut de compte sélectionné est invalide.",
-    accountStatusForbidden: "Vous n’êtes pas autorisé à modifier ce compte.",
-    accountStatusNotFound: "Ce compte n’existe plus.",
-    accountStatusUpdateFailed: "Impossible de modifier le statut du compte.",
   },
   paymentHistory: {
     title: "Historique des paiements",

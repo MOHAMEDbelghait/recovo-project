@@ -25,25 +25,22 @@ info:
       always create a standalone client.
     - `Account` = the per-custcode billing entity between Client and
       Creance. PK: UUID `id`. Business/natural key: `custcode` (UNIQUE
-      per account). The import upserts on `Account.custcode`, so a
-      import of the same `custcode` updates the same account. `Account.status`
-      controls whether the import creates a new recovery case (`ACTIVE`) or
-      refreshes the existing current créance (`ACTIVE_WITH_DEBTS` or
-      `DEACTIVATED`). A client may own multiple accounts, each with its own
+      per account). The billing import upserts on `Account.custcode`; an
+      imported custcode creates a new `PENDING` Creance when the account has
+      no currently active Creance, and refreshes the single active Creance
+      otherwise. Terminal Creances are never reopened, and at most one active
+      Creance exists per account. `custcode` lives on `Account`, not on
+      `Creance`. A client may own multiple accounts, each with its own
       `custcode`.
     - `Creance` = one billing record under an Account. PK: UUID `id`.
       Its own identifier is the DB-generated UUID; it also has an
       optional, non-unique, display-only `reference` (references BL)
       that is NOT a business key and is never used for import matching
-      or any lookup. `custcode` lives on `Account`, not on `Creance`.
-      An Account may have multiple historical Creances over its lifetime,
-      but at most ONE may be in an **active** status at any time.
+      or any lookup. An Account may have multiple historical Creances over
+      its lifetime, but at most ONE may be in an **active** status at any time.
       Active statuses: `PENDING`, `IN_PROGRESS`, `PROMISED`, `DISPUTED`,
       `LEGAL`. Terminal (resolved) statuses: `PAID`, `UNRECOVERED`,
-      `WRITTEN_OFF`. The billing import creates a new Creance only when
-      `Account.status` is `ACTIVE`; terminal history alone never starts a new
-      recovery cycle. `ACTIVE_WITH_DEBTS` and `DEACTIVATED` must have exactly
-      one current active Creance, otherwise the row fails safely.
+      `WRITTEN_OFF`.
 
     Detail reads by id for clients, accounts, and créances are open to every
     authenticated user regardless of assignment. Client and créance list
@@ -821,11 +818,17 @@ paths:
 
         **Domain model enforced by the import (code-derived):** `custcode` is
         a UNIQUE column on `Account`, not on `Creance`. The import upserts on
-        `custcode` (1:1 with Account). An imported `ACTIVE` account starts a
-        new recovery cycle and gets a new `PENDING` Creance. An imported
-        `ACTIVE_WITH_DEBTS` or `DEACTIVATED` account continues its existing
-        current Creance. Every imported account becomes `DEACTIVATED`. A
-        different `custcode` creates a new account and its initial Creance.
+        `custcode` (1:1 with Account). Each imported row is a current billing
+        snapshot. If the account has 0 active Creances a new `PENDING` Creance
+        is created; if it has exactly 1 active Creance, billing-owned fields
+        are refreshed; more than 1 active Creances fails safely. Existing
+        Creances only refresh billing-owned fields
+        (`amount`, `originalAmount`, `unpaidInvoiceCount`, `engagedAmount`,
+        `cardNum`, `blacklistReason`, `lastSyncedAt`) and never touch `id`,
+        `status`, `assignedUserId`, `relanceTrackId`, `relanceStepIndex`,
+        `relanceStepUpdatedAt`, interaction history, documents, payment
+        records, or payment attribution. A different `custcode` creates a new
+        account and its initial Creance.
 
 
         Behavior notes reflecting the actual import logic:
@@ -834,19 +837,16 @@ paths:
           collect) and counted in `recordsSkipped` — they are not errors.
 
         - Accounts are matched by `custcode` and locked during row processing.
-          `ACTIVE` creates a new Creance even when terminal historical Creances
-          exist. `ACTIVE_WITH_DEBTS` and `DEACTIVATED` select the single active
-          current Creance; they never create another one. Existing current
-          Creances receive only billing-owned field updates. `originalAmount`,
-          status, assignment, and relance fields remain unchanged.
+          A new Creance is created when the account has no active Creance and
+          is not created when one already exists. Existing active Creances
+          receive only the billing-owned field updates listed above.
 
         - **One-current-créance-per-account rule:** at most one Creance may
           have an active status (`PENDING`, `IN_PROGRESS`, `PROMISED`,
-          `DISPUTED`, `LEGAL`). An `ACTIVE` account that already has one, a
-          debt-bearing/deactivated account without one, or any account with
-          multiple current Creances is inconsistent and fails safely without
-          creating or selecting a duplicate. A database unique index is the
-          final concurrent-insert guard.
+          `DISPUTED`, `LEGAL`). Any account with multiple active Creances is
+          inconsistent and fails safely without creating or selecting a
+          duplicate. A database unique index is the final concurrent-insert
+          guard.
 
         - Client grouping: ORGANIZATION rows sharing a `Num_Registre` are
           grouped under one Client (matched on the UNIQUE `registryNumber`
@@ -1332,8 +1332,8 @@ paths:
       description: >
         Returns one account, its own fields, and the full list of its
         créances. `computedTotal` and `creanceCount` are computed at query
-        time from the account's créances. `status` is the persisted account
-        lifecycle status; `creanceRollupStatus` is derived from its créances.
+        time from the account's créances. `creanceRollupStatus` is derived
+        from its créances; Account has no persisted lifecycle status.
 
 
         **Open to every authenticated user:** assignment is not checked for
@@ -1382,64 +1382,6 @@ paths:
                 message: "Account not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
 
-  /accounts/{id}/status:
-    patch:
-      tags: [Accounts]
-      summary: Update an account's lifecycle status
-      description: >
-        Updates the persisted account lifecycle status. ADMIN may update any
-        account; USER may update an account only when assigned to at least one
-        créance under it.
-      security:
-        - bearerAuth: []
-        - cookieAuth: []
-      parameters:
-        - $ref: "#/components/parameters/AccountId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                status:
-                  type: string
-                  enum: [ACTIVE, ACTIVE_WITH_DEBTS, DEACTIVATED]
-                  example: ACTIVE_WITH_DEBTS
-              required: [status]
-      responses:
-        "200":
-          description: Account status updated.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  data:
-                    $ref: "#/components/schemas/Account"
-        "400":
-          description: Invalid account UUID, empty body, or unsupported status.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          description: The caller is not allowed to update this account.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "404":
-          description: No account with this id exists.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
 
   /accounts/{id}/payments:
     get:
@@ -3725,17 +3667,16 @@ components:
         Creance. One Client may own many Accounts, and one Account may own
         many Creances over its lifetime. However, at most ONE Creance per
         Account may be in an active status at any time (active = `PENDING`,
-        `IN_PROGRESS`, `PROMISED`, `DISPUTED`, `LEGAL`). Billing import creates
-        a new Creance only for an `ACTIVE` account; `ACTIVE_WITH_DEBTS` and
-        `DEACTIVATED` accounts continue their single current Creance.
+        `IN_PROGRESS`, `PROMISED`, `DISPUTED`, `LEGAL`). The billing import
+        upserts on `Account.custcode`; an imported custcode creates a new
+        `PENDING` Creance when the account has no currently active Creance,
+        and refreshes the single active Creance otherwise. Terminal Creances
+        are never reopened.
 
 
-        `custcode` lives here and is UNIQUE per account. The import upserts
-        on `custcode`; importing an existing custcode follows the persisted
-        account lifecycle status to create a new cycle or update the single
-        current Creance. It never selects a Creance merely because it is the
-        newest. `reference` on Creance is display-only and is not used for
-        matching.
+        `custcode` lives here and is UNIQUE per account. `reference` on
+        Creance is display-only and is not used for matching. The import never
+        selects a Creance merely because it is the newest.
 
 
         `accountSnapshotDeactDate` is stored raw but is a constant
@@ -3748,7 +3689,8 @@ components:
         math uses it.
 
 
-        `status` is the persisted account lifecycle status. Account detail
+        Account has no persisted lifecycle status. Recovery state comes from
+        the existence of an active Creance under the account. Account detail
         also exposes `creanceRollupStatus`, derived from its créances using the
         priority `LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING >
         UNRECOVERED > WRITTEN_OFF > PAID`. This rollup priority is an
@@ -3780,10 +3722,6 @@ components:
             Real-world reference number from the billing export. UNIQUE per
             account; the import upserts on this value.
           example: "1.10025478"
-        status:
-          type: string
-          enum: [ACTIVE, ACTIVE_WITH_DEBTS, DEACTIVATED]
-          example: ACTIVE_WITH_DEBTS
         commercialCode:
           type: [string, "null"]
           description: Commercial — internal rep/agent code.
@@ -3850,7 +3788,7 @@ components:
           format: date-time
           example: "2026-08-09T15:19:36.471Z"
       required:
-        [id, clientId, custcode, status, commercialCode, csGroup, accountActiveDate,
+        [id, clientId, custcode, commercialCode, csGroup, accountActiveDate,
          accountSnapshotDeactDate, totalFactureRaw, totalFactureDp,
          totalFactureCo, paidInvoiceCount, totalGcRaw, phone, createdAt,
          updatedAt]
@@ -3961,10 +3899,7 @@ components:
       description: >
         One account under a client, as returned in `ClientDetail.accounts[]`.
         `creanceCount` and `total` are computed from the account's créances
-        at query time (never stored). `status` is the account rollup status
-        derived from its créances' statuses — see the unconfirmed priority
-        on the `Account` schema. `status` is `null` only when the account has
-        no créances, which does not occur by construction.
+        at query time (never stored).
       properties:
         id:
           type: string
@@ -3982,20 +3917,16 @@ components:
           type: string
           description: SUM of this account's créance amounts, toFixed(2).
           example: "176121.25"
-        status:
-          type: [string, "null"]
-          enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF, null]
-          description: Derived rollup status; see `Account` schema note.
-          example: PENDING
-      required: [id, custcode, creanceCount, total, status]
+      required: [id, custcode, creanceCount, total]
 
     AccountDetail:
       type: object
       description: >
         One account with its own fields plus the full list of its créances.
         `computedTotal` is SUM of this account's créance amounts and
-        `creanceCount` is the number of those créances. `status` is persisted;
-        `creanceRollupStatus` is derived from the nested créances.
+        `creanceCount` is the number of those créances. `creanceRollupStatus`
+        is derived from the nested créances; there is no persisted account
+        lifecycle status.
       properties:
         id:
           type: string
@@ -4065,11 +3996,6 @@ components:
             `computedTotal - confirmedPaymentTotal`, floored at zero.
             The outstanding balance not yet covered by confirmed payments.
           example: "5000.00"
-        status:
-          type: string
-          enum: [ACTIVE, ACTIVE_WITH_DEBTS, DEACTIVATED]
-          description: Persisted account lifecycle status.
-          example: ACTIVE_WITH_DEBTS
         creanceRollupStatus:
           type: [string, "null"]
           enum: [PENDING, IN_PROGRESS, PROMISED, PAID, DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF, null]
@@ -4099,7 +4025,7 @@ components:
         [id, custcode, commercialCode, csGroup, accountActiveDate,
          totalFactureRaw, totalFactureDp, totalFactureCo, paidInvoiceCount,
          totalGcRaw, createdAt, updatedAt, computedTotal, creanceCount,
-         confirmedPaymentTotal, remainingAmount, status, creanceRollupStatus,
+         confirmedPaymentTotal, remainingAmount, creanceRollupStatus,
          client, creances]
 
     Creance:
@@ -4139,11 +4065,9 @@ components:
           allOf:
             - $ref: "#/components/schemas/DecimalString"
           description: >
-            Snapshot of `amount` taken ONCE at créance creation (first
-            billing import of its custcode). Never touched again by later
-            re-imports. Used as the basis for `originalTotal` and the
-            payment-ledger-based `paidAmount`/`remainingAmount` for active
-            créances — see `CreanceAmountBreakdown`.
+            The current total unpaid amount reported by the latest billing
+            snapshot (`Tot_Facture_In`). It is set at créance creation and
+            refreshed on every billing re-import.
           example: "150230.50"
         unpaidInvoiceCount:
           type: integer
@@ -4271,9 +4195,9 @@ components:
             `originalAmount` after creation.
 
 
-        `originalTotal` is `Creance.originalAmount` — a snapshot of `amount`
-        taken ONCE when this créance was first created (first billing import
-        of its custcode) and never touched again by later re-imports.
+        `originalTotal` is `Creance.originalAmount` — the current total
+        unpaid amount reported by the latest billing snapshot; it is set at
+        créance creation and refreshed on every billing re-import.
 
 
         The active-vs-terminal split exists because active recovery cases
@@ -4303,19 +4227,22 @@ components:
         originalTotal:
           allOf:
             - $ref: "#/components/schemas/DecimalString"
-          description: What the account was invoiced for at créance creation, before any recovery.
+          description: >
+            `Creance.originalAmount` — the current total unpaid amount
+            reported by the latest billing snapshot. It is set at créance
+            creation and refreshed on every billing re-import.
           example: "150230.50"
         paidAmount:
           allOf:
             - $ref: "#/components/schemas/DecimalString"
           description: >
-            What has been paid/recovered since creation
+            What has been paid/recovered against the latest billing snapshot
             (`originalTotal - remainingAmount`). For active créances this is
-            payment-ledger-based and capped at `originalAmount` (never
-            negative). For terminal créances this is billing-inferred
+            payment-ledger-based and capped at the current `originalAmount`
+            (never negative). For terminal créances this is billing-inferred
             (`originalTotal - current amount`) and NOT clamped — may go
-            negative if new charges push the current amount above the
-            original snapshot.
+            negative if new charges push the current amount above the latest
+            billing snapshot.
           example: "5000.00"
         remainingAmount:
           allOf:
@@ -4323,8 +4250,9 @@ components:
           description: >
             What's still outstanding right now. For active créances this is
             `max(0, originalAmount - confirmedPaymentsForCreance)`
-            (payment-ledger-based, clamped to 0). For terminal créances this
-            is the current `amount` (billing balance, Tot_Facture_In).
+            (payment-ledger-based, clamped to 0), where `originalAmount` is
+            the latest billing snapshot. For terminal créances this is the
+            current `amount` (billing balance, Tot_Facture_In).
           example: "145230.50"
       required: [originalTotal, paidAmount, remainingAmount]
 

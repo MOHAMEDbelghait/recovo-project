@@ -1,7 +1,5 @@
 import { z } from "zod";
 import { CLIENT_TYPE, type ClientType } from "../../entities/Client.js";
-import { type AccountStatus } from "../../entities/Account.js";
-import type { CreanceStatus } from "../../entities/Creance.js";
 import type { CreanceSummaryItem } from "../../types/creanceSummary.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
 import { minAmountThresholdSchema, maxAmountThresholdSchema } from "../../constants/amountFilters.js";
@@ -52,11 +50,7 @@ export type ClientSummary = {
  * One account under a client, in the client detail's `accounts[]` summary.
  *
  * `creanceCount` and `total` are computed from the account's créances at query
- * time (never stored — same rationale as `computedTotal`). `status` is the
- * account rollup status derived from its créances' statuses via
- * `ACCOUNT_ROLLUP_STATUS_PRIORITY` — see that constant for the (currently
- * unconfirmed) priority assumption. `null` only when the account has no
- * créances, which doesn't occur for accounts that exist by construction.
+ * time (never stored — same rationale as `computedTotal`).
  */
 export type ClientAccountSummary = {
   id: string;
@@ -64,8 +58,6 @@ export type ClientAccountSummary = {
   creanceCount: number;
   /** SUM of this account's créance amounts, serialized as a fixed-point string. */
   total: string;
-  /** Account status from the Account entity (not the creance rollup). */
-  status: AccountStatus;
 };
 
 /**

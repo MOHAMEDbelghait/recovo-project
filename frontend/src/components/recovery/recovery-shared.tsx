@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { formatAmount, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/lib/i18n/locale-context";
-import type { AccountCreanceItem, AccountDetail, AccountStatus } from "@/types/account";
+import type { AccountCreanceItem, AccountDetail } from "@/types/account";
 import type { ClientCreanceItem } from "@/types/client";
 import type { CreanceStatus, RelanceActionLabel, RelanceActor, RelanceProgressStep } from "@/types/creance";
 import type { MessageKey } from "@/lib/i18n/t";
@@ -54,12 +54,6 @@ const STATUS_CLASSES: Record<CreanceStatus, string> = {
   WRITTEN_OFF: "bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100",
 };
 
-const ACCOUNT_STATUS_CLASSES: Record<AccountStatus, string> = {
-  ACTIVE: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
-  ACTIVE_WITH_DEBTS: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
-  DEACTIVATED: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-};
-
 export const pillTrigger = "h-9 w-auto! rounded-full border bg-background px-3.5 shadow-none";
 
 export const Card = ({ children, className }: { children: React.ReactNode; className?: string }) => (
@@ -74,16 +68,6 @@ export const StatusPill = ({ status }: { status: CreanceStatus | null }) => {
     </span>
   ) : (
     <span className="text-sm text-muted-foreground">—</span>
-  );
-};
-
-export const AccountStatusPill = ({ status }: { status: AccountStatus }) => {
-  const { t } = useLocale();
-  return (
-    <span className={cn("inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium", ACCOUNT_STATUS_CLASSES[status])}>
-      <span className="size-1.5 rounded-full bg-current" />
-      {t(`accountStatus.${status}`)}
-    </span>
   );
 };
 

@@ -18,7 +18,6 @@ export type PortalAction =
   | "IMPORT_EXCEL"
   | "EXPORT"
   | "EDIT_CREANCE"
-  | "UPDATE_ACCOUNT_STATUS"
   | "MANAGE_USERS"
   | "VIEW_AUDIT_LOGS"
   | "RUN_RELANCE_SCHEDULER"
@@ -33,7 +32,6 @@ const PERMISSIONS: Record<PortalAction, UserRole[]> = {
   EXPORT: [UserRole.ADMIN, UserRole.USER],
   // Role-level: USER is allowed to edit créances, but the actual write must also be scoped to the assigned creance.
   EDIT_CREANCE: [UserRole.ADMIN, UserRole.USER],
-  UPDATE_ACCOUNT_STATUS: [UserRole.ADMIN, UserRole.USER],
   MANAGE_USERS: [UserRole.ADMIN],
   VIEW_AUDIT_LOGS: [UserRole.ADMIN],
   RUN_RELANCE_SCHEDULER: [UserRole.ADMIN],

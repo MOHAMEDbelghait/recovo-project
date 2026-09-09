@@ -1,5 +1,4 @@
 import {
-  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -14,11 +13,6 @@ import { Client } from "./Client.js";
 import { decimalTransformer } from "../utils/decimalTransformer.js";
 import { dateOnlyTransformer } from "../utils/dateOnlyTransformer.js";
 
-export const ACCOUNT_STATUS = ["ACTIVE", "ACTIVE_WITH_DEBTS", "DEACTIVATED"] as const;
-export type AccountStatus = (typeof ACCOUNT_STATUS)[number];
-
-const accountStatusCheck = ACCOUNT_STATUS.map((value) => `'${value}'`).join(", ");
-
 /**
  * Billing account — the per-custcode grouping layer between Client and Creance.
  *
@@ -27,12 +21,15 @@ const accountStatusCheck = ACCOUNT_STATUS.map((value) => `'${value}'`).join(", "
  * Creance per Account (the source is one aggregate row per custcode), but the
  * schema now allows that to grow in later prompts without another migration.
  *
+ * Account has NO persisted lifecycle status. The existence of a current active
+ * Creance (PENDING, IN_PROGRESS, PROMISED, DISPUTED, or LEGAL) is the source of
+ * truth for whether the account has an open recovery case.
+ *
  * All raw billing reference columns that previously lived on Creance and were
  * identical across every créance of the same custcode live here now — they are
  * account-level facts, not per-créance facts.
  */
 @Entity("accounts")
-@Check("CHK_ACCOUNT_STATUS", `"status" IN (${accountStatusCheck})`)
 export class Account {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
@@ -51,10 +48,6 @@ export class Account {
   // upserts on this column, making re-imports idempotent (rule 17).
   @Column({ type: "varchar2", length: 128, unique: true })
   custcode!: string;
-
-  @Index()
-  @Column({ type: "varchar2", length: 24, default: "ACTIVE" })
-  status!: AccountStatus;
 
   // Commercial — internal rep/agent code for this account.
   @Column({ type: "varchar2", length: 64, nullable: true })

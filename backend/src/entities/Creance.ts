@@ -82,15 +82,12 @@ export class Creance {
   })
   amount!: Decimal;
 
-  // Snapshot of `amount` taken ONCE, at créance creation (first import of
-  // this custcode) — the "as originally invoiced" total. Billing re-imports
-  // keep refreshing `amount` (the current outstanding balance) but must
-  // NEVER touch this column afterward, so `originalAmount - amount` always
-  // reflects genuine payment/recovery progress since day one. Rows that
-  // existed before this column was introduced were backfilled with their
-  // `amount` at migration time (see the corresponding migration) — a
-  // best-effort approximation for pre-existing data, not a claim that no
-  // payment had already occurred on those rows before the backfill.
+  // Current total unpaid amount reported by the latest billing snapshot for
+  // this recovery case. Set to the imported `amount` when the créance is first
+  // created and refreshed on every subsequent billing re-import so the
+  // payment-ledger-based `paidAmount`/`remainingAmount` for active créances
+  // uses the most recent billing total. Payment records are never modified by
+  // a billing refresh.
   @Column({
     type: "decimal",
     precision: 12,

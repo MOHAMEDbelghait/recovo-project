@@ -43,8 +43,9 @@ describe("Immutable relance track lifecycle", () => {
   test("billing re-import initializes track only on new créances", () => {
     const billingImport = source("modules/billing-import/billing-import.service.ts");
     expect(billingImport.match(/relanceTrackId: selectTrack/g)).toHaveLength(2);
-    expect(billingImport).toContain("Existing créances");
-    expect(billingImport).toContain("relanceTrackId,\n * relanceStepIndex");
+    expect(billingImport).toContain("relanceTrackId");
+    expect(billingImport).toContain("relanceStepIndex");
+    expect(billingImport).toContain("NEVER touched");
   });
 
   test("manual step override reads but never updates relanceTrackId", () => {

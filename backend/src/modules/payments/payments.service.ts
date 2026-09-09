@@ -191,10 +191,11 @@ const listForCreance = async (
  * This is the PAYMENT-LEDGER total for the whole account. For active
  * créances, the per-créance `paidAmount` in `CreanceAmountBreakdown` is
  * derived from this same ledger (via `confirmedTotalsForCreanceIds`),
- * capped at `originalAmount`. For terminal créances, `paidAmount` is
- * billing-inferred (`originalAmount - amount`). The account-level total
- * and the per-créance breakdown therefore share the same payment-ledger
- * source for active rows but diverge for terminal rows.
+ * capped at the current `originalAmount` (the latest billing snapshot).
+ * For terminal créances, `paidAmount` is billing-inferred
+ * (`originalAmount - amount`). The account-level total and the per-créance
+ * breakdown share the same payment-ledger source for active rows but diverge
+ * for terminal rows.
  *
  * Computed at query time from the Payment ledger — no mutable `totalPaid`
  * column is stored on Account (rule 31 — no convenience field without a

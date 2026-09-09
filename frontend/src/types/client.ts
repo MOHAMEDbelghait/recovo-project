@@ -1,4 +1,3 @@
-import type { AccountStatus } from "@/types/account";
 import type { CreanceStatus } from "@/types/creance";
 
 /** Mirrors backend/src/entities/Client.ts. */
@@ -20,6 +19,7 @@ export interface ClientSummary {
   updatedAt: string;
   /** SUM of the client's créance amounts, as a fixed-point decimal string. */
   computedTotal: string;
+  /** COUNT of the client's distinct accounts (one per custcode). */
   accountCount: number;
 }
 
@@ -27,8 +27,8 @@ export interface ClientAccountSummary {
   id: string;
   custcode: string;
   creanceCount: number;
+  /** SUM of this account's créance amounts, as a fixed-point decimal string. */
   total: string;
-  status: AccountStatus;
 }
 
 export interface ClientCreanceItem {

@@ -5,9 +5,9 @@ import type { CreanceStatus } from "../entities/Creance.js";
  * statuses (rule 32 — defined once, never duplicated across files).
  *
  * **Terminal** — the créance's lifecycle is definitively over. The recovery
- * case has been resolved (by payment, write-off, or exhaustion). Terminal
- * history does not itself authorize a new recovery case; billing import uses
- * the Account lifecycle status for that decision.
+ * case has been resolved (by payment, write-off, or exhaustion). A new active
+ * recovery cycle is created by a billing import only when no active créance
+ * already exists for the account.
  *
  * **Active** — the créance represents an ongoing, open recovery case. At
  * most one active créance may exist per account at any given time.

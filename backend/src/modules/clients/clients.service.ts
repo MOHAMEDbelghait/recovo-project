@@ -1,7 +1,7 @@
 import { Decimal } from "decimal.js";
 import type { SelectQueryBuilder } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
-import { Account, type AccountStatus } from "../../entities/Account.js";
+import { Account } from "../../entities/Account.js";
 import { Client } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
 
@@ -230,7 +230,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     bypassScope
       ? accountRepo().find({
           where: { clientId },
-          select: { id: true, custcode: true, status: true },
+          select: { id: true, custcode: true },
           order: { custcode: "ASC" },
         })
       : Promise.resolve<Account[]>([]),
@@ -250,7 +250,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
         assignedUserId: true,
         lastSyncedAt: true,
         createdAt: true,
-        account: { id: true, custcode: true, status: true },
+        account: { id: true, custcode: true },
       },
       order: { account: { custcode: "ASC" }, createdAt: "DESC" },
     }),
@@ -265,13 +265,13 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
   // Group the client's créances by account to compute per-account summaries.
   const creancesByAccount = new Map<
     string,
-    { custcode: string; status: AccountStatus; creances: typeof scopedCreances }
+    { custcode: string; creances: typeof scopedCreances }
   >();
   for (const creance of scopedCreances) {
     const accId = creance.account.id;
     let entry = creancesByAccount.get(accId);
     if (!entry) {
-      entry = { custcode: creance.account.custcode, status: creance.account.status, creances: [] };
+      entry = { custcode: creance.account.custcode, creances: [] };
       creancesByAccount.set(accId, entry);
     }
     entry.creances.push(creance);
@@ -284,25 +284,22 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     ? allAccounts.map((acc) => ({
         id: acc.id,
         custcode: acc.custcode,
-        status: acc.status,
         creances: creancesByAccount.get(acc.id)?.creances ?? [],
       }))
     : Array.from(creancesByAccount.entries()).map(([id, entry]) => ({
         id,
         custcode: entry.custcode,
-        status: entry.status,
         creances: entry.creances,
       }));
 
   const accounts: ClientAccountSummary[] = accountRows
-    .map(({ id, custcode, status, creances }) => ({
+    .map(({ id, custcode, creances }) => ({
       id,
       custcode,
       creanceCount: creances.length,
       total: creances
         .reduce((sum, c) => sum.plus(c.amount), new Decimal(0))
         .toFixed(2),
-      status,
     }))
     // Stable order by custcode — matches the creances[] ordering below.
     .sort((a, b) => a.custcode.localeCompare(b.custcode));

@@ -10,7 +10,7 @@ import { getCreanceAssignmentSummary } from "@/lib/api/creances";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount, formatDate } from "@/lib/format";
-import { Card, ErrorState, Info, Loading, Metric, StatusPill, AccountStatusPill } from "@/components/recovery/recovery-shared";
+import { Card, ErrorState, Info, Loading, Metric, StatusPill } from "@/components/recovery/recovery-shared";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -97,7 +97,6 @@ export function ClientRecoveryPage() {
               <TableHead className="px-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("recovery.custcode")}</TableHead>
               <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("recovery.receivables")}</TableHead>
               <TableHead className="text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("recovery.totalDue")}</TableHead>
-              <TableHead className="px-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("recovery.status")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -106,7 +105,6 @@ export function ClientRecoveryPage() {
                 <TableCell className="px-5 py-3.5"><Link href={`/accounts/${account.id}`} className="font-mono font-semibold text-foreground hover:underline">{account.custcode}</Link></TableCell>
                 <TableCell className="tabular-nums">{account.creanceCount}</TableCell>
                 <TableCell className="text-right font-mono font-bold tabular-nums">{formatAmount(account.total)}</TableCell>
-                <TableCell className="px-5"><AccountStatusPill status={account.status} /></TableCell>
               </TableRow>
             ))}
           </TableBody>

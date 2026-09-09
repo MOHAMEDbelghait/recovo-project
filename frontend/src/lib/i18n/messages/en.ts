@@ -161,12 +161,6 @@ export const en = {
     UNRECOVERED: "Unrecoverable",
     WRITTEN_OFF: "Written off",
   },
-  accountStatus: {
-    ACTIVE: "Active",
-    ACTIVE_WITH_DEBTS: "Active with debts",
-    DEACTIVATED: "Deactivated",
-    changeHint: "You must be an Admin or assigned to a receivable to change this account's status.",
-  },
   writeOff: {
     reasonLabel: "Write-off reason",
     reasonPlaceholder: "Select a reason",
@@ -219,7 +213,7 @@ export const en = {
     trigger: "Import Excel",
     dialogTitle: "Import billing export",
     dialogDescription:
-      "Upload the periodic billing export as .xlsx or .csv. Existing accounts (matched by custcode) are updated in place — their status and assignment are never overwritten.",
+      "Upload the periodic billing export as .xlsx or .csv. Existing accounts (matched by custcode) are updated in place — their assignment is never overwritten.",
     upload: "Upload",
     successToast: "Import finished — {created} created, {updated} updated, {skipped} skipped.",
     failToast: "Import failed. Please try again.",
@@ -497,12 +491,6 @@ export const en = {
     paymentHistory: "Payment history",
     billingReferences: "Billing references",
     billingReferencesHint: "Reference values from the billing export. These are not additional amounts owed beyond the current Total due.",
-    setActiveWithDebts: "Set active with debts",
-    accountStatusUpdated: "Account status updated.",
-    accountStatusInvalid: "The selected account status is invalid.",
-    accountStatusForbidden: "You are not allowed to update this account.",
-    accountStatusNotFound: "This account no longer exists.",
-    accountStatusUpdateFailed: "Unable to update the account status.",
   },
   paymentHistory: {
     title: "Payment history",

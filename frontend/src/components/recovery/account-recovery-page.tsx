@@ -2,52 +2,31 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check } from "lucide-react";
-import { toast } from "sonner";
-import { getAccount, updateAccountStatus } from "@/lib/api/accounts";
+import { useQuery } from "@tanstack/react-query";
+import { getAccount } from "@/lib/api/accounts";
 import { getClient } from "@/lib/api/clients";
 import { getCreanceAssignmentSummary } from "@/lib/api/creances";
 import { AccountPayments } from "@/components/payment/account-payments";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { AccountStatusPill, BillingReferences, Card, ErrorState, Info, Loading, Metric, StatusPill } from "@/components/recovery/recovery-shared";
+import { BillingReferences, Card, ErrorState, Info, Loading, Metric, StatusPill } from "@/components/recovery/recovery-shared";
 import { useLocale } from "@/lib/i18n/locale-context";
-import { useSession } from "@/lib/auth/session-context";
-import { can } from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
 import { formatAmount, formatDate } from "@/lib/format";
-import { ACCOUNT_STATUS, type AccountCreanceItem, type AccountStatus } from "@/types/account";
-import { UserRole } from "@/types/user";
-import { ApiError } from "@/types/api";
+import type { AccountCreanceItem } from "@/types/account";
 
 export function AccountRecoveryPage() {
   const { t } = useLocale();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { user } = useSession();
-  const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ["account", id], queryFn: () => getAccount(id), enabled: Boolean(id) });
   const clientQuery = useQuery({ queryKey: ["client", query.data?.client.id], queryFn: () => getClient(query.data!.client.id), enabled: Boolean(query.data?.client.id) });
   const assignmentSummaryQuery = useQuery({ queryKey: ["creances", "assignment-summary"], queryFn: getCreanceAssignmentSummary });
-  const mutation = useMutation({
-    mutationFn: (status: AccountStatus) => updateAccountStatus(id, status),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["account", id] });
-      queryClient.invalidateQueries({ queryKey: ["clients"] });
-      if (query.data?.client.id) queryClient.invalidateQueries({ queryKey: ["client", query.data.client.id] });
-      toast.success(t("recovery.accountStatusUpdated"));
-    },
-  });
 
   if (query.isLoading) return <Loading />;
   if (!query.data) return <ErrorState message={query.error instanceof Error ? query.error.message : undefined} />;
 
   const account = query.data;
   const client = clientQuery.data;
-  const canUpdateStatus = can(user?.role, "UPDATE_ACCOUNT_STATUS") && (user?.role === UserRole.ADMIN || account.creances.some((creance) => creance.assignedUserId === user?.id));
-  const statusError = mutation.error instanceof ApiError ? mutation.error.status === 400 ? t("recovery.accountStatusInvalid") : mutation.error.status === 403 ? t("recovery.accountStatusForbidden") : mutation.error.status === 404 ? t("recovery.accountStatusNotFound") : mutation.error.message : mutation.error ? t("recovery.accountStatusUpdateFailed") : null;
   const assignedName = (userId: string | null) => assignmentSummaryQuery.data?.find((entry) => entry.userId === userId)?.username ?? t("recovery.unassignedAgent");
   const openItem = (item: AccountCreanceItem) => router.push(`/creances/${item.id}`);
   const headers = [t("recovery.file"), t("recovery.amount"), t("recovery.status"), t("recovery.assigned"), t("recovery.relance")];
@@ -56,7 +35,7 @@ export function AccountRecoveryPage() {
     <div className="space-y-5">
       <div className="text-sm text-muted-foreground"><Link href="/clients" className="text-red-600 hover:underline">{t("recovery.clients")}</Link><span className="mx-2">›</span><Link href={`/clients/${account.client.id}`} className="text-red-600 hover:underline">{account.client.displayName}</Link><span className="mx-2">›</span>{account.custcode}</div>
       <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
-        <div className="flex items-center gap-3"><span className="flex size-11 items-center justify-center rounded-lg bg-red-600 font-bold text-white">A</span><div><h1 className="text-2xl font-bold">{t("recovery.accountTitle", { custcode: account.custcode })}</h1><div className="mt-1">{canUpdateStatus ? <DropdownMenu><DropdownMenuTrigger asChild><button type="button" disabled={mutation.isPending} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><AccountStatusPill status={account.status} /></button></DropdownMenuTrigger><DropdownMenuContent align="start">{ACCOUNT_STATUS.map((status) => <DropdownMenuItem key={status} disabled={mutation.isPending || account.status === status} onSelect={() => mutation.mutate(status)}>{account.status === status && <Check className="size-4" />}<span className={cn(account.status === status && "font-medium")}>{t(`accountStatus.${status}`)}</span></DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu> : <Tooltip><TooltipTrigger asChild><span><AccountStatusPill status={account.status} /></span></TooltipTrigger><TooltipContent>{t("accountStatus.changeHint")}</TooltipContent></Tooltip>}</div>{statusError && <p className="mt-1 text-sm text-destructive">{statusError}</p>}</div></div>
+        <div className="flex items-center gap-3"><span className="flex size-11 items-center justify-center rounded-lg bg-red-600 font-bold text-white">A</span><div><h1 className="text-2xl font-bold">{t("recovery.accountTitle", { custcode: account.custcode })}</h1></div></div>
         <div className="flex flex-wrap gap-3">
           <Metric label={t("recovery.totalDue")} value={formatAmount(account.computedTotal)} accent hint={t("recovery.totalDueHint")} />
           <Metric label={t("recovery.confirmedPayments")} value={formatAmount(account.confirmedPaymentTotal)} hint={t("recovery.paidAmountActiveHint")} />

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { Decimal } from "decimal.js";
 import type { EntityManager } from "typeorm";
-import { Account, type AccountStatus } from "../entities/Account.js";
+import { Account } from "../entities/Account.js";
 import { Client } from "../entities/Client.js";
 import { Creance, type CreanceStatus } from "../entities/Creance.js";
 import { Payment } from "../entities/Payment.js";
@@ -10,7 +10,7 @@ import type { ParsedBillingRow } from "../modules/billing-import/billing-import.
 import { CreancesService } from "../modules/creances/creances.service.js";
 import { AddAccountLifecycleAndCurrentCreanceGuard1788300000000 } from "../migrations/1788300000000_add_account_lifecycle_and_current_creance_guard.js";
 
-const row = (amount = "250.00"): ParsedBillingRow => ({
+const row = (amount = "250.00", unpaidCount = 2): ParsedBillingRow => ({
   rowNumber: 2,
   custcode: "CUST-1",
   nomCompte: "Client",
@@ -22,7 +22,7 @@ const row = (amount = "250.00"): ParsedBillingRow => ({
   cardNum: "CARD-1",
   numRegistre: null,
   totFactureIn: new Decimal(amount),
-  nbreFactureImpayer: 2,
+  nbreFactureImpayer: unpaidCount,
   montantEng: new Decimal(10),
   reasonBlacklist: null,
   commercialCode: null,
@@ -46,10 +46,9 @@ const counters = () => ({
   multiCreanceAccountsFound: 0,
 });
 
-const account = (status: AccountStatus) => ({
+const account = () => ({
   id: "account-1",
   phone: null,
-  status,
 });
 
 const creance = (status: CreanceStatus, id = "current-1") => ({
@@ -102,108 +101,156 @@ describe("billing import account recovery lifecycle", () => {
     vi.spyOn(CreancesService, "guardOneActiveCreancePerAccount").mockResolvedValue();
   });
 
-  test("ACTIVE creates one initialized creance and becomes DEACTIVATED", async () => {
-    accountRepo.findOne.mockResolvedValue(account("ACTIVE"));
+  test("A. Account with no Creance: billing import creates one Creance", async () => {
+    accountRepo.findOne.mockResolvedValue(account());
     creanceRepo.find.mockResolvedValue([]);
 
     await importRow(manager, row(), new Map(), new Map(), counters());
 
-    expect(accountRepo.findOne).toHaveBeenCalledWith(expect.objectContaining({
-      select: expect.objectContaining({ status: true }),
-    }));
+    expect(accountRepo.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ id: true, phone: true }),
+      }),
+    );
     expect(creanceRepo.save).toHaveBeenCalledTimes(1);
-    expect(creanceRepo.create).toHaveBeenCalledWith(expect.objectContaining({
-      status: "PENDING",
-      originalAmount: new Decimal(250),
-      relanceTrackId: "TRACK_D",
-      relanceStepIndex: 0,
-      relanceStepUpdatedAt: null,
-    }));
+    expect(creanceRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "PENDING",
+        originalAmount: new Decimal(250),
+        relanceTrackId: "TRACK_D",
+        relanceStepIndex: 0,
+        relanceStepUpdatedAt: null,
+      }),
+    );
     expect(accountRepo.update).toHaveBeenCalledWith(
       { id: "account-1" },
-      expect.objectContaining({ status: "DEACTIVATED" }),
+      expect.not.objectContaining({ status: expect.any(String) }),
     );
   });
 
-  test.each(["ACTIVE_WITH_DEBTS", "DEACTIVATED"] as const)(
-    "%s updates the current creance without creating another",
-    async (status) => {
-      const current = creance("IN_PROGRESS");
-      accountRepo.findOne.mockResolvedValue(account(status));
-      creanceRepo.find.mockResolvedValue([current]);
+  test("B. Account with active Creance: billing import updates the same Creance ID, does not create another", async () => {
+    const current = creance("IN_PROGRESS");
+    accountRepo.findOne.mockResolvedValue(account());
+    creanceRepo.find.mockResolvedValue([current]);
 
-      await importRow(manager, row("300.00"), new Map(), new Map(), counters());
+    await importRow(manager, row("300.00"), new Map(), new Map(), counters());
 
-      expect(creanceRepo.save).not.toHaveBeenCalled();
-      expect(creanceRepo.update).toHaveBeenCalledTimes(1);
-      expect(creanceRepo.update).toHaveBeenCalledWith(
-        { id: current.id },
-        expect.objectContaining({ amount: new Decimal(300) }),
-      );
-      const update = creanceRepo.update.mock.calls[0][1];
-      expect(update).not.toHaveProperty("originalAmount");
-      expect(update).not.toHaveProperty("status");
-      expect(update).not.toHaveProperty("assignedUserId");
-      expect(update).not.toHaveProperty("relanceTrackId");
-      expect(update).not.toHaveProperty("relanceStepIndex");
-      expect(update).not.toHaveProperty("relanceStepUpdatedAt");
-      expect(accountRepo.update).toHaveBeenCalledWith(
-        { id: "account-1" },
-        expect.objectContaining({ status: "DEACTIVATED" }),
-      );
-    },
-  );
+    expect(creanceRepo.save).not.toHaveBeenCalled();
+    expect(creanceRepo.update).toHaveBeenCalledTimes(1);
+    expect(creanceRepo.update).toHaveBeenCalledWith(
+      { id: current.id },
+      expect.any(Object),
+    );
+  });
 
-  test("ACTIVE with terminal history creates a new cycle without touching history", async () => {
+  test("C. Existing active Creance with changed billing amount: originalAmount becomes the latest billing amount", async () => {
+    const current = creance("IN_PROGRESS");
+    accountRepo.findOne.mockResolvedValue(account());
+    creanceRepo.find.mockResolvedValue([current]);
+
+    await importRow(manager, row("300.00"), new Map(), new Map(), counters());
+
+    expect(creanceRepo.update).toHaveBeenCalledWith(
+      { id: current.id },
+      expect.objectContaining({
+        amount: new Decimal(300),
+        originalAmount: new Decimal(300),
+      }),
+    );
+  });
+
+  test("D. Existing active Creance with changed unpaid invoice count: billing fields are refreshed", async () => {
+    const current = creance("PENDING");
+    accountRepo.findOne.mockResolvedValue(account());
+    creanceRepo.find.mockResolvedValue([current]);
+
+    await importRow(manager, row("250.00", 5), new Map(), new Map(), counters());
+
+    expect(creanceRepo.update).toHaveBeenCalledWith(
+      { id: current.id },
+      expect.objectContaining({
+        unpaidInvoiceCount: 5,
+        amount: new Decimal(250),
+        originalAmount: new Decimal(250),
+      }),
+    );
+  });
+
+  test("E. Existing active Creance: status remains unchanged", async () => {
+    const current = creance("DISPUTED");
+    accountRepo.findOne.mockResolvedValue(account());
+    creanceRepo.find.mockResolvedValue([current]);
+
+    await importRow(manager, row(), new Map(), new Map(), counters());
+
+    const update = creanceRepo.update.mock.calls[0][1];
+    expect(update).not.toHaveProperty("status");
+  });
+
+  test("F. Existing active Creance: assignment remains unchanged", async () => {
+    const current = creance("IN_PROGRESS");
+    accountRepo.findOne.mockResolvedValue(account());
+    creanceRepo.find.mockResolvedValue([current]);
+
+    await importRow(manager, row(), new Map(), new Map(), counters());
+
+    const update = creanceRepo.update.mock.calls[0][1];
+    expect(update).not.toHaveProperty("assignedUserId");
+  });
+
+  test("G. Existing active Creance: relanceTrackId remains unchanged", async () => {
+    const current = creance("IN_PROGRESS");
+    accountRepo.findOne.mockResolvedValue(account());
+    creanceRepo.find.mockResolvedValue([current]);
+
+    await importRow(manager, row(), new Map(), new Map(), counters());
+
+    const update = creanceRepo.update.mock.calls[0][1];
+    expect(update).not.toHaveProperty("relanceTrackId");
+  });
+
+  test("H. Existing active Creance: relanceStepIndex remains unchanged", async () => {
+    const current = creance("IN_PROGRESS");
+    accountRepo.findOne.mockResolvedValue(account());
+    creanceRepo.find.mockResolvedValue([current]);
+
+    await importRow(manager, row(), new Map(), new Map(), counters());
+
+    const update = creanceRepo.update.mock.calls[0][1];
+    expect(update).not.toHaveProperty("relanceStepIndex");
+  });
+
+  test("I. Existing active Creance with historical payments: payment records remain untouched", async () => {
+    const current = creance("IN_PROGRESS");
+    accountRepo.findOne.mockResolvedValue(account());
+    creanceRepo.find.mockResolvedValue([current]);
+
+    await importRow(manager, row(), new Map(), new Map(), counters());
+
+    // Billing refresh never touches the Payment repository or records.
+    expect(manager.getRepository).not.toHaveBeenCalledWith(Payment);
+  });
+
+  test("J. Only terminal Creances exist: billing import creates a new Creance", async () => {
     const historical = creance("PAID", "historical-1");
-    accountRepo.findOne.mockResolvedValue(account("ACTIVE"));
+    accountRepo.findOne.mockResolvedValue(account());
     creanceRepo.find.mockResolvedValue([historical]);
 
     await importRow(manager, row(), new Map(), new Map(), counters());
 
     expect(creanceRepo.save).toHaveBeenCalledTimes(1);
     expect(creanceRepo.update).not.toHaveBeenCalled();
+    expect(creanceRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "PENDING",
+        accountId: "account-1",
+        originalAmount: new Decimal(250),
+      }),
+    );
   });
 
-  test.each(["ACTIVE_WITH_DEBTS", "DEACTIVATED"] as const)(
-    "%s selects the unresolved creance and leaves terminal history untouched",
-    async (status) => {
-      const historical = creance("WRITTEN_OFF", "historical-1");
-      const current = creance("DISPUTED", "current-1");
-      accountRepo.findOne.mockResolvedValue(account(status));
-      creanceRepo.find.mockResolvedValue([historical, current]);
-
-      await importRow(manager, row(), new Map(), new Map(), counters());
-
-      expect(creanceRepo.update).toHaveBeenCalledWith(
-        { id: "current-1" },
-        expect.any(Object),
-      );
-      expect(creanceRepo.update).not.toHaveBeenCalledWith(
-        { id: "historical-1" },
-        expect.any(Object),
-      );
-      expect(creanceRepo.save).not.toHaveBeenCalled();
-    },
-  );
-
-  test.each(["ACTIVE_WITH_DEBTS", "DEACTIVATED"] as const)(
-    "%s without exactly one current creance fails without writes",
-    async (status) => {
-      accountRepo.findOne.mockResolvedValue(account(status));
-      creanceRepo.find.mockResolvedValue([creance("PAID", "historical-1")]);
-
-      await expect(
-        importRow(manager, row(), new Map(), new Map(), counters()),
-      ).rejects.toMatchObject({ statusCode: 409 });
-      expect(accountRepo.update).not.toHaveBeenCalled();
-      expect(creanceRepo.save).not.toHaveBeenCalled();
-      expect(creanceRepo.update).not.toHaveBeenCalled();
-    },
-  );
-
-  test("multiple current creances fail safely without selecting the latest", async () => {
-    accountRepo.findOne.mockResolvedValue(account("DEACTIVATED"));
+  test("K. Multiple active Creances: import fails safely and does not arbitrarily select one", async () => {
+    accountRepo.findOne.mockResolvedValue(account());
     creanceRepo.find.mockResolvedValue([
       creance("PENDING", "current-1"),
       creance("IN_PROGRESS", "current-2"),
@@ -214,28 +261,49 @@ describe("billing import account recovery lifecycle", () => {
     ).rejects.toMatchObject({ statusCode: 409 });
     expect(accountRepo.update).not.toHaveBeenCalled();
     expect(creanceRepo.update).not.toHaveBeenCalled();
+    expect(creanceRepo.save).not.toHaveBeenCalled();
   });
 
-  test("new accounts are created DEACTIVATED with one initialized creance", async () => {
+  test("L. Account.status no longer exists: the import never reads or writes it", async () => {
+    const current = creance("IN_PROGRESS");
+    accountRepo.findOne.mockResolvedValue(account());
+    creanceRepo.find.mockResolvedValue([current]);
+
+    await importRow(manager, row(), new Map(), new Map(), counters());
+
+    expect(accountRepo.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.not.objectContaining({ status: true }),
+      }),
+    );
+    expect(accountRepo.update).toHaveBeenCalledWith(
+      { id: "account-1" },
+      expect.not.objectContaining({ status: expect.any(String) }),
+    );
+  });
+
+  test("M. new accounts are created with one initialized creance and no Account.status", async () => {
     accountRepo.findOne.mockResolvedValue(null);
     clientRepo.findOne.mockResolvedValue({ id: "client-1" });
     accountRepo.save.mockImplementation(async (value) => ({ id: "account-new", phone: null, ...value }));
 
     await importRow(manager, row(), new Map(), new Map(), counters());
 
-    expect(accountRepo.create).toHaveBeenCalledWith(expect.objectContaining({
-      status: "DEACTIVATED",
-    }));
-    expect(creanceRepo.create).toHaveBeenCalledWith(expect.objectContaining({
-      accountId: "account-new",
-      status: "PENDING",
-      originalAmount: new Decimal(250),
-      relanceStepIndex: 0,
-      relanceStepUpdatedAt: null,
-    }));
+    expect(accountRepo.create).toHaveBeenCalledWith(
+      expect.not.objectContaining({ status: expect.any(String) }),
+    );
+    expect(creanceRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: "account-new",
+        status: "PENDING",
+        originalAmount: new Decimal(250),
+        relanceStepIndex: 0,
+        relanceStepUpdatedAt: null,
+      }),
+    );
   });
 
-  test("migration adds a database uniqueness guard for current creances", async () => {
+  test("migration adds a database uniqueness guard for active creances", async () => {
     const queryRunner = { query: vi.fn().mockResolvedValue(undefined) };
 
     await new AddAccountLifecycleAndCurrentCreanceGuard1788300000000().up(
@@ -244,9 +312,6 @@ describe("billing import account recovery lifecycle", () => {
 
     expect(queryRunner.query).toHaveBeenCalledWith(
       expect.stringContaining('CREATE UNIQUE INDEX "UQ_CREANCE_CURRENT_ACCOUNT"'),
-    );
-    expect(queryRunner.query).toHaveBeenCalledWith(
-      expect.stringContaining("'ACTIVE_WITH_DEBTS'"),
     );
   });
 });

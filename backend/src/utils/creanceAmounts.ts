@@ -1,9 +1,9 @@
 import type { Decimal } from "decimal.js";
 
 export interface CreanceAmountBreakdown {
-  /** What the account was invoiced for at créance creation (Creance.originalAmount), before any recovery. */
+  /** The current total unpaid amount reported by the latest billing snapshot (Creance.originalAmount). */
   originalTotal: string;
-  /** What has been paid/recovered since creation. See buildCreanceAmountBreakdown for the status-dependent formula. */
+  /** What has been paid/recovered. See buildCreanceAmountBreakdown for the status-dependent formula. */
   paidAmount: string;
   /** What's still outstanding right now. Status-dependent: payment-ledger for active, billing amount for terminal. */
   remainingAmount: string;
@@ -30,9 +30,10 @@ export interface CreanceAmountBreakdown {
  *     paidAmount = originalAmount - amount (billing-inferred, NOT clamped —
  *     may go negative if new charges push `amount` above `originalAmount`).
  *
- * `originalAmount` is captured ONCE at créance creation (first import of its
- * custcode) and never updated afterward by billing re-imports — see the
- * Creance entity's `originalAmount` column comment.
+ * `originalAmount` is the current total unpaid amount from the latest billing
+ * snapshot. It is set to `amount` when a créance is first created and is
+ * refreshed to the new billing total on every subsequent billing re-import.
+ * Payment records are never modified by a billing refresh.
  *
  * The active-vs-terminal split exists because active recovery cases need a
  * real-time, payment-ledger-accurate outstanding figure, while terminal cases

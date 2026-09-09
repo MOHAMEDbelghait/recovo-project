@@ -3,10 +3,10 @@ import type { CreanceStatus } from "../entities/Creance.js";
 /**
  * ⚠️ ASSUMPTION — NOT A CONFIRMED BUSINESS RULE. ⚠️
  *
- * This rollup is separate from the account's persisted lifecycle `status`.
- * It derives a summary from the account's créance statuses. This constant
- * defines the priority order: the highest-attention status present among an
- * account's créances wins (lowest rank = highest attention).
+ * This rollup derives a summary from the account's créance statuses; the
+ * Account entity has no persisted lifecycle status. This constant defines
+ * the priority order: the highest-attention status present among an account's
+ * créances wins (lowest rank = highest attention).
  *
  * Proposed priority (highest attention first):
  *   LEGAL > DISPUTED > IN_PROGRESS > PROMISED > PENDING > UNRECOVERED > WRITTEN_OFF > PAID

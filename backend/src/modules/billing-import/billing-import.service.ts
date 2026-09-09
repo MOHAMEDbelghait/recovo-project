@@ -144,14 +144,24 @@ const buildPaymentLikelyPayload = (
  * Upserts one row. Runs inside a transaction because an account/client is a
  * multi-table write (rule 15). Idempotency is keyed on Account.custcode.
  *
- * Existing créances (looked up under the matched account) only get their
- * billing-owned fields refreshed — status, assignedUserId, relanceTrackId,
- * relanceStepIndex, relanceStepUpdatedAt, AND originalAmount are never touched.
- * originalAmount is a one-time snapshot set only when a créance is first
- * created (below); re-imports must never overwrite it, or `originalAmount -
- * amount` would stop reflecting genuine payment progress. Account.phone and
- * Client.email are also never touched here — neither exists in the current
- * billing file format.
+ * Billing now works on a CURRENT SNAPSHOT model: every row in the billing
+ * export is the account's unpaid invoices TODAY. For each custcode the import
+ * finds the existing Account, then looks for its current active Creance.
+ *
+ *   - 0 active Creances → create a brand-new Creance.
+ *   - 1 active Creance  → refresh the billing-owned fields of that Creance.
+ *   - >1 active Creances → inconsistent state; fail safely.
+ *
+ * Billing-owned fields refreshed on an active Creance: amount,
+ * originalAmount, unpaidInvoiceCount, engagedAmount, cardNum, blacklistReason,
+ * lastSyncedAt. The following are NEVER touched: id, status,
+ * assignedUserId, relanceTrackId, relanceStepIndex, relanceStepUpdatedAt,
+ * interaction history, documents, payment records, and payment attribution.
+ *
+ * `originalAmount` now means "the current total unpaid amount reported by the
+ * latest billing snapshot for this Creance" and is updated on every refresh.
+ * Account.phone and Client.email are also never touched here — neither exists
+ * in the current billing file format.
  */
 export const importRow = async (
   manager: EntityManager,
@@ -175,6 +185,7 @@ export const importRow = async (
 
   const creanceFields = {
     amount: row.totFactureIn,
+    originalAmount: row.totFactureIn,
     unpaidInvoiceCount: row.nbreFactureImpayer!,
     engagedAmount: row.montantEng ?? new Decimal(0),
     cardNum: row.cardNum,
@@ -184,7 +195,7 @@ export const importRow = async (
 
   const existingAccount = await accountRepo.findOne({
     where: { custcode: row.custcode },
-    select: { id: true, phone: true, status: true },
+    select: { id: true, phone: true },
   });
 
   if (existingAccount) {
@@ -224,23 +235,12 @@ export const importRow = async (
       );
     }
 
-    if (existingAccount.status === "ACTIVE") {
-      if (currentCreances.length !== 0) {
-        throw new AppError(
-          `ACTIVE account ${existingAccount.id} already has a current créance`,
-          409,
-        );
-      }
-
+    if (currentCreances.length === 0) {
       await CreancesService.guardOneActiveCreancePerAccount(existingAccount.id, manager);
-      await accountRepo.update(
-        { id: existingAccount.id },
-        { ...accountRawFields, status: "DEACTIVATED" },
-      );
+      await accountRepo.update({ id: existingAccount.id }, accountRawFields);
       await creanceRepo.save(
         creanceRepo.create({
           ...creanceFields,
-          originalAmount: row.totFactureIn,
           relanceTrackId: selectTrack(row.totFactureIn, Boolean(existingAccount.phone)),
           relanceStepIndex: 0,
           relanceStepUpdatedAt: null,
@@ -254,19 +254,9 @@ export const importRow = async (
       return null;
     }
 
-    if (currentCreances.length !== 1) {
-      throw new AppError(
-        `${existingAccount.status} account ${existingAccount.id} has no current créance`,
-        409,
-      );
-    }
-
     const targetCreance = currentCreances[0];
     const paymentPayload = buildPaymentLikelyPayload(targetCreance, row.totFactureIn);
-    await accountRepo.update(
-      { id: existingAccount.id },
-      { ...accountRawFields, status: "DEACTIVATED" },
-    );
+    await accountRepo.update({ id: existingAccount.id }, accountRawFields);
     await creanceRepo.update({ id: targetCreance.id }, creanceFields);
     counters.accountsUpdated += 1;
     counters.creancesUpdated += 1;
@@ -335,7 +325,6 @@ export const importRow = async (
     accountRepo.create({
       clientId,
       custcode: row.custcode,
-      status: "DEACTIVATED",
       ...accountRawFields,
     }),
   );
@@ -344,9 +333,6 @@ export const importRow = async (
   await creanceRepo.save(
     creanceRepo.create({
       ...creanceFields,
-      // Brand-new account — this créance is also brand new, so
-      // originalAmount is captured here, and only here.
-      originalAmount: row.totFactureIn,
       relanceTrackId: selectTrack(row.totFactureIn, Boolean(newAccount.phone)),
       relanceStepIndex: 0,
       relanceStepUpdatedAt: null,

@@ -15,8 +15,6 @@ export const AUDIT_ACTIONS = {
   CLIENT_CREATED: "CLIENT_CREATED",
   CLIENT_UPDATED: "CLIENT_UPDATED",
 
-  ACCOUNT_STATUS_CHANGED: "ACCOUNT_STATUS_CHANGED",
-
   CREANCE_CREATED: "CREANCE_CREATED",
   CREANCE_STATUS_CHANGED: "CREANCE_STATUS_CHANGED",
   // Fired specifically when a créance transitions TO WRITTEN_OFF, alongside
@@ -25,7 +23,7 @@ export const AUDIT_ACTIONS = {
   CREANCE_REASSIGNED: "CREANCE_REASSIGNED",
   // Fired when a USER deliberately fetches a créance assigned to someone else,
   // so the audit trail records "who looked at whose work". Not fired for list
-  // views, unassigned créances, a user viewing their own, or ADMIN.
+  // views, unassigned, or a user viewing their own, or ADMIN.
   CREANCE_VIEWED_OTHER_USER: "CREANCE_VIEWED_OTHER_USER",
   // Fired once for a bulk assignment operation, with the target user and
   // affected créance IDs in the payload. Avoids creating one audit row per
@@ -33,7 +31,7 @@ export const AUDIT_ACTIONS = {
   BULK_CREANCE_REASSIGNED: "BULK_CREANCE_REASSIGNED",
   // Written by the relance scheduler when a créance's relanceStepIndex moves
   // forward. The audit entry IS the "send" step for now — its payload says
-  // "would have sent via {actor}", nothing is actually transmitted (no
+  // "would have been sent via {actor}", nothing is actually transmitted (no
   // SMS/email/voice provider is wired up in this pass).
   RELANCE_STEP_ADVANCED: "RELANCE_STEP_ADVANCED",
   // Written by the manual override endpoint. Deliberately a different action
