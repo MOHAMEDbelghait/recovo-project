@@ -11,6 +11,8 @@ import { FileUpload } from "@/components/ui/file-upload";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListSkeleton } from "@/components/ui/loading-states";
 import { useLocale } from "@/lib/i18n/locale-context";
+import { useTablePageSize } from "@/hooks/use-table-page-size";
+import { PaginationControls } from "@/components/recovery/recovery-shared";
 import { ApiError } from "@/types/api";
 import { formatBytes, formatDate } from "@/lib/format";
 import type { CreanceDocument } from "@/types/document";
@@ -32,15 +34,19 @@ const fileTypeKey = (contentType: string): MessageKey | null => {
 };
 
 export const CreanceDocuments = ({ creanceId, canUpload = true }: { creanceId: string; canUpload?: boolean }) => {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useTablePageSize("creance-documents", 20);
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const documentsQuery = useQuery({
-    queryKey: ["creance-documents", creanceId],
-    queryFn: () => listCreanceDocuments(creanceId),
+    queryKey: ["creance-documents", creanceId, { page, limit: pageSize }],
+    queryFn: () => listCreanceDocuments(creanceId, { page, limit: pageSize }),
+    enabled: Boolean(creanceId),
   });
   const documents: CreanceDocument[] = documentsQuery.data?.items ?? [];
+  const pagination = documentsQuery.data?.pagination;
 
   const mutation = useMutation({
     mutationFn: (file: File) => uploadCreanceDocument(creanceId, file),
@@ -110,13 +116,13 @@ export const CreanceDocuments = ({ creanceId, canUpload = true }: { creanceId: s
                     ) : (
                       <Badge variant="secondary">{doc.contentType}</Badge>
                     )}
-                    <span>{formatBytes(doc.size)}</span>
+                    <span>{formatBytes(doc.size, locale)}</span>
                     <span>·</span>
                     <span>{formatDate(doc.createdAt)}</span>
                     <span>·</span>
                     <span>{t("creanceDocuments.uploadedBy", { user: uploaderDisplay })}</span>
                   </div>
-                  <Button variant="ghost" size="icon" asChild>
+                  <Button variant="ghost" size="icon" asChild aria-label={t("creanceDocuments.download")}>
                     <a
                       href={creanceDocumentDownloadUrl(creanceId, doc.id, doc.originalFilename)}
                       target="_blank"
@@ -130,6 +136,17 @@ export const CreanceDocuments = ({ creanceId, canUpload = true }: { creanceId: s
             );
           })}
         </ul>
+      )}
+      {pagination && pagination.total > 0 && (
+        <PaginationControls
+          page={pagination.page}
+          pageSize={pageSize}
+          totalPages={pagination.totalPages}
+          hasPrevious={pagination.hasPrevious}
+          hasNext={pagination.hasNext}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+        />
       )}
     </div>
   );

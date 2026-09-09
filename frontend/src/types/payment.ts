@@ -22,6 +22,8 @@ export interface PaymentListItem {
   paymentMethod: string | null;
   paymentImportId: string | null;
   creanceId: string | null;
+  creanceReference: string | null;
+  creanceCardNum: string | null;
   importedAt: string;
   createdAt: string;
 }

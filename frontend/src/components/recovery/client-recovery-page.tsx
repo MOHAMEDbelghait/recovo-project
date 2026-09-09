@@ -10,7 +10,7 @@ import { getCreanceAssignmentSummary } from "@/lib/api/creances";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { resolveNamePair } from "@/lib/client-name";
 import { formatAmount, formatDate } from "@/lib/format";
-import { Card, ErrorState, Info, Loading, Metric, StatusPill, StatusPill as AccountStatusPill } from "@/components/recovery/recovery-shared";
+import { Card, ErrorState, Info, Loading, Metric, StatusPill, AccountStatusPill } from "@/components/recovery/recovery-shared";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -137,7 +137,7 @@ export function ClientRecoveryPage() {
         </div>
         <Table>
           <TableHeader className="bg-muted/45"><TableRow className="hover:bg-transparent">
-            {[t("recovery.account"), t("recovery.file"), t("recovery.amount"), t("recovery.status"), t("recovery.assigned"), t("recovery.dueDate")].map((label) => <TableHead key={label} className={label === t("recovery.amount") ? "text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground" : "text-xs font-semibold uppercase tracking-wide text-muted-foreground"}>{label}</TableHead>)}
+            {[t("recovery.account"), t("recovery.file"), t("recovery.amount"), t("recovery.status"), t("recovery.assigned")].map((label) => <TableHead key={label} className={label === t("recovery.amount") ? "text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground" : "text-xs font-semibold uppercase tracking-wide text-muted-foreground"}>{label}</TableHead>)}
           </TableRow></TableHeader>
           <TableBody>
             {filteredCreances.map((creance) => {
@@ -156,10 +156,9 @@ export function ClientRecoveryPage() {
                 <TableCell className="text-right font-mono font-bold tabular-nums">{formatAmount(creance.amount)}</TableCell>
                 <TableCell><StatusPill status={creance.status} /></TableCell>
                 <TableCell><span className="inline-flex items-center gap-2"><span className="flex size-7 items-center justify-center rounded-full bg-muted text-[10px] font-bold">{agent.slice(0, 2).toUpperCase()}</span><span className="max-w-36 truncate">{agent}</span></span></TableCell>
-                <TableCell className="text-muted-foreground">—</TableCell>
               </TableRow>;
             })}
-            {filteredCreances.length === 0 && <TableRow><TableCell colSpan={6} className="h-24 text-center text-muted-foreground">{t("recovery.noReceivables")}</TableCell></TableRow>}
+            {filteredCreances.length === 0 && <TableRow><TableCell colSpan={5} className="h-24 text-center text-muted-foreground">{t("recovery.noReceivables")}</TableCell></TableRow>}
           </TableBody>
         </Table>
       </Card>

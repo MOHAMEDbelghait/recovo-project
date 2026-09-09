@@ -9,6 +9,7 @@ import { getAccount } from "@/lib/api/accounts";
 import { getClient } from "@/lib/api/clients";
 import { getCreance, getCreanceAssignmentSummary } from "@/lib/api/creances";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
+import { CreancePayments } from "@/components/payment/creance-payments";
 import { CreanceActions, InteractionsPanel } from "@/components/recovery/creance-workflow";
 import {
   ACTION_KEYS,
@@ -166,6 +167,10 @@ export function CreanceRecoveryPage() {
           <Card>
             <h2 className="mb-4 font-semibold">{t("recovery.documents")}</h2>
             <CreanceDocuments creanceId={item.id} canUpload={canWriteAssignedWork} />
+          </Card>
+          <Card>
+            <h2 className="mb-4 font-semibold">{t("paymentHistory.title")}</h2>
+            <CreancePayments creanceId={item.id} />
           </Card>
         </div>
         <aside className="space-y-5">

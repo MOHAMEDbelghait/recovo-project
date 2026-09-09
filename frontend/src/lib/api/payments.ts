@@ -2,8 +2,19 @@ import { apiClient, unwrap, unwrapPaginated } from "@/lib/api/client";
 import type { ListQuery, Paginated } from "@/types/api";
 import type { PaymentImportResult, PaymentListItem } from "@/types/payment";
 
-export const listAccountPayments = async (accountId: string, query: ListQuery = {}): Promise<Paginated<PaymentListItem>> => {
+export interface ListPaymentsQuery extends ListQuery {
+  paymentDateFrom?: string;
+  paymentDateTo?: string;
+  paymentMethod?: string;
+}
+
+export const listAccountPayments = async (accountId: string, query: ListPaymentsQuery = {}): Promise<Paginated<PaymentListItem>> => {
   const response = await apiClient.get(`/accounts/${accountId}/payments`, { params: query });
+  return unwrapPaginated<PaymentListItem>(response);
+};
+
+export const listCreancePayments = async (creanceId: string, query: ListPaymentsQuery = {}): Promise<Paginated<PaymentListItem>> => {
+  const response = await apiClient.get(`/creances/${creanceId}/payments`, { params: query });
   return unwrapPaginated<PaymentListItem>(response);
 };
 

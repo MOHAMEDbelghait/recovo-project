@@ -10,23 +10,33 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { assignCreance, setRelanceStep, updateCreance } from "@/lib/api/creances";
+import { assignCreance, getCreance, setRelanceStep, updateCreance } from "@/lib/api/creances";
 import { createInteraction, listInteractions, updateInteraction } from "@/lib/api/interactions";
 import { listAllUsers } from "@/lib/api/users";
 import { formatAmount, formatDate } from "@/lib/format";
 import { useSession } from "@/lib/auth/session-context";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { cn } from "@/lib/utils";
+import { useTablePageSize } from "@/hooks/use-table-page-size";
+import { PaginationControls } from "@/components/recovery/recovery-shared";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListSkeleton } from "@/components/ui/loading-states";
 import { WRITE_OFF_REASONS, type CreanceDetail, type CreanceStatus, type WriteOffReason } from "@/types/creance";
 import type { Interaction, InteractionType } from "@/types/interaction";
 import { UserRole } from "@/types/user";
 
-const refreshDossier = (queryClient: ReturnType<typeof useQueryClient>, id: string) => {
-  queryClient.invalidateQueries({ queryKey: ["creance", id] });
+const refreshDossier = (
+  queryClient: ReturnType<typeof useQueryClient>,
+  creanceId: string,
+  options?: { interactions?: boolean },
+) => {
+  queryClient.invalidateQueries({ queryKey: ["creance", creanceId] });
   queryClient.invalidateQueries({ queryKey: ["creances"] });
   queryClient.invalidateQueries({ queryKey: ["clients"] });
+  queryClient.invalidateQueries({ queryKey: ["client"] });
+  queryClient.invalidateQueries({ queryKey: ["account"] });
+  queryClient.invalidateQueries({ queryKey: ["creances", "assignment-summary"] });
+  if (options?.interactions) queryClient.invalidateQueries({ queryKey: ["interactions", creanceId] });
 };
 
 const ALLOWED_CREANCE_TRANSITIONS: Readonly<Record<CreanceStatus, readonly CreanceStatus[]>> = {
@@ -142,7 +152,7 @@ export function AssignDialog({ creance, open, onOpenChange }: { creance: Creance
   const [assignedUserId, setAssignedUserId] = useState(creance.assignedUserId ?? "");
   const canAssign = user?.role === UserRole.ADMIN;
   const usersQuery = useQuery({
-    queryKey: ["users", "creance-assignment"],
+    queryKey: ["users", "all"],
     queryFn: listAllUsers,
     enabled: open && canAssign,
   });
@@ -349,7 +359,11 @@ function EditInteractionDialog({ creanceId, interaction }: { creanceId: string; 
   const [promisedDate, setPromisedDate] = useState(interaction.promisedDate?.slice(0, 10) ?? "");
   const mutation = useMutation({
     mutationFn: () => updateInteraction(creanceId, interaction.id, { type, notes: notes.trim(), ...(hasPromise ? { promisedAmount, promisedDate } : {}) }),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["interactions", creanceId] }); setOpen(false); toast.success(t("workflow.interactionUpdated")); },
+    onSuccess: () => {
+      refreshDossier(queryClient, creanceId, { interactions: true });
+      setOpen(false);
+      toast.success(t("workflow.interactionUpdated"));
+    },
     onError: (error) => toast.error(error instanceof Error ? error.message : t("workflow.interactionUpdateFailed")),
   });
   const valid = notes.trim().length > 0 && (!hasPromise || (Number(promisedAmount) > 0 && Boolean(promisedDate)));
@@ -395,7 +409,8 @@ function EditInteractionDialog({ creanceId, interaction }: { creanceId: string; 
 function AddInteractionForm({ creanceId, onClose }: { creanceId: string; onClose: () => void }) {
   const { t } = useLocale();
   const queryClient = useQueryClient();
-  const currentCreance = queryClient.getQueryData<CreanceDetail>(["creance", creanceId]);
+  const currentCreanceQuery = useQuery({ queryKey: ["creance", creanceId], queryFn: () => getCreance(creanceId), enabled: Boolean(creanceId) });
+  const currentCreance = currentCreanceQuery.data;
   const [type, setType] = useState<InteractionType>("CALL");
   const [notes, setNotes] = useState("");
   const [hasPromise, setHasPromise] = useState(false);
@@ -405,8 +420,7 @@ function AddInteractionForm({ creanceId, onClose }: { creanceId: string; onClose
   const mutation = useMutation({
     mutationFn: () => createInteraction(creanceId, { type, notes: notes.trim(), ...(hasPromise ? { promisedAmount, promisedDate } : {}) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["interactions", creanceId] });
-      refreshDossier(queryClient, creanceId);
+      refreshDossier(queryClient, creanceId, { interactions: true });
       onClose();
       toast.success(hasPromise ? t(promiseChangesStatus ? "workflow.interactionAddedWithPromise" : "workflow.interactionAddedPromiseNoStatus") : t("workflow.interactionAdded"));
     },
@@ -451,7 +465,14 @@ export function InteractionsPanel({ creanceId, canAdd = true }: { creanceId: str
   const { user } = useSession();
   const [open, setOpen] = useState(false);
   const [dialogSession, setDialogSession] = useState(0);
-  const query = useQuery({ queryKey: ["interactions", creanceId], queryFn: () => listInteractions(creanceId) });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useTablePageSize("interactions", 20);
+  const query = useQuery({
+    queryKey: ["interactions", creanceId, { page, limit: pageSize }],
+    queryFn: () => listInteractions(creanceId, { page, limit: pageSize }),
+    enabled: Boolean(creanceId),
+  });
+  const pagination = query.data?.pagination;
   const interactionLabel = (value: InteractionType) => t(`workflow.${interactionMessageKey(value)}`);
   return (
     <Dialog open={open} onOpenChange={(value) => { if (value) setDialogSession((s) => s + 1); setOpen(value); }}>
@@ -510,6 +531,17 @@ export function InteractionsPanel({ creanceId, canAdd = true }: { creanceId: str
           );
         })}
       </div>
+      {pagination && pagination.total > 0 && (
+        <PaginationControls
+          page={pagination.page}
+          pageSize={pageSize}
+          totalPages={pagination.totalPages}
+          hasPrevious={pagination.hasPrevious}
+          hasNext={pagination.hasNext}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+        />
+      )}
       <AddInteractionForm key={`interaction-${creanceId}-${dialogSession}`} creanceId={creanceId} onClose={() => setOpen(false)} />
     </Dialog>
   );

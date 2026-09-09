@@ -12,19 +12,26 @@ export const AccountPaymentsParamsSchema = z.object({
 
 export type AccountPaymentsParams = z.infer<typeof AccountPaymentsParamsSchema>;
 
+const dateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
+
 /**
- * Query params for `GET /accounts/:id/payments`. Only the standard
- * page/limit pagination fragment is accepted — payments are immutable and
- * ordered deterministically by paymentDate then createdAt, so no sort or
- * filter options are exposed (rule 8 — keep the surface minimal).
+ * Shared query params for `GET /accounts/:id/payments` and `GET /creances/:id/payments`.
+ * Payments are immutable and ordered deterministically by paymentDate then createdAt.
  */
-export const ListAccountPaymentsQuerySchema = pageSizeSchema;
+export const ListPaymentsQuerySchema = pageSizeSchema.extend({
+  paymentDateFrom: dateStringSchema.optional(),
+  paymentDateTo: dateStringSchema.optional(),
+  paymentMethod: z.enum(["VIREMENT", "CHEQUE"]).optional(),
+});
 
-export type ListAccountPaymentsQuery = z.infer<typeof ListAccountPaymentsQuerySchema>;
+export const ListAccountPaymentsQuerySchema = ListPaymentsQuerySchema;
+
+export type ListPaymentsQuery = z.infer<typeof ListPaymentsQuerySchema>;
+export type ListAccountPaymentsQuery = ListPaymentsQuery;
 
 /**
- * One payment transaction in the account payment-history list. Decimal
- * amounts are serialized as fixed-point strings (rule 19). `paymentDate` is
+ * One payment transaction in the account or créance payment-history list.
+ * Decimal amounts are serialized as fixed-point strings (rule 19). `paymentDate` is
  * a calendar date serialized as `YYYY-MM-DD` (DATE column, UTC midnight).
  */
 export type PaymentListItem = {
@@ -37,6 +44,8 @@ export type PaymentListItem = {
   paymentMethod: string | null;
   paymentImportId: string | null;
   creanceId: string | null;
+  creanceReference: string | null;
+  creanceCardNum: string | null;
   importedAt: Date;
   createdAt: Date;
 };

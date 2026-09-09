@@ -1,11 +1,20 @@
 import { Decimal } from "decimal.js";
+import {
+  LessThanOrEqual,
+  MoreThanOrEqual,
+  Raw,
+  type FindOptionsWhere,
+} from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
 import { Account } from "../../entities/Account.js";
 import { Payment } from "../../entities/Payment.js";
 import { AppError } from "../../utils/AppError.js";
 import { formatDateOnlyRequired } from "../../utils/formatDateOnly.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
-import type { PaymentListItem } from "./payments.types.js";
+import type {
+  ListPaymentsQuery,
+  PaymentListItem,
+} from "./payments.types.js";
 
 const accountRepo = () => AppDataSource.getRepository(Account);
 const paymentRepo = () => AppDataSource.getRepository(Payment);
@@ -36,9 +45,54 @@ const toListItem = (payment: Payment): PaymentListItem => ({
   paymentMethod: payment.paymentMethod,
   paymentImportId: payment.paymentImportId,
   creanceId: payment.creanceId,
+  creanceReference: payment.creance?.reference ?? null,
+  creanceCardNum: payment.creance?.cardNum ?? null,
   importedAt: payment.importedAt,
   createdAt: payment.createdAt,
 });
+
+/**
+ * Parses a YYYY-MM-DD query value into a UTC-midnight Date so date-only
+ * column comparisons are timezone-stable and match the `dateOnlyTransformer`
+ * storage convention.
+ */
+const parseUTCDate = (value: string | undefined): Date | undefined => {
+  if (!value) return undefined;
+  return new Date(`${value}T00:00:00.000Z`);
+};
+
+/**
+ * Builds the common WHERE clause used by account and créance payment lists.
+ */
+const buildPaymentWhere = (
+  parentFilter: { accountId?: string; creanceId?: string },
+  query: ListPaymentsQuery,
+): FindOptionsWhere<Payment> => {
+  const where: FindOptionsWhere<Payment> = parentFilter;
+
+  const paymentDateFrom = parseUTCDate(query.paymentDateFrom);
+  const paymentDateTo = parseUTCDate(query.paymentDateTo);
+
+  if (paymentDateFrom !== undefined && paymentDateTo !== undefined) {
+    where.paymentDate = Raw(
+      (alias) => `${alias} BETWEEN :from AND :to`,
+      { from: paymentDateFrom, to: paymentDateTo },
+    );
+  } else if (paymentDateFrom !== undefined) {
+    where.paymentDate = MoreThanOrEqual(paymentDateFrom);
+  } else if (paymentDateTo !== undefined) {
+    where.paymentDate = LessThanOrEqual(paymentDateTo);
+  }
+
+  if (query.paymentMethod) {
+    where.paymentMethod = Raw(
+      (alias) => `LOWER(${alias}) = LOWER(:value)`,
+      { value: query.paymentMethod },
+    );
+  }
+
+  return where;
+};
 
 /**
  * Lists one Account's confirmed Payment transactions, paginated and ordered
@@ -52,16 +106,17 @@ const toListItem = (payment: Payment): PaymentListItem => ({
  */
 const listForAccount = async (
   accountId: string,
-  page: number,
-  limit: number,
+  query: ListPaymentsQuery,
 ): Promise<{
   items: PaymentListItem[];
   pagination: ReturnType<typeof buildPaginationMeta>;
 }> => {
   await ensureAccountExists(accountId);
 
+  const { page, limit } = query;
   const [payments, total] = await paymentRepo().findAndCount({
-    where: { accountId },
+    where: buildPaymentWhere({ accountId }, query),
+    relations: { creance: true },
     select: {
       id: true,
       amount: true,
@@ -74,6 +129,49 @@ const listForAccount = async (
       creanceId: true,
       importedAt: true,
       createdAt: true,
+      creance: { id: true, reference: true, cardNum: true },
+    },
+    order: { paymentDate: "DESC", createdAt: "DESC" },
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+
+  return {
+    items: payments.map(toListItem),
+    pagination: buildPaginationMeta(page, limit, total),
+  };
+};
+
+/**
+ * Lists one Créance's confirmed Payment transactions, paginated and ordered
+ * by paymentDate DESC then createdAt DESC. Mirrors `listForAccount` but scopes
+ * by `creanceId` and still loads the linked créance reference/cardNum so the
+ * rows are self-describing.
+ */
+const listForCreance = async (
+  creanceId: string,
+  query: ListPaymentsQuery,
+): Promise<{
+  items: PaymentListItem[];
+  pagination: ReturnType<typeof buildPaginationMeta>;
+}> => {
+  const { page, limit } = query;
+  const [payments, total] = await paymentRepo().findAndCount({
+    where: buildPaymentWhere({ creanceId }, query),
+    relations: { creance: true },
+    select: {
+      id: true,
+      amount: true,
+      paymentDate: true,
+      numSerie: true,
+      codCaisse: true,
+      numDoc: true,
+      paymentMethod: true,
+      paymentImportId: true,
+      creanceId: true,
+      importedAt: true,
+      createdAt: true,
+      creance: { id: true, reference: true, cardNum: true },
     },
     order: { paymentDate: "DESC", createdAt: "DESC" },
     skip: (page - 1) * limit,
@@ -171,6 +269,7 @@ const confirmedTotalsForCreanceIds = async (
 
 export const PaymentsService = {
   listForAccount,
+  listForCreance,
   confirmedTotalForAccount,
   confirmedTotalsForCreanceIds,
 };

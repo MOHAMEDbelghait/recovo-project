@@ -110,6 +110,7 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
   // Oracle returns SUM of a decimal column as a string; null only when
   // there are zero payment rows, normalized to "0.00".
   const confirmedPaymentTotal = new Decimal(confirmedPaymentSum?.sum ?? 0).toFixed(2);
+  const remainingAmount = Decimal.max(0, new Decimal(computedTotal).minus(confirmedPaymentTotal)).toFixed(2);
 
   const activeCreanceIds = allCreances
     .filter((creance) => ACTIVE_CREANCE_STATUSES.includes(creance.status))
@@ -171,6 +172,7 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
     computedTotal,
     creanceCount: allCreances.length,
     confirmedPaymentTotal,
+    remainingAmount,
     status: account.status,
     creanceRollupStatus: computeAccountRollupStatus(allCreances.map((c) => c.status)),
     client: {

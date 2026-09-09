@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, ChevronDown, ChevronRight, FileText, TriangleAlert } from "lucide-react";
-import { getAccount } from "@/lib/api/accounts";
+import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 import { listInteractions } from "@/lib/api/interactions";
 import { getCreanceAssignmentSummary, type CreanceAssignmentSummary } from "@/lib/api/creances";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -17,7 +16,7 @@ import { formatAmount, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/lib/i18n/locale-context";
 import type { AccountCreanceItem, AccountDetail, AccountStatus } from "@/types/account";
-import type { ClientAccountSummary, ClientCreanceItem } from "@/types/client";
+import type { ClientCreanceItem } from "@/types/client";
 import type { CreanceStatus, RelanceActionLabel, RelanceActor, RelanceProgressStep } from "@/types/creance";
 import type { MessageKey } from "@/lib/i18n/t";
 
@@ -298,7 +297,7 @@ export function CreanceRows({ items, expandable = false, embedded = false }: { i
     return () => cancelAnimationFrame(frame);
   }, [expanded]);
 
-  const gridCols = "grid-cols-[minmax(140px,1fr)_120px_1fr_minmax(120px,auto)_28px_40px]";
+  const gridCols = "grid-cols-[minmax(140px,1fr)_120px_minmax(140px,1fr)_minmax(120px,auto)_28px_40px]";
 
   const rows = (
     <>
@@ -373,94 +372,8 @@ export function CreanceRows({ items, expandable = false, embedded = false }: { i
     </>
   );
 
-  return embedded ? <div className="overflow-hidden">{rows}</div> : <Card className="overflow-hidden p-0">{rows}</Card>;
-}
-
-export function ClientAccountRow({
-  account,
-  expanded,
-  hasActiveAccount,
-  onToggle,
-}: {
-  account: ClientAccountSummary;
-  expanded: boolean;
-  hasActiveAccount: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useLocale();
-  const accountRef = useRef<HTMLDivElement>(null);
-  const detailsQuery = useQuery({
-    queryKey: ["account", account.id],
-    queryFn: () => getAccount(account.id),
-    enabled: expanded,
-  });
-
-  useEffect(() => {
-    if (!expanded || !detailsQuery.data) return;
-    const frame = requestAnimationFrame(() => {
-      requestAnimationFrame(() => accountRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [detailsQuery.data, expanded]);
-
-  const gridCols = "grid-cols-[minmax(140px,1fr)_90px_minmax(140px,1fr)_120px_28px]";
-
-  return (
-    <div
-      ref={accountRef}
-      className={cn(
-        "scroll-mt-28 border-b border-s-4 border-s-transparent transition-all last:border-b-0",
-        expanded && "border-y border-y-red-200 border-s-red-600 bg-red-50/25 dark:border-y-red-900 dark:bg-red-950/10",
-        hasActiveAccount && !expanded && "opacity-60 hover:opacity-100",
-      )}
-    >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={onToggle}
-        className={cn(
-          "grid w-full items-center gap-4 px-5 py-4 text-start transition-colors hover:bg-red-50/40 dark:hover:bg-red-950/10",
-          gridCols,
-          expanded && "bg-red-50/75 dark:bg-red-950/25",
-        )}
-      >
-        <strong className="font-mono text-sm text-red-600">{account.custcode}</strong>
-        <span className="text-sm">{account.creanceCount}</span>
-        <strong className="text-end font-mono text-sm font-semibold tabular-nums">{formatAmount(account.total)}</strong>
-        <StatusPill status={account.status} />
-        <ChevronDown className={cn("size-4 text-muted-foreground transition-transform duration-200", expanded && "rotate-180 text-red-600")} />
-      </button>
-      {expanded && (
-        <div className="space-y-5 border-t bg-muted/15 px-5 py-5 animate-in fade-in slide-in-from-top-1 duration-200 sm:px-7">
-          {detailsQuery.isLoading && <ListSkeleton rows={4} className="py-2" />}
-          {detailsQuery.isError && <ErrorState message={detailsQuery.error instanceof Error ? detailsQuery.error.message : undefined} />}
-          {detailsQuery.data && (
-            <>
-              <div className="flex items-center gap-2 border-b border-red-100 pb-3 text-sm dark:border-red-950">
-                <span className="size-2 rounded-full bg-red-600" />
-                <span className="font-medium text-muted-foreground">{t("recovery.custcode")}</span>
-                <strong className="font-mono text-red-600">{detailsQuery.data.custcode}</strong>
-              </div>
-              <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
-                <Info label={t("recovery.commercialCode")} value={detailsQuery.data.commercialCode ?? "—"} />
-                <Info label={t("recovery.activation")} value={formatDate(detailsQuery.data.accountActiveDate)} />
-                <Info label={t("recovery.paidInvoices")} value={detailsQuery.data.paidInvoiceCount?.toString() ?? "—"} />
-              </div>
-              <div className="overflow-hidden border-t pt-4">
-                <h3 className="pb-3 font-semibold">
-                  {t("recovery.accountReceivables")}{" "}
-                  <span className="ms-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-600 dark:bg-red-950/40 dark:text-red-300">
-                    {detailsQuery.data.creances.length}
-                  </span>
-                </h3>
-                <CreanceRows items={detailsQuery.data.creances} expandable embedded />
-              </div>
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  const content = <div className="overflow-x-auto">{rows}</div>;
+  return embedded ? content : <Card className="overflow-hidden p-0">{content}</Card>;
 }
 
 export function BillingReferences({ account }: { account: AccountDetail }) {

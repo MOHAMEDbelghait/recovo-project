@@ -70,6 +70,8 @@ export type AccountDetail = {
    * `paidAmount` is billing-inferred (`originalAmount - amount`).
    */
   confirmedPaymentTotal: string;
+  /** `computedTotal - confirmedPaymentTotal`, floored at zero. */
+  remainingAmount: string;
   client: {
     id: string;
     type: ClientType;

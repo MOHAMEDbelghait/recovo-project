@@ -24,3 +24,16 @@ export const minAmountThresholdSchema = z.coerce
     { message: `minAmount must be one of: ${THRESHOLD_LIST}` },
   )
   .optional();
+
+/**
+ * Query-param schema for `maxAmount` — same fixed preset list as `minAmount`,
+ * used as the upper bound of the amount range on `GET /clients` and `GET /creances`.
+ */
+export const maxAmountThresholdSchema = z.coerce
+  .number()
+  .refine(
+    (value): value is AmountFilterThreshold =>
+      (AMOUNT_FILTER_THRESHOLDS as readonly number[]).includes(value),
+    { message: `maxAmount must be one of: ${THRESHOLD_LIST}` },
+  )
+  .optional();

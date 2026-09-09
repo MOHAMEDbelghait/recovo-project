@@ -10,6 +10,7 @@ export interface ListCreancesQuery extends ListQuery {
   wilaya?: string;
   type?: "INDIVIDUAL" | "ORGANIZATION";
   minAmount?: 100000 | 200000 | 500000 | 1000000;
+  maxAmount?: 100000 | 200000 | 500000 | 1000000;
   atFinalStep?: boolean;
   search?: string;
 }

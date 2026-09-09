@@ -48,7 +48,7 @@ export const UserRowActions = ({ user, currentUserId }: { user: User; currentUse
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" disabled={isSelf} title={isSelf ? t("users.cantModifySelf") : undefined}>
+        <Button variant="ghost" size="icon" disabled={isSelf} title={isSelf ? t("users.cantModifySelf") : undefined} aria-label={t("common.actions")}>
           <MoreHorizontal className="size-4" />
         </Button>
       </DropdownMenuTrigger>

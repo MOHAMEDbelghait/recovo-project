@@ -8,6 +8,7 @@ export interface ListClientsQuery extends ListQuery {
   wilaya?: string;
   type?: "INDIVIDUAL" | "ORGANIZATION";
   minAmount?: 100000 | 200000 | 500000 | 1000000;
+  maxAmount?: 100000 | 200000 | 500000 | 1000000;
 }
 
 export const listClients = async (query: ListClientsQuery = {}): Promise<Paginated<ClientSummary>> => {

@@ -1,10 +1,10 @@
 import { Decimal } from "decimal.js";
 import type { SelectQueryBuilder } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
-import { Account } from "../../entities/Account.js";
+import { Account, type AccountStatus } from "../../entities/Account.js";
 import { Client } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
-import { computeAccountRollupStatus } from "../../constants/accountRollupStatus.js";
+
 import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
 import { AppError } from "../../utils/AppError.js";
 import { buildClientSearchPredicate } from "../../utils/search.js";
@@ -106,7 +106,7 @@ const list = async (
   user: UserContext,
   query: ListClientsQuery,
 ): Promise<PaginatedClients> => {
-  const { page, limit, sortBy, order, search, wilaya, type, minAmount } = query;
+  const { page, limit, sortBy, order, search, wilaya, type, minAmount, maxAmount } = query;
 
   let baseQb = clientRepo().createQueryBuilder("client");
   if (!shouldBypassAssignmentScope(user.role)) {
@@ -152,11 +152,14 @@ const list = async (
     rowsQb.addSelect(`client.${column}`, column).addGroupBy(`client.${column}`);
   }
 
-  // minAmount filters on the AGGREGATE computedTotal (SUM of the client's
-  // créance amounts), so it must be a HAVING clause — a plain WHERE can't
-  // reference an aggregate. Applied after the per-client GROUP BY above.
+  // minAmount/maxAmount filters on the AGGREGATE computedTotal (SUM of the
+  // client's créance amounts), so they must be HAVING clauses — a plain WHERE
+  // can't reference an aggregate. Applied after the per-client GROUP BY above.
   if (minAmount !== undefined) {
     rowsQb.having("SUM(cr.amount) >= :minAmount", { minAmount });
+  }
+  if (maxAmount !== undefined) {
+    rowsQb.having("SUM(cr.amount) <= :maxAmount", { maxAmount });
   }
 
   // Count the same logical dataset as the rows query. The rows query inner-joins
@@ -172,6 +175,9 @@ const list = async (
 
   if (minAmount !== undefined) {
     countQb.having("SUM(cr.amount) >= :minAmount", { minAmount });
+  }
+  if (maxAmount !== undefined) {
+    countQb.having("SUM(cr.amount) <= :maxAmount", { maxAmount });
   }
 
   const totalPromise: Promise<number> = countQb
@@ -224,7 +230,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     bypassScope
       ? accountRepo().find({
           where: { clientId },
-          select: { id: true, custcode: true },
+          select: { id: true, custcode: true, status: true },
           order: { custcode: "ASC" },
         })
       : Promise.resolve<Account[]>([]),
@@ -244,7 +250,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
         assignedUserId: true,
         lastSyncedAt: true,
         createdAt: true,
-        account: { id: true, custcode: true },
+        account: { id: true, custcode: true, status: true },
       },
       order: { account: { custcode: "ASC" }, createdAt: "DESC" },
     }),
@@ -259,13 +265,13 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
   // Group the client's créances by account to compute per-account summaries.
   const creancesByAccount = new Map<
     string,
-    { custcode: string; creances: typeof scopedCreances }
+    { custcode: string; status: AccountStatus; creances: typeof scopedCreances }
   >();
   for (const creance of scopedCreances) {
     const accId = creance.account.id;
     let entry = creancesByAccount.get(accId);
     if (!entry) {
-      entry = { custcode: creance.account.custcode, creances: [] };
+      entry = { custcode: creance.account.custcode, status: creance.account.status, creances: [] };
       creancesByAccount.set(accId, entry);
     }
     entry.creances.push(creance);
@@ -278,23 +284,25 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
     ? allAccounts.map((acc) => ({
         id: acc.id,
         custcode: acc.custcode,
+        status: acc.status,
         creances: creancesByAccount.get(acc.id)?.creances ?? [],
       }))
     : Array.from(creancesByAccount.entries()).map(([id, entry]) => ({
         id,
         custcode: entry.custcode,
+        status: entry.status,
         creances: entry.creances,
       }));
 
   const accounts: ClientAccountSummary[] = accountRows
-    .map(({ id, custcode, creances }) => ({
+    .map(({ id, custcode, status, creances }) => ({
       id,
       custcode,
       creanceCount: creances.length,
       total: creances
         .reduce((sum, c) => sum.plus(c.amount), new Decimal(0))
         .toFixed(2),
-      status: computeAccountRollupStatus(creances.map((c) => c.status)),
+      status,
     }))
     // Stable order by custcode — matches the creances[] ordering below.
     .sort((a, b) => a.custcode.localeCompare(b.custcode));

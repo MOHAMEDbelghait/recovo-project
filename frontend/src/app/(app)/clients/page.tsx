@@ -26,16 +26,17 @@ export default function ClientsPage() {
   const [wilaya, setWilaya] = useState("");
   const [clientType, setClientType] = useState<"ALL" | "INDIVIDUAL" | "ORGANIZATION">("ALL");
   const [minAmount, setMinAmount] = useState<"ALL" | "100000" | "200000" | "500000" | "1000000">("ALL");
+  const [maxAmount, setMaxAmount] = useState<"ALL" | "100000" | "200000" | "500000" | "1000000">("ALL");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useTablePageSize("clients", 100);
   const clientsQuery = useQuery({
-    queryKey: ["clients", { page, limit: pageSize, sortBy: "computedTotal", order: "desc", search: query, wilaya, type: clientType, minAmount }],
-    queryFn: () => listClients({ page, limit: pageSize, sortBy: "computedTotal", order: "desc", search: query.trim() || undefined, wilaya: wilaya || undefined, type: clientType === "ALL" ? undefined : clientType, minAmount: minAmount === "ALL" ? undefined : Number(minAmount) as 100000 | 200000 | 500000 | 1000000 }),
+    queryKey: ["clients", { page, limit: pageSize, sortBy: "computedTotal", order: "desc", search: query, wilaya, type: clientType, minAmount, maxAmount }],
+    queryFn: () => listClients({ page, limit: pageSize, sortBy: "computedTotal", order: "desc", search: query.trim() || undefined, wilaya: wilaya || undefined, type: clientType === "ALL" ? undefined : clientType, minAmount: minAmount === "ALL" ? undefined : Number(minAmount) as 100000 | 200000 | 500000 | 1000000, maxAmount: maxAmount === "ALL" ? undefined : Number(maxAmount) as 100000 | 200000 | 500000 | 1000000 }),
   });
 
   const rows = clientsQuery.data?.items ?? [];
-  const activeFilterCount = [wilaya, query.trim(), clientType !== "ALL", minAmount !== "ALL"].filter(Boolean).length;
-  const clearFilters = () => { setQuery(""); setWilaya(""); setClientType("ALL"); setMinAmount("ALL"); setPage(1); };
+  const activeFilterCount = [wilaya, query.trim(), clientType !== "ALL", minAmount !== "ALL", maxAmount !== "ALL"].filter(Boolean).length;
+  const clearFilters = () => { setQuery(""); setWilaya(""); setClientType("ALL"); setMinAmount("ALL"); setMaxAmount("ALL"); setPage(1); };
   const totalClients = clientsQuery.data?.pagination.total ?? rows.length;
 
   useEffect(() => {
@@ -93,7 +94,8 @@ export default function ClientsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Select value={wilaya || "ALL"} onValueChange={(value) => { setWilaya(value === "ALL" ? "" : value); setPage(1); }}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><MapPin className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("clients.wilayaLabel")}:</span><span className="font-semibold">{wilaya || t("clients.allWilayas")}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allWilayas")}</SelectItem>{ALGERIA_WILAYAS.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select>
           <Select value={clientType} onValueChange={(value) => { setClientType(value as typeof clientType); setPage(1); }}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><Building2 className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("clients.typeLabel")}:</span><span className="font-semibold">{clientType === "INDIVIDUAL" ? t("clients.individual") : clientType === "ORGANIZATION" ? t("clients.organization") : t("clients.allTypes")}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allTypes")}</SelectItem><SelectItem value="INDIVIDUAL">{t("clients.individual")}</SelectItem><SelectItem value="ORGANIZATION">{t("clients.organization")}</SelectItem></SelectContent></Select>
-          <Select value={minAmount} onValueChange={(value) => { setMinAmount(value as typeof minAmount); setPage(1); }}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><DollarSign className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("clients.minDebtLabel")}:</span><span className="font-semibold">{minAmount === "ALL" ? t("clients.allAmounts") : `≥ ${Number(minAmount).toLocaleString("en-US")} DZD`}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allAmounts")}</SelectItem><SelectItem value="100000">≥ 100,000 DZD</SelectItem><SelectItem value="200000">≥ 200,000 DZD</SelectItem><SelectItem value="500000">≥ 500,000 DZD</SelectItem><SelectItem value="1000000">≥ 1,000,000 DZD</SelectItem></SelectContent></Select>
+          <Select value={minAmount} onValueChange={(value) => { setMinAmount(value as typeof minAmount); setPage(1); }}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><DollarSign className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("common.minAmount")}:</span><span className="font-semibold">{minAmount === "ALL" ? t("clients.allAmounts") : `≥ ${formatAmount(minAmount)}`}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allAmounts")}</SelectItem><SelectItem value="100000">≥ {formatAmount("100000")}</SelectItem><SelectItem value="200000">≥ {formatAmount("200000")}</SelectItem><SelectItem value="500000">≥ {formatAmount("500000")}</SelectItem><SelectItem value="1000000">≥ {formatAmount("1000000")}</SelectItem></SelectContent></Select>
+          <Select value={maxAmount} onValueChange={(value) => { setMaxAmount(value as typeof maxAmount); setPage(1); }}><SelectTrigger className={pillTrigger}><span className="flex items-center gap-1.5"><DollarSign className="size-4 text-muted-foreground" /><span className="text-muted-foreground">{t("common.maxAmount")}:</span><span className="font-semibold">{maxAmount === "ALL" ? t("clients.allAmounts") : `≤ ${formatAmount(maxAmount)}`}</span></span></SelectTrigger><SelectContent position="popper"><SelectItem value="ALL">{t("clients.allAmounts")}</SelectItem><SelectItem value="100000">≤ {formatAmount("100000")}</SelectItem><SelectItem value="200000">≤ {formatAmount("200000")}</SelectItem><SelectItem value="500000">≤ {formatAmount("500000")}</SelectItem><SelectItem value="1000000">≤ {formatAmount("1000000")}</SelectItem></SelectContent></Select>
         </div>
       </div>
 
@@ -110,27 +112,29 @@ export default function ClientsPage() {
         <div className="space-y-2">{Array.from({ length: 8 }).map((_, index) => <Skeleton key={index} className="h-16 w-full" />)}</div>
       ) : (
         <section className="overflow-hidden rounded-xl border bg-card shadow-sm shadow-slate-950/[0.02]">
-          <div className="grid grid-cols-[minmax(280px,1fr)_110px_160px_130px_130px_24px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <span>{t("clients.title")}</span><span>{t("recovery.accounts")}</span><span>{t("clients.totalOwed")} ↓</span><span>{t("clients.wilayaLabel")}</span><span>{t("clients.since")}</span><span />
+          <div className="overflow-x-auto">
+            <div className="grid grid-cols-[minmax(280px,1fr)_110px_160px_130px_130px_24px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <span>{t("clients.title")}</span><span>{t("recovery.accounts")}</span><span>{t("clients.totalOwed")} ↓</span><span>{t("clients.wilayaLabel")}</span><span>{t("clients.since")}</span><span />
+            </div>
+            {rows.length === 0 && <div className="p-12 text-center text-sm text-muted-foreground">{t("clients.noMatch")}</div>}
+            {rows.map((client) => {
+              const [name, secondaryName] = resolveNamePair(client);
+              const displayName = [name, secondaryName === "—" ? "" : secondaryName].filter(Boolean).join(" ");
+              return (
+                <Link key={client.id} data-client-id={client.id} href={`/clients/${client.id}`} onClick={() => rememberScrollPosition(client.id)} className="grid grid-cols-[minmax(280px,1fr)_110px_160px_130px_130px_24px] items-center gap-3 border-b px-4 py-3.5 transition last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-red-600 font-bold text-white">{displayName.charAt(0).toUpperCase()}</span>
+                    <div className="min-w-0"><div className="truncate text-sm font-semibold">{displayName}</div><div className="truncate text-[11px] text-muted-foreground">{client.type === "ORGANIZATION" ? t("clients.organization") : t("clients.individual")}</div></div>
+                  </div>
+                  <span className="w-fit rounded-full bg-muted px-2.5 py-1 text-xs font-semibold">{client.accountCount}</span>
+                  <span className="font-mono text-sm font-semibold">{formatAmount(client.computedTotal)}</span>
+                  <span className="text-sm text-muted-foreground">{client.wilaya ?? "—"}</span>
+                  <span className="text-sm text-muted-foreground">{formatDate(client.createdAt)}</span>
+                  <ChevronRight className="size-4 text-muted-foreground" />
+                </Link>
+              );
+            })}
           </div>
-          {rows.length === 0 && <div className="p-12 text-center text-sm text-muted-foreground">{t("clients.noMatch")}</div>}
-          {rows.map((client) => {
-            const [name, secondaryName] = resolveNamePair(client);
-            const displayName = [name, secondaryName === "—" ? "" : secondaryName].filter(Boolean).join(" ");
-            return (
-              <Link key={client.id} data-client-id={client.id} href={`/clients/${client.id}`} onClick={() => rememberScrollPosition(client.id)} className="grid grid-cols-[minmax(280px,1fr)_110px_160px_130px_130px_24px] items-center gap-3 border-b px-4 py-3.5 transition last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-red-600 font-bold text-white">{displayName.charAt(0).toUpperCase()}</span>
-                  <div className="min-w-0"><div className="truncate text-sm font-semibold">{displayName}</div><div className="truncate text-[11px] text-muted-foreground">{client.type === "ORGANIZATION" ? t("clients.organization") : t("clients.individual")}</div></div>
-                </div>
-                <span className="w-fit rounded-full bg-muted px-2.5 py-1 text-xs font-semibold">{client.accountCount}</span>
-                <span className="font-mono text-sm font-semibold">{formatAmount(client.computedTotal)}</span>
-                <span className="text-sm text-muted-foreground">{client.wilaya ?? "—"}</span>
-                <span className="text-sm text-muted-foreground">{formatDate(client.createdAt)}</span>
-                <ChevronRight className="size-4 text-muted-foreground" />
-              </Link>
-            );
-          })}
         </section>
       )}
       {clientsQuery.data && clientsQuery.data.pagination.total > 0 && (

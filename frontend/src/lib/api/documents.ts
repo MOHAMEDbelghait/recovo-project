@@ -11,8 +11,13 @@ export const uploadCreanceDocument = async (creanceId: string, file: File): Prom
   return unwrap<CreanceDocument>(response);
 };
 
-export const listCreanceDocuments = async (creanceId: string): Promise<Paginated<CreanceDocument>> => {
-  const response = await apiClient.get(`/creances/${creanceId}/documents`, { params: { page: 1, limit: 100 } });
+export const listCreanceDocuments = async (
+  creanceId: string,
+  params?: { page?: number; limit?: number },
+): Promise<Paginated<CreanceDocument>> => {
+  const response = await apiClient.get(`/creances/${creanceId}/documents`, {
+    params: { page: params?.page ?? 1, limit: params?.limit ?? 100 },
+  });
   return unwrapPaginated<CreanceDocument>(response);
 };
 

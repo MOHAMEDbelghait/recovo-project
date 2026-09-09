@@ -2,7 +2,7 @@ import type { Response } from "express";
 import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { sendPaginated } from "../../utils/pagination.js";
 import { PaymentsService } from "./payments.service.js";
-import type { ListAccountPaymentsQuery } from "./payments.types.js";
+import type { ListPaymentsQuery } from "./payments.types.js";
 
 /**
  * GET /api/accounts/:id/payments
@@ -11,11 +11,10 @@ import type { ListAccountPaymentsQuery } from "./payments.types.js";
  */
 export const listForAccount = async (req: AuthRequest, res: Response) => {
   const accountId = req.params.id as string;
-  const { page, limit } = req.query as unknown as ListAccountPaymentsQuery;
+  const query = req.query as unknown as ListPaymentsQuery;
   const { items, pagination } = await PaymentsService.listForAccount(
     accountId,
-    page,
-    limit,
+    query,
   );
   sendPaginated(res, items, pagination.page, pagination.limit, pagination.total);
 };

@@ -2,8 +2,13 @@ import { apiClient, unwrap, unwrapPaginated } from "@/lib/api/client";
 import type { Paginated } from "@/types/api";
 import type { Interaction, InteractionType } from "@/types/interaction";
 
-export const listInteractions = async (creanceId: string): Promise<Paginated<Interaction>> => {
-  const response = await apiClient.get(`/creances/${creanceId}/interactions`, { params: { page: 1, limit: 100 } });
+export const listInteractions = async (
+  creanceId: string,
+  params?: { page?: number; limit?: number },
+): Promise<Paginated<Interaction>> => {
+  const response = await apiClient.get(`/creances/${creanceId}/interactions`, {
+    params: { page: params?.page ?? 1, limit: params?.limit ?? 100 },
+  });
   return unwrapPaginated<Interaction>(response);
 };
 

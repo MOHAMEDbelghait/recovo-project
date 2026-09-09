@@ -4,6 +4,7 @@ import type { AuthRequest } from "../../middlewares/auth.middleware.js";
 import { sendPaginated } from "../../utils/pagination.js";
 import { CreancesService } from "./creances.service.js";
 import { CreancesExportService } from "./creances.export.service.js";
+import { PaymentsService } from "../payments/payments.service.js";
 import {
   AssignCreanceSchema,
   type UpdateCreanceInput,
@@ -11,6 +12,7 @@ import {
   type BulkAssignCreanceInput,
 } from "./creances.types.js";
 import type { ListCreancesQuery, ExportCreancesQuery } from "./creances.types.js";
+import type { ListPaymentsQuery } from "../payments/payments.types.js";
 
 export const list = async (req: AuthRequest, res: Response) => {
   // Query params are already validated + coerced by the validateQuery
@@ -101,4 +103,26 @@ export const exportCreances = async (req: AuthRequest, res: Response) => {
     query,
     res as unknown as Writable,
   );
+};
+
+/**
+ * GET /api/creances/:id/payments
+ * Paginated, read-only list of one Créance's confirmed Payment transactions.
+ * Visibility follows the broad-read créance detail policy (rule 7); scoping is
+ * enforced by `CreancesService.canReadCreance`.
+ */
+export const payments = async (req: AuthRequest, res: Response) => {
+  const creanceId = req.params.id as string;
+  const canRead = await CreancesService.canReadCreance(req.user!, creanceId);
+  if (!canRead) {
+    res.status(404).json({ success: false, message: "Créance not found" });
+    return;
+  }
+
+  const query = req.query as unknown as ListPaymentsQuery;
+  const { items, pagination } = await PaymentsService.listForCreance(
+    creanceId,
+    query,
+  );
+  sendPaginated(res, items, pagination.page, pagination.limit, pagination.total);
 };

@@ -68,7 +68,7 @@ describe("PaymentsService.listForAccount", () => {
     ];
     paymentRepo.findAndCount.mockResolvedValue([payments, 3]);
 
-    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+    const result = await PaymentsService.listForAccount("acc-1", { page: 1, limit: 20 });
 
     expect(result.items).toHaveLength(3);
     expect(result.pagination.total).toBe(3);
@@ -82,7 +82,7 @@ describe("PaymentsService.listForAccount", () => {
     accountRepo.findOne.mockResolvedValue({ id: "acc-1" });
     paymentRepo.findAndCount.mockResolvedValue([[], 0]);
 
-    const result = await PaymentsService.listForAccount("acc-1", 2, 10);
+    const result = await PaymentsService.listForAccount("acc-1", { page: 2, limit: 10 });
 
     expect(result.pagination.page).toBe(2);
     expect(result.pagination.limit).toBe(10);
@@ -101,7 +101,7 @@ describe("PaymentsService.listForAccount", () => {
     accountRepo.findOne.mockResolvedValue({ id: "acc-1" });
     paymentRepo.findAndCount.mockResolvedValue([[], 0]);
 
-    await PaymentsService.listForAccount("acc-1", 1, 20);
+    await PaymentsService.listForAccount("acc-1", { page: 1, limit: 20 });
 
     expect(paymentRepo.findAndCount).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -124,7 +124,7 @@ describe("PaymentsService.listForAccount", () => {
       1,
     ]);
 
-    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+    const result = await PaymentsService.listForAccount("acc-1", { page: 1, limit: 20 });
 
     expect(result.items[0]!.amount).toBe("1234.56");
     expect(typeof result.items[0]!.amount).toBe("string");
@@ -137,7 +137,7 @@ describe("PaymentsService.listForAccount", () => {
       1,
     ]);
 
-    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+    const result = await PaymentsService.listForAccount("acc-1", { page: 1, limit: 20 });
 
     expect(result.items[0]!.creanceId).toBe("50000000-0000-0000-0000-000000000001");
   });
@@ -149,7 +149,7 @@ describe("PaymentsService.listForAccount", () => {
       1,
     ]);
 
-    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+    const result = await PaymentsService.listForAccount("acc-1", { page: 1, limit: 20 });
 
     expect(result.items[0]!.creanceId).toBeNull();
   });
@@ -169,7 +169,7 @@ describe("PaymentsService.listForAccount", () => {
     ];
     paymentRepo.findAndCount.mockResolvedValue([payments, 3]);
 
-    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+    const result = await PaymentsService.listForAccount("acc-1", { page: 1, limit: 20 });
 
     expect(result.items[0]!.creanceId).toBe("50000000-0000-0000-0000-000000000001");
     expect(result.items[1]!.creanceId).toBe("60000000-0000-0000-0000-000000000001");
@@ -183,7 +183,7 @@ describe("PaymentsService.listForAccount", () => {
       1,
     ]);
 
-    const result = await PaymentsService.listForAccount("acc-1", 1, 20);
+    const result = await PaymentsService.listForAccount("acc-1", { page: 1, limit: 20 });
 
     // The service should not query Creance or otherwise derive a new value;
     // it simply passes through the persisted Payment.creanceId.

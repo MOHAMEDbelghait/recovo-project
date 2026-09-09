@@ -1,3 +1,4 @@
+import type { AccountStatus } from "@/types/account";
 import type { CreanceStatus } from "@/types/creance";
 
 /** Mirrors backend/src/entities/Client.ts. */
@@ -27,7 +28,7 @@ export interface ClientAccountSummary {
   custcode: string;
   creanceCount: number;
   total: string;
-  status: import("@/types/creance").CreanceStatus | null;
+  status: AccountStatus;
 }
 
 export interface ClientCreanceItem {

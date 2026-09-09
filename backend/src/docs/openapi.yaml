@@ -1226,6 +1226,7 @@ paths:
             scoping using AND semantics.
         - $ref: "#/components/parameters/ClientTypeFilter"
         - $ref: "#/components/parameters/MinAmountFilter"
+        - $ref: "#/components/parameters/MaxAmountFilter"
       responses:
         "200":
           description: Page of clients with computed totals.
@@ -1488,6 +1489,30 @@ paths:
             maximum: 100
             default: 20
           description: Out-of-range values are clamped, not rejected.
+        - name: paymentDateFrom
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+            example: "2026-08-01"
+          description: Filter payments on or after this date (YYYY-MM-DD).
+        - name: paymentDateTo
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+            example: "2026-08-31"
+          description: Filter payments on or before this date (YYYY-MM-DD).
+        - name: paymentMethod
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [VIREMENT, CHEQUE]
+            example: "VIREMENT"
+          description: Exact case-insensitive filter by payment method. Only VIREMENT or CHEQUE are supported.
       responses:
         "200":
           description: Paginated list of the account's payment transactions.
@@ -1527,6 +1552,88 @@ paths:
                 status: error
                 message: "Account not found"
                 requestId: "4eb7c24d-15f2-4a51-94ea-f322bbc35c0e"
+
+  /creances/{id}/payments:
+    get:
+      tags: [Créances]
+      summary: List one créance's confirmed payment transactions
+      description: >
+        Paginated, read-only list of the confirmed Payment transactions
+        linked to this créance. Mirrors `GET /accounts/{id}/payments` but
+        scoped by the créance's `creanceId` snapshot.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CreanceId"
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: paymentDateFrom
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+            example: "2026-08-01"
+        - name: paymentDateTo
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+            example: "2026-08-31"
+        - name: paymentMethod
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [VIREMENT, CHEQUE]
+            example: "VIREMENT"
+          description: Exact case-insensitive filter by payment method. Only VIREMENT or CHEQUE are supported.
+      responses:
+        "200":
+          description: Paginated list of the créance's payment transactions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PaymentListItem"
+                  pagination:
+                    $ref: "#/components/schemas/Pagination"
+        "400":
+          description: The `id` path param is not a valid UUID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No créance with this id exists or the caller cannot access it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /creances:
     get:
@@ -1634,6 +1741,7 @@ paths:
             semantics.
         - $ref: "#/components/parameters/ClientTypeFilter"
         - $ref: "#/components/parameters/MinAmountFilter"
+        - $ref: "#/components/parameters/MaxAmountFilter"
         - name: sortBy
           in: query
           required: false
@@ -1788,6 +1896,7 @@ paths:
             semantics.
         - $ref: "#/components/parameters/ClientTypeFilter"
         - $ref: "#/components/parameters/MinAmountFilter"
+        - $ref: "#/components/parameters/MaxAmountFilter"
         - name: sortBy
           in: query
           required: false
@@ -3382,6 +3491,19 @@ components:
         filters the aggregate `computedTotal` (SUM of the client's créance
         amounts); on `GET /creances` it filters the créance's own `amount`.
 
+    MaxAmountFilter:
+      name: maxAmount
+      in: query
+      required: false
+      schema:
+        type: integer
+        enum: [100000, 200000, 500000, 1000000]
+      description: >
+        "Amount at most X" facet filter — same fixed preset list as
+        `minAmount`. Combines with `minAmount` to form an amount range.
+        On `GET /clients` this filters the aggregate `computedTotal`; on
+        `GET /creances` it filters the créance's own `amount`.
+
     ClientTypeFilter:
       name: type
       in: query
@@ -3937,6 +4059,12 @@ components:
             (payment ledger vs billing) are never automatically reconciled.
             No mutable `totalPaid` column is stored on Account.
           example: "15000.00"
+        remainingAmount:
+          type: string
+          description: >
+            `computedTotal - confirmedPaymentTotal`, floored at zero.
+            The outstanding balance not yet covered by confirmed payments.
+          example: "5000.00"
         status:
           type: string
           enum: [ACTIVE, ACTIVE_WITH_DEBTS, DEACTIVATED]
@@ -3971,7 +4099,8 @@ components:
         [id, custcode, commercialCode, csGroup, accountActiveDate,
          totalFactureRaw, totalFactureDp, totalFactureCo, paidInvoiceCount,
          totalGcRaw, createdAt, updatedAt, computedTotal, creanceCount,
-         confirmedPaymentTotal, status, creanceRollupStatus, client, creances]
+         confirmedPaymentTotal, remainingAmount, status, creanceRollupStatus,
+         client, creances]
 
     Creance:
       type: object
@@ -4726,10 +4855,10 @@ components:
     PaymentListItem:
       type: object
       description: >
-        One confirmed payment transaction in the account payment-history list
-        (`GET /accounts/{id}/payments`). Payments are immutable — there is no
-        update or delete path. `amount` is serialized as a fixed-point string
-        (rule 19). `paymentDate` is a calendar date serialized as
+        One confirmed payment transaction in the account or créance payment-history list
+        (`GET /accounts/{id}/payments` and `GET /creances/{id}/payments`). Payments are
+        immutable — there is no update or delete path. `amount` is serialized as a
+        fixed-point string (rule 19). `paymentDate` is a calendar date serialized as
         `YYYY-MM-DD` (DATE column, UTC midnight). `creanceId` is the active
         créance id snapshot persisted at import time — null when no active
         créance existed when the payment was imported.
@@ -4761,8 +4890,8 @@ components:
           example: "00742"
         paymentMethod:
           type: [string, "null"]
-          description: Raw payment-method label from the source.
-          example: "ESPECES"
+          description: Raw payment-method label from the source. Only VIREMENT or CHEQUE are expected.
+          example: "VIREMENT"
         paymentImportId:
           type: string
           format: uuid
@@ -4779,6 +4908,14 @@ components:
             créance existed at import time. Enables query-time per-créance
             paid/remaining calculations for active créances.
           example: "00000000-0000-0000-0000-000000000001"
+        creanceReference:
+          type: [string, "null"]
+          description: Reference of the linked créance, if loaded from the account payment list.
+          example: "REF-2026-001"
+        creanceCardNum:
+          type: [string, "null"]
+          description: Card number of the linked créance, if loaded from the account payment list.
+          example: "CARD-001"
         importedAt:
           type: string
           format: date-time
@@ -4790,7 +4927,8 @@ components:
           example: "2026-08-24T10:00:00.000Z"
       required:
         [id, amount, paymentDate, numSerie, codCaisse, numDoc, paymentMethod,
-         paymentImportId, creanceId, importedAt, createdAt]
+         paymentImportId, creanceId, creanceReference, creanceCardNum,
+         importedAt, createdAt]
 
     PaymentImportResult:
       type: object

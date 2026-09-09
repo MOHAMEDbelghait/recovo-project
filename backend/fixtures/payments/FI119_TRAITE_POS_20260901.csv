@@ -1,0 +1,5 @@
+﻿grand_compte,NOM_COMPTE,msisdn_client,num_serie,date_payment,wos,cod_caisse,num_doc,libelle,mnt_timbre,Produit,Situation,montant_payer
+GC200001,Ahmed Benali,0555123456,SN0001,01/09/2026,A,C001,00042,Cash,5.00,Postpaid,Paid,450.00
+GC200002,Fatima Zohra,0666987452,SN0002,01/09/2026,A,C002,00043,Check,,Postpaid,Paid,175.50
+GC200003,Said Merabet,0777123456,SN0003,01/09/2026,A,C003,00044,Transfer,,Postpaid,Paid,750.00
+GC200004,Karim Boukhalfa,0555000000,SN0004,01/09/2026,A,C004,00045,Check,,Postpaid,Paid,200.00

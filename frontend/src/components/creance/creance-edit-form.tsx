@@ -25,7 +25,12 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: CreanceFull; c
     mutationFn: () => updateCreance(creance.id, { status, blacklistReason: blacklistReason || null, ...(status === "WRITTEN_OFF" && writeOffReason ? { writeOffReason } : {}) }),
     onSuccess: () => {
       toast.success(t("creanceEdit.updatedToast"));
+      queryClient.invalidateQueries({ queryKey: ["creance", creance.id] });
+      queryClient.invalidateQueries({ queryKey: ["creances"] });
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["client", clientId] });
+      queryClient.invalidateQueries({ queryKey: ["account", creance.accountId] });
+      queryClient.invalidateQueries({ queryKey: ["creances", "assignment-summary"] });
     },
   });
 

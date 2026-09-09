@@ -18,6 +18,7 @@ import {
   SetRelanceStepSchema,
   UpdateCreanceSchema,
 } from "./creances.types.js";
+import { ListPaymentsQuerySchema } from "../payments/payments.types.js";
 
 import { filesRoutes } from "../files/files.routes.js";
 
@@ -76,6 +77,14 @@ router.patch(
 router.get(
   "/assignment-summary",
   CreancesController.assignmentSummary,
+);
+
+// GET /api/creances/:id/payments
+router.get(
+  "/:id/payments",
+  validateParams(CreanceIdParamsSchema),
+  validateQuery(ListPaymentsQuerySchema),
+  CreancesController.payments,
 );
 
 // GET /api/creances/:id

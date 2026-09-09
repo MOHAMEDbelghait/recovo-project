@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { CLIENT_TYPE, type ClientType } from "../../entities/Client.js";
+import { type AccountStatus } from "../../entities/Account.js";
 import type { CreanceStatus } from "../../entities/Creance.js";
 import type { CreanceSummaryItem } from "../../types/creanceSummary.js";
 import { pageSizeSchema } from "../../utils/pagination.js";
-import { minAmountThresholdSchema } from "../../constants/amountFilters.js";
+import { minAmountThresholdSchema, maxAmountThresholdSchema } from "../../constants/amountFilters.js";
 
 export const CLIENT_SORT_FIELDS = ["name", "computedTotal", "wilaya", "createdAt"] as const;
 export type ClientSortField = (typeof CLIENT_SORT_FIELDS)[number];
@@ -18,6 +19,7 @@ export const ListClientsQuerySchema = pageSizeSchema.extend({
   // client's créance amounts) — see constants/amountFilters.ts for the fixed
   // threshold list shared with GET /creances.
   minAmount: minAmountThresholdSchema,
+  maxAmount: maxAmountThresholdSchema,
 });
 
 export type ListClientsQuery = z.infer<typeof ListClientsQuerySchema>;
@@ -62,8 +64,8 @@ export type ClientAccountSummary = {
   creanceCount: number;
   /** SUM of this account's créance amounts, serialized as a fixed-point string. */
   total: string;
-  /** Derived rollup status — see ACCOUNT_ROLLUP_STATUS_PRIORITY. */
-  status: CreanceStatus | null;
+  /** Account status from the Account entity (not the creance rollup). */
+  status: AccountStatus;
 };
 
 /**

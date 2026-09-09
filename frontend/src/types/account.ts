@@ -40,6 +40,7 @@ export interface AccountDetail {
   updatedAt: string;
   computedTotal: string;
   confirmedPaymentTotal: string;
+  remainingAmount: string;
   creanceCount: number;
   status: AccountStatus;
   creanceRollupStatus: CreanceStatus | null;
