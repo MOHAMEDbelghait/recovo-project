@@ -2,8 +2,10 @@ import { Not, In } from "typeorm";
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import { RELANCE_EXCLUDED_STATUSES } from "../../constants/relance.js";
-import type { ActorType, RelanceActionLabel } from "../../constants/relance.js";
+import { RELANCE_EXCLUDED_STATUSES, ActorType, RELANCE_ACTION_LABELS } from "../../constants/relance.js";
+import type { RelanceActionLabel, RelanceTrackStep } from "../../constants/relance.js";
+import { RecoveryProcessStatus } from "../../constants/recoveryProcess.js";
+import { RecoveryProcess } from "../../entities/RecoveryProcess.js";
 import { Creance } from "../../entities/Creance.js";
 import { NotificationType } from "../../entities/Notification.js";
 import { User, UserRole } from "../../entities/User.js";
@@ -16,7 +18,7 @@ import { PaymentsService } from "../payments/payments.service.js";
 import { audit } from "../../utils/auditLogger.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { logger } from "../../utils/logger.js";
-import { computeTargetStep, daysSince, TRACK_ID_TO_LETTER } from "./relance-scheduler.helpers.js";
+import { computeTargetStep, daysSince } from "./relance-scheduler.helpers.js";
 import type {
   RelanceActor,
   RelanceAuditPayload,
@@ -24,8 +26,63 @@ import type {
   RelanceTrackBreakdown,
 } from "./relance-scheduler.types.js";
 
+const DEFAULT_PROCESS_NAME = "Default Recovery";
+
 const creanceRepo = () => AppDataSource.getRepository(Creance);
 const userRepo = () => AppDataSource.getRepository(User);
+
+interface VersionRuntime {
+  versionId: string;
+  trackLetter: string;
+  steps: RelanceTrackStep[];
+}
+
+const isValidActionLabel = (value: string): value is RelanceActionLabel =>
+  RELANCE_ACTION_LABELS.includes(value as RelanceActionLabel);
+
+const isValidActor = (value: string): value is ActorType =>
+  Object.values(ActorType).includes(value as ActorType);
+
+const buildVersionRuntime = async (): Promise<Map<string, VersionRuntime>> => {
+  const process = await AppDataSource.getRepository(RecoveryProcess).findOne({
+    where: { name: DEFAULT_PROCESS_NAME, status: RecoveryProcessStatus.ACTIVE },
+    relations: { versions: { steps: true } },
+  });
+
+  const runtime = new Map<string, VersionRuntime>();
+  if (!process) {
+    logger.warn("Relance scheduler: default recovery process not found");
+    return runtime;
+  }
+
+  const sortedVersions = [...process.versions].sort((a, b) => a.versionNumber - b.versionNumber);
+  for (const [idx, version] of sortedVersions.entries()) {
+    const trackLetter = String.fromCharCode(65 + idx); // A, B, C, D
+    const steps = version.steps
+      .sort((a, b) => a.stepIndex - b.stepIndex)
+      .map((step): RelanceTrackStep => {
+        const config = step.actionConfig ? (JSON.parse(step.actionConfig) as Record<string, unknown>) : {};
+        const actionLabel =
+          typeof config.legacyActionLabel === "string" && isValidActionLabel(config.legacyActionLabel)
+            ? config.legacyActionLabel
+            : "COLLECT_DATA_DES";
+        const actor =
+          typeof config.legacyActor === "string" && isValidActor(config.legacyActor)
+            ? config.legacyActor
+            : ActorType.BDC;
+        return {
+          stepIndex: step.stepIndex,
+          daysSinceCreation: step.durationValue,
+          actionLabel,
+          actor,
+        };
+      });
+
+    runtime.set(version.id, { versionId: version.id, trackLetter, steps });
+  }
+
+  return runtime;
+};
 
 const notifyRelanceAdvance = async (
   creance: Pick<Creance, "id" | "assignedUserId" | "account">,
@@ -106,8 +163,8 @@ const emptyTrackBreakdown = (): RelanceTrackBreakdown => ({
 
 /**
  * Advances relanceStepIndex on every active créance whose age has crossed a
- * threshold in its persisted relanceTrackId. Track identity is assigned once
- * when the case is created and is never recalculated by the scheduler.
+ * threshold in its persisted recoveryProcessVersion. Track identity is assigned
+ * once when the case is created and is never recalculated by the scheduler.
  *
  * Idempotent (rule 17): a créance already at or past the highest crossed
  * step on a second run is not re-advanced and not re-logged — only genuine
@@ -131,6 +188,8 @@ export const runRelanceCheck = async (
   },
   now: Date = new Date(),
 ): Promise<RelanceRunSummary> => {
+  const versionRuntime = await buildVersionRuntime();
+
   // No point staging reminders on a resolved/escalated case. Account is
   // joined only for custcode in notifications and per-row error logs.
   const creances = await creanceRepo().find({
@@ -141,7 +200,7 @@ export const runRelanceCheck = async (
       status: true,
       assignedUserId: true,
       originalAmount: true,
-      relanceTrackId: true,
+      recoveryProcessVersionId: true,
       relanceStepIndex: true,
       createdAt: true,
       account: {
@@ -172,12 +231,22 @@ export const runRelanceCheck = async (
 
   for (const creance of creances) {
     try {
-      const track = creance.relanceTrackId;
-      const letter = TRACK_ID_TO_LETTER[track];
+      const runtime = versionRuntime.get(creance.recoveryProcessVersionId);
+      if (!runtime) {
+        logger.warn("Relance scheduler: créance references unknown recovery process version", {
+          creanceId: creance.id,
+          recoveryProcessVersionId: creance.recoveryProcessVersionId,
+        });
+        summary.failed += 1;
+        continue;
+      }
+
+      const track = `TRACK_${runtime.trackLetter}`;
+      const letter = runtime.trackLetter as RelanceTrackBreakdown extends Record<infer K, unknown> ? K : never;
       summary.byTrack[letter].checked += 1;
 
       const days = daysSince(creance.createdAt, now);
-      const target = computeTargetStep(track, days);
+      const target = computeTargetStep(runtime.steps, days);
 
       // No threshold crossed yet, or already at/past the highest crossed
       // step on this track — idempotent no-op (rule 17).
@@ -229,7 +298,7 @@ export const runRelanceCheck = async (
       });
 
       summary.advanced += 1;
-      summary.byTrack[letter].advanced += 1;
+      summary.byTrack[letter as RelanceTrackBreakdown extends Record<infer K, unknown> ? K : never].advanced += 1;
 
       if (creance.assignedUserId !== null) {
         const userActions = advancedByUser.get(creance.assignedUserId) ?? [];

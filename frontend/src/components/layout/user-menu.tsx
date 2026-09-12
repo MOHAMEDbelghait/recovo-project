@@ -27,7 +27,11 @@ export const UserMenu = () => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="h-auto gap-2 px-2 py-1.5">
+        <Button
+          variant="ghost"
+          className="h-auto min-h-9 gap-2 px-2 py-1.5"
+          aria-label={`${user.username}, ${roleLabel}`}
+        >
           <Avatar className="size-8 bg-red-600">
             <AvatarFallback className="bg-red-600 text-white">{initial}</AvatarFallback>
           </Avatar>

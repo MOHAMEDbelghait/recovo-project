@@ -25,7 +25,7 @@ export default function LoginPage() {
         </div>
         <Card>
           <CardHeader>
-            <CardTitle>{t("auth.signIn")}</CardTitle>
+            <CardTitle as="h1">{t("auth.signIn")}</CardTitle>
             <CardDescription>{t("auth.signInSubtitle")}</CardDescription>
           </CardHeader>
           <CardContent>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, FileText } from "lucide-react";
 import Link from "next/link";
@@ -11,6 +11,7 @@ import { useTablePageSize } from "@/hooks/use-table-page-size";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TableSkeleton } from "@/components/ui/loading-states";
@@ -40,6 +41,11 @@ export const PaymentList = ({
   const [paymentDateFrom, setPaymentDateFrom] = useState("");
   const [paymentDateTo, setPaymentDateTo] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"all" | "VIREMENT" | "CHEQUE">("all");
+  const dateRangeLabelId = useId();
+  const paymentDateFromId = useId();
+  const paymentDateToId = useId();
+  const methodSelectId = useId();
+  const pageSizeSelectId = useId();
 
   const queryParams: ListPaymentsQuery = {
     page,
@@ -78,8 +84,8 @@ export const PaymentList = ({
   }
 
   const gridTemplate = showCreance
-    ? "minmax(140px, 1fr) 130px minmax(120px, 1fr) minmax(140px, 1fr) 40px"
-    : "minmax(140px, 1fr) 130px minmax(220px, 1fr) 40px";
+    ? "repeat(4, minmax(140px, 1fr)) 40px"
+    : "repeat(3, minmax(140px, 1fr)) 40px";
 
   return (
     <Card className="overflow-hidden p-0">
@@ -88,30 +94,38 @@ export const PaymentList = ({
       )}
       <div className="flex flex-wrap items-end gap-3 border-b bg-muted/30 px-4 py-3">
         <div className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("paymentHistory.paymentDate")}</span>
+          <label id={dateRangeLabelId} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {t("paymentHistory.paymentDate")}
+          </label>
           <div className="flex items-center gap-2">
             <Input
+              id={paymentDateFromId}
               type="date"
               value={paymentDateFrom}
               onChange={(event) => { setPaymentDateFrom(event.target.value); setPage(1); }}
               className="h-8 w-40"
+              aria-labelledby={dateRangeLabelId}
             />
             <span className="text-muted-foreground">—</span>
             <Input
+              id={paymentDateToId}
               type="date"
               value={paymentDateTo}
               onChange={(event) => { setPaymentDateTo(event.target.value); setPage(1); }}
               className="h-8 w-40"
+              aria-labelledby={dateRangeLabelId}
             />
           </div>
         </div>
         <div className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("paymentHistory.paymentMethod")}</span>
+          <Label htmlFor={methodSelectId} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {t("paymentHistory.paymentMethod")}
+          </Label>
           <Select
             value={paymentMethod}
             onValueChange={(value) => { setPaymentMethod(value as "all" | "VIREMENT" | "CHEQUE"); setPage(1); }}
           >
-            <SelectTrigger className="h-8 w-48 rounded-full border bg-background px-3 font-semibold text-foreground shadow-none" aria-label={t("paymentHistory.paymentMethod")}>
+            <SelectTrigger id={methodSelectId} className="h-8 w-48 rounded-full border bg-background px-3 font-semibold text-foreground shadow-none">
               <SelectValue />
             </SelectTrigger>
             <SelectContent position="popper">
@@ -136,8 +150,8 @@ export const PaymentList = ({
       </div>
       {pagination && pagination.total > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-card px-4 py-3">
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            {t("common.pageSize")}
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Label htmlFor={pageSizeSelectId}>{t("common.pageSize")}</Label>
             <Select
               value={String(pageSize)}
               onValueChange={(value) => {
@@ -146,7 +160,7 @@ export const PaymentList = ({
               }}
             >
               <SelectTrigger
-                aria-label={t("common.pageSize")}
+                id={pageSizeSelectId}
                 className="h-8 w-24 rounded-full border bg-background px-3 font-semibold text-foreground shadow-none"
               >
                 <span>{pageSize}</span>
@@ -159,7 +173,7 @@ export const PaymentList = ({
                 ))}
               </SelectContent>
             </Select>
-          </label>
+          </div>
           <div className="flex items-center gap-3">
             <span className="text-sm text-muted-foreground">
               {t("clients.page", { page: pagination.page, totalPages: pagination.totalPages })}
@@ -198,6 +212,7 @@ const PaymentRow = ({
 }) => {
   const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
+  const detailsId = `${payment.id}-details`;
   return (
     <div className="border-b last:border-0">
       <div
@@ -225,6 +240,7 @@ const PaymentRow = ({
           type="button"
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
+          aria-controls={detailsId}
           aria-label={t("recovery.showDetails")}
           className="flex size-7 items-center justify-center rounded-full transition-colors"
         >
@@ -234,7 +250,7 @@ const PaymentRow = ({
         </button>
       </div>
       {expanded && (
-        <div className="bg-muted/20 px-4 pb-4 pt-1 text-sm">
+        <div id={detailsId} className="bg-muted/20 px-4 pb-4 pt-1 text-sm">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <PaymentField label={t("paymentHistory.numSerie")} value={payment.numSerie} />
             <PaymentField label={t("paymentHistory.codCaisse")} value={payment.codCaisse} />

@@ -570,7 +570,7 @@ describe("PaymentImportService.importPaymentFile", () => {
     expect(creanceRepoCalls).toHaveLength(0);
   });
 
-  test("payment processing does not modify relanceTrackId", async () => {
+  test("payment processing does not modify recoveryProcessVersionId", async () => {
     const csv = mockCsv([validRow()]);
     accountRepo.findOne.mockResolvedValue(mockAccount());
 

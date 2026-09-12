@@ -1,4 +1,4 @@
-import type { ActorType, RelanceActionLabel, TrackId } from "../../constants/relance.js";
+import type { ActorType, RelanceActionLabel } from "../../constants/relance.js";
 
 /** Short key for each track in the API response's byTrack breakdown. */
 export type TrackLetter = "A" | "B" | "C" | "D";
@@ -46,7 +46,7 @@ export interface RelanceActor {
 }
 
 export interface RelanceAuditPayload {
-  track: TrackId;
+  track: string | null;
   fromStepIndex: number;
   toStepIndex: number;
   actionLabel: RelanceActionLabel;

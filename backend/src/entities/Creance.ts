@@ -12,8 +12,8 @@ import {
 import { Decimal } from "decimal.js";
 import { Account } from "./Account.js";
 import { User } from "./User.js";
+import { RecoveryProcessVersion } from "./RecoveryProcessVersion.js";
 import { decimalTransformer } from "../utils/decimalTransformer.js";
-import type { TrackId } from "../constants/relance.js";
 
 export const CREANCE_STATUS = [
   "PENDING",
@@ -50,7 +50,6 @@ const writeOffReasonCheck = WRITE_OFF_REASONS.map((value) => `'${value}'`).join(
 @Entity("creances")
 @Check("CHK_CREANCE_STATUS", `"status" IN (${statusCheck})`)
 @Check("CHK_CREANCE_WRITE_OFF_REASON", `"writeOffReason" IS NULL OR "writeOffReason" IN (${writeOffReasonCheck})`)
-@Check("CHK_CREANCE_RELANCE_TRACK", `"relanceTrackId" IN ('TRACK_A', 'TRACK_B', 'TRACK_C', 'TRACK_D')`)
 export class Creance {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
@@ -139,11 +138,16 @@ export class Creance {
   lastSyncedAt!: Date;
 
   // Assigned once when the recovery case is created. Amount/payment changes
-  // and Account.phone changes never modify this persisted track identity.
-  @Column({ type: "varchar2", length: 16 })
-  relanceTrackId!: TrackId;
+  // and Account.phone changes never modify this persisted version identity.
+  @Index()
+  @Column({ type: "varchar2", length: 36 })
+  recoveryProcessVersionId!: string;
 
-  // Position within relanceTrackId. Aging is anchored on createdAt — "days
+  @ManyToOne(() => RecoveryProcessVersion)
+  @JoinColumn({ name: "recoveryProcessVersionId" })
+  recoveryProcessVersion!: RecoveryProcessVersion;
+
+  // Position within recoveryProcessVersion. Aging is anchored on createdAt — "days
   // since we started tracking this case," not true days overdue because the
   // source's Cust_Deact_Date is a constant export snapshot date.
   @Column({ type: "int", default: 0 })

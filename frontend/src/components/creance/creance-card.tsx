@@ -33,8 +33,13 @@ export const CreanceCard = ({ creance, clientId, role, expanded, onToggle }: Cre
   return (
     <Card>
       <CardHeader
-        className="cursor-pointer select-none flex-row items-center justify-between"
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        aria-label={`Toggle details for receivable ${creance.reference ?? creance.cardNum ?? "—"}`}
+        className="cursor-pointer select-none flex-row items-center justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2"
         onClick={onToggle}
+        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onToggle(); } }}
       >
         <div className="flex items-center gap-3">
           <span className="font-mono font-semibold text-foreground">{creance.account.custcode}</span>

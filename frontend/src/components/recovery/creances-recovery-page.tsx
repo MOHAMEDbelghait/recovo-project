@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
-import { Card, ErrorState, PaginationControls, pillTrigger, StatusPill } from "@/components/recovery/recovery-shared";
+import { Card, ErrorState, formatTrackLabel, PaginationControls, pillTrigger, StatusPill } from "@/components/recovery/recovery-shared";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CreanceRowActions } from "@/components/recovery/creance-workflow";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -57,6 +57,7 @@ export function CreancesRecoveryPage() {
     order: "desc" as const,
     status: status === "ALL" ? undefined : status,
     assignedUserId: unassigned ? undefined : assignedUserId || undefined,
+    assignmentScope: !unassigned && !assignedUserId ? "all-assigned" as const : undefined,
     unassigned: unassigned || undefined,
     wilaya: wilaya.trim() || undefined,
     type: clientType || undefined,
@@ -131,11 +132,15 @@ export function CreancesRecoveryPage() {
 
   const canBulkAssign = user?.role === UserRole.ADMIN;
   const selectionEnabled = canBulkAssign && selectionMode;
-  const agentOptions =
+  const availableAgents =
     user?.role === UserRole.ADMIN
       ? (usersQuery.data?.filter((entry) => entry.isActive).map((entry) => ({ id: entry.id, username: entry.username })) ?? [])
       : (assignmentSummaryQuery.data?.filter((entry) => entry.userId && entry.username).map((entry) => ({ id: entry.userId!, username: entry.username! })) ?? []);
-  const selectedAgentName = agentOptions.find((entry) => entry.id === assignedUserId)?.username;
+  const agentOptions = [
+    ...(user && !availableAgents.some((entry) => entry.id === user.id) ? [{ id: user.id, username: user.username }] : []),
+    ...availableAgents,
+  ].map((entry) => ({ ...entry, label: entry.id === user?.id ? t("recovery.myWork") : entry.username }));
+  const selectedAgentName = agentOptions.find((entry) => entry.id === assignedUserId)?.label;
   const agentsLoading = user?.role === UserRole.ADMIN ? usersQuery.isLoading : assignmentSummaryQuery.isLoading;
   const visibleIds = rows.map((item) => item.id);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
@@ -197,8 +202,8 @@ export function CreancesRecoveryPage() {
   };
 
   const gridCols = selectionEnabled
-    ? "grid-cols-[32px_minmax(180px,1fr)_130px_minmax(140px,1fr)_120px_100px_48px]"
-    : "grid-cols-[minmax(180px,1fr)_130px_minmax(140px,1fr)_120px_100px_48px]";
+    ? "grid-cols-[32px_repeat(5,minmax(140px,1fr))_48px]"
+    : "grid-cols-[repeat(5,minmax(140px,1fr))_48px]";
 
   return (
     <div ref={pageRef} className="space-y-5">
@@ -273,17 +278,18 @@ export function CreancesRecoveryPage() {
                 <SelectItem value="INDIVIDUAL">{t("recovery.individual")}</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={assignedUserId || "ALL"} disabled={unassigned || agentsLoading} onValueChange={(value) => { setAssignedUserId(value === "ALL" ? "" : value); setPage(1); }}>
+            <Select value={unassigned ? "UNASSIGNED" : assignedUserId || "ALL"} disabled={agentsLoading} onValueChange={(value) => { setUnassigned(value === "UNASSIGNED"); setAssignedUserId(value === "ALL" || value === "UNASSIGNED" ? "" : value); setPage(1); }}>
               <SelectTrigger aria-label={t("recovery.filterAgent")} className={cn(pillTrigger, "w-52")}>
                 <span className="flex min-w-0 items-center gap-1.5">
                   <UserRound className="size-4 shrink-0 text-muted-foreground" />
                   <span className="shrink-0 text-muted-foreground">{t("common.agent")}:</span>
-                  <span className="truncate font-semibold">{selectedAgentName ?? (user?.role === UserRole.USER ? t("recovery.myWork") : t("common.allAgents"))}</span>
+                  <span className="truncate font-semibold">{unassigned ? t("common.unassigned") : selectedAgentName ?? t("common.allAgents")}</span>
                 </span>
               </SelectTrigger>
               <SelectContent position="popper">
-                <SelectItem value="ALL">{user?.role === UserRole.USER ? t("recovery.myWork") : t("common.allAgents")}</SelectItem>
-                {agentOptions.map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.username}</SelectItem>)}
+                <SelectItem value="ALL">{t("common.allAgents")}</SelectItem>
+                {agentOptions.map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.label}</SelectItem>)}
+                <SelectItem value="UNASSIGNED">{t("common.unassigned")}</SelectItem>
               </SelectContent>
             </Select>
             <Select value={minAmount || "ALL"} onValueChange={(value) => { setMinAmount(value === "ALL" ? "" : value); setPage(1); }}>
@@ -333,13 +339,6 @@ export function CreancesRecoveryPage() {
                 ))}
               </SelectContent>
             </Select>
-            <button
-              onClick={() => { setUnassigned((value) => !value); setAssignedUserId(""); setPage(1); }}
-              className={cn(pillTrigger, "inline-flex w-40 items-center justify-center gap-1.5 text-sm font-medium", unassigned && "border-red-600 bg-red-600 text-white")}
-            >
-              <UserRound className={cn("size-4", !unassigned && "text-muted-foreground")} />
-              {t("common.unassigned")}
-            </button>
             <button
               onClick={() => { setAtFinalStep((value) => !value); setPage(1); }}
               className={cn(pillTrigger, "inline-flex w-56 items-center justify-center gap-1.5 text-sm font-medium", atFinalStep && "border-red-600 bg-red-600 text-white")}
@@ -494,7 +493,7 @@ export function CreancesRecoveryPage() {
                 <span className="font-mono font-semibold text-foreground">{item.account.custcode ?? "—"}</span>
                 <span className="text-end font-mono font-semibold tabular-nums">{formatAmount(item.amount)}</span>
                 <StatusPill status={item.status} />
-                <span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}</span>
+                <span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: formatTrackLabel(item.relanceTrackId) })}</span>
               </Link>
               <div className="flex justify-end">
                 <CreanceRowActions creance={item} />

@@ -113,7 +113,7 @@ export default function ClientsPage() {
       ) : (
         <section className="overflow-hidden rounded-xl border bg-card shadow-sm shadow-slate-950/[0.02]">
           <div className="overflow-x-auto">
-            <div className="grid grid-cols-[minmax(280px,1fr)_110px_160px_130px_130px_24px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <div className="grid grid-cols-[repeat(5,minmax(140px,1fr))_24px] gap-3 border-b bg-muted/55 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <span>{t("clients.title")}</span><span>{t("recovery.accounts")}</span><span>{t("clients.totalOwed")} ↓</span><span>{t("clients.wilayaLabel")}</span><span>{t("clients.since")}</span><span />
             </div>
             {rows.length === 0 && <div className="p-12 text-center text-sm text-muted-foreground">{t("clients.noMatch")}</div>}
@@ -121,7 +121,7 @@ export default function ClientsPage() {
               const [name, secondaryName] = resolveNamePair(client);
               const displayName = [name, secondaryName === "—" ? "" : secondaryName].filter(Boolean).join(" ");
               return (
-                <Link key={client.id} data-client-id={client.id} href={`/clients/${client.id}`} onClick={() => rememberScrollPosition(client.id)} className="grid grid-cols-[minmax(280px,1fr)_110px_160px_130px_130px_24px] items-center gap-3 border-b px-4 py-3.5 transition last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10">
+                <Link key={client.id} data-client-id={client.id} href={`/clients/${client.id}`} onClick={() => rememberScrollPosition(client.id)} className="grid grid-cols-[repeat(5,minmax(140px,1fr))_24px] items-center gap-3 border-b px-4 py-3.5 transition last:border-0 hover:bg-red-50/50 dark:hover:bg-red-950/10">
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-red-600 font-bold text-white">{displayName.charAt(0).toUpperCase()}</span>
                     <div className="min-w-0"><div className="truncate text-sm font-semibold">{displayName}</div><div className="truncate text-[11px] text-muted-foreground">{client.type === "ORGANIZATION" ? t("clients.organization") : t("clients.individual")}</div></div>

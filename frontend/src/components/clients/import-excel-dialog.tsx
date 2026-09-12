@@ -89,6 +89,7 @@ export const ImportExcelDialog = ({ onResult, onError }: ImportExcelDialogProps)
 
         <FileUpload
           ref={inputRef}
+          label={t("importExcel.fileRequirements")}
           accept=".xlsx,.csv"
           error={error}
           onChange={(e) => {

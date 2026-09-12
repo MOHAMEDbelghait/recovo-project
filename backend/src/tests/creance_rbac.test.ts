@@ -5,9 +5,11 @@ import { Account } from "../entities/Account.js";
 import { Client } from "../entities/Client.js";
 import { Creance } from "../entities/Creance.js";
 import { Interaction } from "../entities/Interaction.js";
+import { RecoveryProcessVersion } from "../entities/RecoveryProcessVersion.js";
 import { UserRole } from "../entities/User.js";
 import { CreancesService } from "../modules/creances/creances.service.js";
 import { FilesService } from "../modules/files/files.service.js";
+import { DEFAULT_RECOVERY_VERSION_ORDER } from "../constants/defaultRecoveryProcess.js";
 import { InteractionsService } from "../modules/interactions/interactions.service.js";
 import { uploadCreanceDocument } from "../modules/files/files.controller.js";
 import { audit } from "../utils/auditLogger.js";
@@ -123,7 +125,7 @@ const mockCreance = (overrides: Partial<Creance> = {}): Creance => {
   creance.writeOffReason = null;
   creance.writeOffAt = null;
   creance.lastSyncedAt = new Date();
-  creance.relanceTrackId = "TRACK_D";
+  creance.recoveryProcessVersionId = DEFAULT_RECOVERY_VERSION_ORDER[3];
   creance.relanceStepIndex = 0;
   creance.relanceStepUpdatedAt = null;
   creance.reference = null;
@@ -267,6 +269,20 @@ describe("CreancesService.setRelanceStep — RBAC", () => {
     creance: Creance,
     detailCreance: Creance,
   ) => {
+    const versionRepo = createMockRepo();
+    versionRepo.findOne.mockResolvedValue({
+      id: creance.recoveryProcessVersionId,
+      steps: [
+        { stepIndex: 0, durationValue: 1, durationUnit: "DAY", actionConfig: null },
+        { stepIndex: 1, durationValue: 3, durationUnit: "DAY", actionConfig: null },
+      ],
+    });
+
+    vi.mocked(AppDataSource.getRepository).mockImplementation((entity: unknown) => {
+      if (entity === RecoveryProcessVersion) return versionRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
+      return repo as unknown as ReturnType<typeof AppDataSource.getRepository>;
+    });
+
     repo.findOne.mockImplementation((options: any) => {
       const where = options?.where ?? {};
       if (options?.select?.id && !options?.relations) {

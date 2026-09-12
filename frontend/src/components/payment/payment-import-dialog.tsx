@@ -132,6 +132,7 @@ export const PaymentImportDialog = ({ onResult, onError }: PaymentImportDialogPr
             <p className="text-xs text-muted-foreground">{t("paymentImport.filenameHint")}</p>
             <FileUpload
               ref={inputRef}
+              label={t("paymentImport.file")}
               accept=".csv,.xlsx"
               error={error}
               onChange={(e) => handleSelect(e.target.files?.[0] ?? null)}

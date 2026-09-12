@@ -12,6 +12,9 @@ import { Notification } from "../entities/Notification.js";
 import { Payment } from "../entities/Payment.js";
 import { PaymentImport } from "../entities/PaymentImport.js";
 import { User } from "../entities/User.js";
+import { RecoveryProcess } from "../entities/RecoveryProcess.js";
+import { RecoveryProcessVersion } from "../entities/RecoveryProcessVersion.js";
+import { RecoveryProcessStep } from "../entities/RecoveryProcessStep.js";
 
 /**
  * Entities are listed explicitly rather than via glob: under ESM, TypeORM's
@@ -25,11 +28,11 @@ export const AppDataSource = new DataSource({
   username: env.ORACLE_USER,
   password: env.ORACLE_PASSWORD,
 
-  // Never enabled outside local dev — synchronize can drop columns to match
-  // entities and would silently destroy data on a shared database (rule 37).
-  synchronize: env.NODE_ENV === "development",
+  // Disabled by default: synchronize can drop columns to match entities and
+  // would silently destroy data on a shared database. Use migrations instead.
+  synchronize: false,
   logging: env.NODE_ENV === "development" ? ["error", "warn", "schema"] : ["error"],
 
-  entities: [User, Client, Account, Creance, Document, Interaction, BillingSyncLog, AuditLog, Notification, Payment, PaymentImport],
+  entities: [User, Client, Account, Creance, Document, Interaction, BillingSyncLog, AuditLog, Notification, Payment, PaymentImport, RecoveryProcess, RecoveryProcessVersion, RecoveryProcessStep],
   migrations: ["src/migrations/*.ts"],
 });

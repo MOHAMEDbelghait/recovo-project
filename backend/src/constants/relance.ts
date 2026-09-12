@@ -1,20 +1,15 @@
-// Relance (reminder) tracks — the only place these numbers/sequences live
-// (rule 32). Aging is anchored on Creance.createdAt, NOT Cust_Deact_Date:
-// the latter is a constant snapshot date across every source row and was
-// deliberately never imported, so "days since creation" is a known
-// approximation of "days since the invoice became overdue" — never treat
-// it as more precise than that in naming, comments, or docs.
-//
-// This replaces the old universal RELANCE_STAGES model. There are four
-// distinct tracks, initialized by amount (Track C vs D additionally by whether
-// a phone is on file) — never by individual/organization type. Selection runs
-// once when a recovery case is created; the persisted track is then immutable.
-import type { Decimal } from "decimal.js";
+/**
+ * Relance (reminder) shared types and excluded statuses.
+ *
+ * The fixed A/B/C/D track tables have been replaced by configurable
+ * RecoveryProcess/Version/Step definitions. This file now only keeps the
+ * action/actor labels that steps reference through their actionConfig, and
+ * the set of créance statuses that exclude a case from scheduled relance.
+ */
 import type { CreanceStatus } from "../entities/Creance.js";
 
 // A créance in one of these statuses is resolved/escalated and must never be
-// scheduled for further relance action, independent of the track model above
-// (rule 32 — defined once, not re-derived from track definitions).
+// scheduled for further relance action, independent of the process model above.
 export const RELANCE_EXCLUDED_STATUSES: readonly CreanceStatus[] = [
   "PAID",
   "DISPUTED",
@@ -25,7 +20,8 @@ export const RELANCE_EXCLUDED_STATUSES: readonly CreanceStatus[] = [
 
 // Fixed set of track-only labels for who carries out a given step. These are
 // NOT real User accounts — just a label describing which party is
-// responsible for that step of the process.
+// responsible for that step of the process. They live here so the scheduler
+// and timeline can type-check action labels parsed from a step's actionConfig.
 export enum ActorType {
   BDC = "BDC",
   ANEP = "ANEP",
@@ -33,10 +29,6 @@ export enum ActorType {
   COLLECTION_AGENCY = "COLLECTION_AGENCY",
   LAWYER = "LAWYER",
 }
-
-export const TRACK_IDS = ["TRACK_A", "TRACK_B", "TRACK_C", "TRACK_D"] as const;
-
-export type TrackId = (typeof TRACK_IDS)[number];
 
 export const RELANCE_ACTION_LABELS = [
   "COLLECT_DATA_DES",
@@ -62,79 +54,8 @@ export interface RelanceTrackStep {
   actor: ActorType;
 }
 
-// Amount thresholds driving track selection (DZD). Track C vs Track D is then
-// decided by whether the account has a phone on file.
+// Amount thresholds that the legacy track selection used. Kept only as
+// reference data for migrations/tests; new version selection uses the
+// RecoveryProcessVersion condition tree.
 export const TRACK_A_MIN_AMOUNT = 200_000;
 export const TRACK_B_MIN_AMOUNT = 30_000;
-
-/**
- * Track A — amount >= 200,000 DZD.
- */
-const TRACK_A: readonly RelanceTrackStep[] = [
-  { stepIndex: 0, daysSinceCreation: 1, actionLabel: "COLLECT_DATA_DES", actor: ActorType.BDC },
-  { stepIndex: 1, daysSinceCreation: 3, actionLabel: "REMINDER_MAIL_CALL", actor: ActorType.BDC },
-  { stepIndex: 2, daysSinceCreation: 30, actionLabel: "REMINDER_LETTER", actor: ActorType.ANEP },
-  { stepIndex: 3, daysSinceCreation: 45, actionLabel: "REMINDER_MAIL_CALL_2", actor: ActorType.BDC },
-  { stepIndex: 4, daysSinceCreation: 60, actionLabel: "INITIATE_AMICABLE_RECOVERY", actor: ActorType.COLLECTION_AGENCY },
-  { stepIndex: 5, daysSinceCreation: 120, actionLabel: "REMINDER_LETTER_2", actor: ActorType.COLLECTION_AGENCY },
-  { stepIndex: 6, daysSinceCreation: 140, actionLabel: "NOTICE_SERVED_BY_BAILIFF", actor: ActorType.BDC },
-  { stepIndex: 7, daysSinceCreation: 150, actionLabel: "LEGAL_ACTION", actor: ActorType.LAWYER },
-] as const;
-
-/**
- * Track B — 30,000 <= amount < 200,000 DZD.
- */
-const TRACK_B: readonly RelanceTrackStep[] = [
-  { stepIndex: 0, daysSinceCreation: 1, actionLabel: "COLLECT_DATA_DES", actor: ActorType.BDC },
-  { stepIndex: 1, daysSinceCreation: 3, actionLabel: "REMINDER_MAIL_CALL", actor: ActorType.BDC },
-  { stepIndex: 2, daysSinceCreation: 15, actionLabel: "REMINDER_MAIL_CALL_2", actor: ActorType.BDC },
-  { stepIndex: 3, daysSinceCreation: 30, actionLabel: "REMINDER_LETTER", actor: ActorType.ANEP },
-  { stepIndex: 4, daysSinceCreation: 45, actionLabel: "INITIATE_AMICABLE_RECOVERY", actor: ActorType.COLLECTION_AGENCY },
-  { stepIndex: 5, daysSinceCreation: 150, actionLabel: "REMINDER_LETTER_2", actor: ActorType.ANEP },
-] as const;
-
-/**
- * Track C — amount < 30,000 DZD, has a phone on file.
- */
-const TRACK_C: readonly RelanceTrackStep[] = [
-  { stepIndex: 0, daysSinceCreation: 1, actionLabel: "COLLECT_DATA_DES", actor: ActorType.BDC },
-  { stepIndex: 1, daysSinceCreation: 3, actionLabel: "REMINDER_SMS", actor: ActorType.BDC },
-  { stepIndex: 2, daysSinceCreation: 15, actionLabel: "REMINDER_SMS_2", actor: ActorType.BDC },
-  { stepIndex: 3, daysSinceCreation: 30, actionLabel: "REMINDER_LETTER", actor: ActorType.ALGERIE_POSTE },
-  { stepIndex: 4, daysSinceCreation: 45, actionLabel: "INITIATE_AMICABLE_RECOVERY", actor: ActorType.COLLECTION_AGENCY },
-  { stepIndex: 5, daysSinceCreation: 150, actionLabel: "REMINDER_LETTER_2", actor: ActorType.ALGERIE_POSTE },
-] as const;
-
-/**
- * Track D — amount < 30,000 DZD, no phone on file.
- */
-const TRACK_D: readonly RelanceTrackStep[] = [
-  { stepIndex: 0, daysSinceCreation: 1, actionLabel: "COLLECT_DATA_DES", actor: ActorType.BDC },
-  { stepIndex: 1, daysSinceCreation: 60, actionLabel: "REMINDER_LETTER", actor: ActorType.ALGERIE_POSTE },
-  { stepIndex: 2, daysSinceCreation: 120, actionLabel: "REFRESH_CONTACT_LIST", actor: ActorType.BDC },
-  { stepIndex: 3, daysSinceCreation: 150, actionLabel: "REMINDER_LETTER_1", actor: ActorType.ALGERIE_POSTE },
-] as const;
-
-// Each track is an ordered list of steps (ascending by daysSinceCreation),
-// keyed by the persisted TrackId used by the scheduler.
-export const RELANCE_TRACKS: Readonly<Record<TrackId, readonly RelanceTrackStep[]>> = {
-  TRACK_A,
-  TRACK_B,
-  TRACK_C,
-  TRACK_D,
-} as const;
-
-/**
- * Selects the initial track when a créance first enters recovery, from its
- * initial amount and whether the owning account has a phone on file. Runtime
- * reads and scheduler runs must use Creance.relanceTrackId instead.
- */
-export const selectTrack = (amount: Decimal, hasPhone: boolean): TrackId => {
-  if (amount.greaterThanOrEqualTo(TRACK_A_MIN_AMOUNT)) {
-    return "TRACK_A";
-  }
-  if (amount.greaterThanOrEqualTo(TRACK_B_MIN_AMOUNT)) {
-    return "TRACK_B";
-  }
-  return hasPhone ? "TRACK_C" : "TRACK_D";
-};

@@ -17,7 +17,7 @@ export const LanguageMenu = () => {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className="gap-2">
+        <Button variant="outline" className="min-h-9 gap-2" aria-label={LOCALE_LABELS[locale]}>
           <Globe className="size-4" />
           {LOCALE_LABELS[locale]}
         </Button>

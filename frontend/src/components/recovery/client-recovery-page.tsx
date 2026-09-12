@@ -95,16 +95,16 @@ export function ClientRecoveryPage() {
           <TableHeader className="bg-muted/45">
             <TableRow className="hover:bg-transparent">
               <TableHead className="px-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("recovery.custcode")}</TableHead>
-              <TableHead className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("recovery.receivables")}</TableHead>
-              <TableHead className="text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("recovery.totalDue")}</TableHead>
+              <TableHead className="px-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("recovery.receivables")}</TableHead>
+              <TableHead className="px-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("recovery.totalDue")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {client.accounts.map((account) => (
               <TableRow key={account.id}>
                 <TableCell className="px-5 py-3.5"><Link href={`/accounts/${account.id}`} className="font-mono font-semibold text-foreground hover:underline">{account.custcode}</Link></TableCell>
-                <TableCell className="tabular-nums">{account.creanceCount}</TableCell>
-                <TableCell className="text-right font-mono font-bold tabular-nums">{formatAmount(account.total)}</TableCell>
+                <TableCell className="px-5 tabular-nums">{account.creanceCount}</TableCell>
+                <TableCell className="px-5 font-mono font-bold tabular-nums">{formatAmount(account.total)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -135,13 +135,13 @@ export function ClientRecoveryPage() {
         </div>
         <Table>
           <TableHeader className="bg-muted/45"><TableRow className="hover:bg-transparent">
-            {[t("recovery.account"), t("recovery.file"), t("recovery.amount"), t("recovery.status"), t("recovery.assigned")].map((label) => <TableHead key={label} className={label === t("recovery.amount") ? "text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground" : "text-xs font-semibold uppercase tracking-wide text-muted-foreground"}>{label}</TableHead>)}
+            {[t("recovery.account"), t("recovery.file"), t("recovery.amount"), t("recovery.status"), t("recovery.assigned")].map((label) => <TableHead key={label} className="px-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</TableHead>)}
           </TableRow></TableHeader>
           <TableBody>
             {filteredCreances.map((creance) => {
               const agent = assignedName(creance.assignedUserId);
-              return <TableRow key={creance.id} className="cursor-pointer" tabIndex={0} onClick={() => router.push(`/creances/${creance.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/creances/${creance.id}`); } }}>
-                <TableCell>
+              return <TableRow key={creance.id} role="button" tabIndex={0} aria-label={`Open receivable ${creance.reference ?? creance.cardNum ?? "—"} — ${formatAmount(creance.amount)}`} className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2" onClick={() => router.push(`/creances/${creance.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/creances/${creance.id}`); } }}>
+                <TableCell className="px-5">
                   {creance.accountId ? (
                     <Link href={`/accounts/${creance.accountId}`} onClick={(event) => event.stopPropagation()} className="font-mono font-semibold text-foreground hover:underline">
                       {creance.custcode || "—"}
@@ -150,10 +150,10 @@ export function ClientRecoveryPage() {
                     <span className="text-muted-foreground">—</span>
                   )}
                 </TableCell>
-                <TableCell className="font-mono font-semibold text-foreground">{creance.reference ?? creance.cardNum ?? "—"}</TableCell>
-                <TableCell className="text-right font-mono font-bold tabular-nums">{formatAmount(creance.amount)}</TableCell>
-                <TableCell><StatusPill status={creance.status} /></TableCell>
-                <TableCell><span className="inline-flex items-center gap-2"><span className="flex size-7 items-center justify-center rounded-full bg-muted text-[10px] font-bold">{agent.slice(0, 2).toUpperCase()}</span><span className="max-w-36 truncate">{agent}</span></span></TableCell>
+                <TableCell className="px-5 font-mono font-semibold text-foreground">{creance.reference ?? creance.cardNum ?? "—"}</TableCell>
+                <TableCell className="px-5 font-mono font-bold tabular-nums">{formatAmount(creance.amount)}</TableCell>
+                <TableCell className="px-5"><StatusPill status={creance.status} /></TableCell>
+                <TableCell className="px-5"><span className="inline-flex items-center gap-2"><span className="flex size-7 items-center justify-center rounded-full bg-muted text-[10px] font-bold">{agent.slice(0, 2).toUpperCase()}</span><span className="max-w-36 truncate">{agent}</span></span></TableCell>
               </TableRow>;
             })}
             {filteredCreances.length === 0 && <TableRow><TableCell colSpan={5} className="h-24 text-center text-muted-foreground">{t("recovery.noReceivables")}</TableCell></TableRow>}

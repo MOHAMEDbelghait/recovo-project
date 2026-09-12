@@ -49,7 +49,10 @@ export interface RelanceProgressStep {
 }
 
 export interface RelanceProgress {
-  trackId: RelanceTrackId;
+  /** New canonical identifier: the recovery-process version driving this timeline. */
+  versionId: string;
+  /** Derived legacy track identifier for backwards-compatible UI rendering. */
+  trackId?: RelanceTrackId;
   daysSinceCreation: number;
   currentStepIndex: number;
   steps: RelanceProgressStep[];
@@ -92,7 +95,10 @@ export interface CreanceFull {
   createdAt: string;
   updatedAt: string;
   relanceStepIndex?: number;
-  relanceTrackId: RelanceTrackId;
+  /** Canonical recovery-process version id. */
+  recoveryProcessVersionId: string;
+  /** Derived legacy track id for backwards-compatible rendering. */
+  relanceTrackId: RelanceTrackId | null;
 }
 
 export type CreanceDetail = CreanceFull & { relanceProgress: RelanceProgress };

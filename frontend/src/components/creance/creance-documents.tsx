@@ -70,6 +70,7 @@ export const CreanceDocuments = ({ creanceId, canUpload = true }: { creanceId: s
         <div className="flex items-center gap-2">
           <FileUpload
             ref={inputRef}
+            label={t("recovery.documents")}
             error={error}
             onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)}
             className="flex-1"

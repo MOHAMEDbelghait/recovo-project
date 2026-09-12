@@ -17,6 +17,7 @@ import {
   BillingReferences,
   Card,
   ErrorState,
+  formatTrackLabel,
   Info,
   isTerminalCreance,
   Loading,
@@ -121,7 +122,7 @@ export function CreanceRecoveryPage() {
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <span className="h-fit rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-              {t("recovery.track", { track: item.relanceTrackId.replace("TRACK_", "") })}
+              {t("recovery.track", { track: formatTrackLabel(item.relanceTrackId) })}
             </span>
             <CreanceActions creance={item} />
           </div>

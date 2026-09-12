@@ -16,7 +16,8 @@ export interface AccountCreanceItem {
   status: CreanceStatus;
   assignedUserId: string | null;
   relanceStepIndex: number;
-  relanceTrackId: import("@/types/creance").RelanceTrackId;
+  recoveryProcessVersionId: string;
+  relanceTrackId: import("@/types/creance").RelanceTrackId | null;
   lastSyncedAt: string;
   createdAt: string;
 }

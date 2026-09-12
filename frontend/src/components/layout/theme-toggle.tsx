@@ -18,6 +18,7 @@ export const ThemeToggle = () => {
       size="icon"
       aria-label={t("topbar.toggleTheme")}
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+      className="min-h-9 min-w-9"
     >
       {mounted && resolvedTheme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
     </Button>

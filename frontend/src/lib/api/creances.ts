@@ -6,6 +6,7 @@ export interface ListCreancesQuery extends ListQuery {
   sortBy?: "amount" | "lastSyncedAt" | "custcode" | "createdAt";
   status?: CreanceStatus;
   assignedUserId?: string;
+  assignmentScope?: "all-assigned";
   unassigned?: boolean;
   wilaya?: string;
   type?: "INDIVIDUAL" | "ORGANIZATION";

@@ -12,6 +12,7 @@ import {
 } from "../constants/creanceLifecycle.js";
 import { AppDataSource } from "../config/data-source.js";
 import { CreancesService } from "../modules/creances/creances.service.js";
+import { DEFAULT_RECOVERY_VERSION_ORDER } from "../constants/defaultRecoveryProcess.js";
 
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
@@ -115,7 +116,7 @@ const mockCreance = (overrides: Partial<Creance> = {}): Creance => {
   creance.writeOffReason = null;
   creance.writeOffAt = null;
   creance.lastSyncedAt = new Date();
-  creance.relanceTrackId = "TRACK_B";
+  creance.recoveryProcessVersionId = DEFAULT_RECOVERY_VERSION_ORDER[1];
   creance.relanceStepIndex = 1;
   creance.relanceStepUpdatedAt = null;
   creance.reference = null;
@@ -363,9 +364,10 @@ describe("Payment data model — isolation from Creance fields", () => {
     expect(creance.originalAmount.toFixed(2)).toBe("50000.00");
   });
 
-  test("creating a Payment does not modify Creance relance fields", () => {
+  test("creating a Payment does not modify Creance recovery-process version or step", () => {
+    const versionId = DEFAULT_RECOVERY_VERSION_ORDER[1];
     const creance = mockCreance({
-      relanceTrackId: "TRACK_B",
+      recoveryProcessVersionId: versionId,
       relanceStepIndex: 3,
       relanceStepUpdatedAt: new Date("2026-08-01T00:00:00Z"),
     });
@@ -375,7 +377,7 @@ describe("Payment data model — isolation from Creance fields", () => {
       amount: new Decimal(10000),
     });
 
-    expect(creance.relanceTrackId).toBe("TRACK_B");
+    expect(creance.recoveryProcessVersionId).toBe(versionId);
     expect(creance.relanceStepIndex).toBe(3);
     expect(creance.relanceStepUpdatedAt!.toISOString()).toBe("2026-08-01T00:00:00.000Z");
   });

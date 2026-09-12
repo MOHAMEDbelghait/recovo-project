@@ -9,6 +9,7 @@ import { PaymentImport } from "../entities/PaymentImport.js";
 import { UserRole } from "../entities/User.js";
 import { AccountsService } from "../modules/accounts/accounts.service.js";
 import { CreancesService } from "../modules/creances/creances.service.js";
+import { DEFAULT_RECOVERY_VERSION_ORDER } from "../constants/defaultRecoveryProcess.js";
 import { PaymentsService } from "../modules/payments/payments.service.js";
 import { formatDateOnly, formatDateOnlyRequired } from "../utils/formatDateOnly.js";
 
@@ -91,7 +92,7 @@ const mockCreance = (overrides: Partial<Creance> = {}): Creance => {
   creance.writeOffReason = null;
   creance.writeOffAt = null;
   creance.lastSyncedAt = new Date();
-  creance.relanceTrackId = "TRACK_D";
+  creance.recoveryProcessVersionId = DEFAULT_RECOVERY_VERSION_ORDER[3];
   creance.relanceStepIndex = 0;
   creance.relanceStepUpdatedAt = null;
   creance.reference = null;
@@ -420,7 +421,7 @@ describe("P0-2 — search + atFinalStep combination", () => {
 
   const findFinalStepWhereCall = (calls: Record<string, unknown[][]>) =>
     (calls.where ?? []).find(
-      (call) => typeof call[0] === "string" && call[0].includes("creance.relanceStepIndex"),
+      (call) => typeof call[0] === "string" && /creance\."?relanceStepIndex"?/.test(call[0]),
     );
 
   const findFilterAndWhereCall = (calls: Record<string, unknown[][]>, text: string) =>

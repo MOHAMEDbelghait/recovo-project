@@ -13,6 +13,7 @@ import { Creance } from "../entities/Creance.js";
 import { Account } from "../entities/Account.js";
 import { Client } from "../entities/Client.js";
 import { CreancesService } from "../modules/creances/creances.service.js";
+import { DEFAULT_RECOVERY_VERSION_ORDER } from "../constants/defaultRecoveryProcess.js";
 
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
@@ -78,7 +79,7 @@ const mockCreance = (overrides: Partial<Creance> = {}): Creance => {
   creance.writeOffReason = null;
   creance.writeOffAt = null;
   creance.lastSyncedAt = new Date();
-  creance.relanceTrackId = "TRACK_D";
+  creance.recoveryProcessVersionId = DEFAULT_RECOVERY_VERSION_ORDER[3];
   creance.relanceStepIndex = 0;
   creance.relanceStepUpdatedAt = null;
   creance.reference = null;

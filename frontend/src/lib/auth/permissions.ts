@@ -22,7 +22,8 @@ export type PortalAction =
   | "VIEW_AUDIT_LOGS"
   | "RUN_RELANCE_SCHEDULER"
   | "UPLOAD_DOCUMENT"
-  | "IMPORT_PAYMENT";
+  | "IMPORT_PAYMENT"
+  | "MANAGE_RECOVERY_PROCESSES";
 
 const PERMISSIONS: Record<PortalAction, UserRole[]> = {
   VIEW_CLIENTS: [UserRole.ADMIN, UserRole.USER],
@@ -37,6 +38,7 @@ const PERMISSIONS: Record<PortalAction, UserRole[]> = {
   RUN_RELANCE_SCHEDULER: [UserRole.ADMIN],
   UPLOAD_DOCUMENT: [UserRole.ADMIN, UserRole.USER],
   IMPORT_PAYMENT: [UserRole.ADMIN],
+  MANAGE_RECOVERY_PROCESSES: [UserRole.ADMIN],
 };
 
 /**

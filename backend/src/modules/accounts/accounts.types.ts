@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { ClientType } from "../../entities/Client.js";
 import type { CreanceStatus } from "../../entities/Creance.js";
-import type { TrackId } from "../../constants/relance.js";
 import type { CreanceSummaryItem } from "../../types/creanceSummary.js";
 
 export const AccountIdParamsSchema = z.object({
@@ -17,7 +16,8 @@ export const AccountIdParamsSchema = z.object({
  * detail creance item shape.
  */
 export type AccountCreanceItem = CreanceSummaryItem & {
-  relanceTrackId: TrackId;
+  recoveryProcessVersionId: string;
+  relanceTrackId: string | null;
   relanceStepIndex: number;
 };
 

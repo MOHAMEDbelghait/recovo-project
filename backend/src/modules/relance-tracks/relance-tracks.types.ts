@@ -1,4 +1,4 @@
-import type { ActorType, RelanceActionLabel, TrackId } from "../../constants/relance.js";
+import type { ActorType, RelanceActionLabel } from "../../constants/relance.js";
 
 export interface RelanceTrackStepResponse {
   stepIndex: number;
@@ -9,11 +9,10 @@ export interface RelanceTrackStepResponse {
 
 /**
  * One track's full, static step definition — a direct read-side projection
- * of `RELANCE_TRACKS[trackId]` (constants/relance.ts). Intended to be
- * fetched once by the frontend and cached indefinitely rather than
- * re-fetched per créance view.
+ * of a recovery-process version's steps. Intended to be fetched once by the
+ * frontend and cached indefinitely rather than re-fetched per créance view.
  */
 export interface RelanceTrackResponse {
-  trackId: TrackId;
+  trackId: string;
   steps: RelanceTrackStepResponse[];
 }

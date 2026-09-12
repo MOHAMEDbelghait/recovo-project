@@ -12,12 +12,13 @@ import { CreanceRowActions } from "@/components/recovery/creance-workflow";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { formatAmount, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/lib/i18n/locale-context";
 import type { AccountCreanceItem, AccountDetail } from "@/types/account";
 import type { ClientCreanceItem } from "@/types/client";
-import type { CreanceStatus, RelanceActionLabel, RelanceActor, RelanceProgressStep } from "@/types/creance";
+import type { CreanceStatus, RelanceActionLabel, RelanceActor, RelanceProgressStep, RelanceTrackId } from "@/types/creance";
 import type { MessageKey } from "@/lib/i18n/t";
 
 export const ACTION_KEYS: Record<RelanceActionLabel, MessageKey> = {
@@ -43,15 +44,20 @@ export const ACTOR_KEYS: Record<RelanceActor, MessageKey> = {
   LAWYER: "recovery.actorLawyer",
 };
 
-const STATUS_CLASSES: Record<CreanceStatus, string> = {
-  PENDING: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-  IN_PROGRESS: "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300",
-  PROMISED: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
-  PAID: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
-  DISPUTED: "bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300",
-  LEGAL: "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900",
-  UNRECOVERED: "bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300",
-  WRITTEN_OFF: "bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100",
+export const formatTrackLabel = (trackId: RelanceTrackId | null | undefined): string => {
+  if (!trackId) return "—";
+  return trackId.replace("TRACK_", "");
+};
+
+const STATUS_PRESENTATION: Record<CreanceStatus, { tone: StatusTone; className?: string }> = {
+  PENDING: { tone: "pending" },
+  IN_PROGRESS: { tone: "in-progress" },
+  PROMISED: { tone: "warning" },
+  PAID: { tone: "success" },
+  DISPUTED: { tone: "information", className: "bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300" },
+  LEGAL: { tone: "neutral", className: "bg-slate-800 text-white dark:bg-slate-200 dark:text-slate-900" },
+  UNRECOVERED: { tone: "destructive" },
+  WRITTEN_OFF: { tone: "neutral", className: "bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100" },
 };
 
 export const pillTrigger = "h-9 w-auto! rounded-full border bg-background px-3.5 shadow-none";
@@ -63,9 +69,9 @@ export const Card = ({ children, className }: { children: React.ReactNode; class
 export const StatusPill = ({ status }: { status: CreanceStatus | null }) => {
   const { t } = useLocale();
   return status ? (
-    <span className={cn("inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium", STATUS_CLASSES[status])}>
-      <span className="size-1.5 rounded-full bg-current" />{t(`status.${status}`)}
-    </span>
+    <StatusBadge tone={STATUS_PRESENTATION[status].tone} className={STATUS_PRESENTATION[status].className}>
+      {t(`status.${status}`)}
+    </StatusBadge>
   ) : (
     <span className="text-sm text-muted-foreground">—</span>
   );
@@ -82,7 +88,7 @@ export const Metric = ({ label, value, accent, hint }: { label: string; value: s
       {hint ? (
         <Tooltip>
           <TooltipTrigger asChild>
-            <div className={labelClass}>{label}</div>
+            <button type="button" className={cn(labelClass, "rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring")}>{label}</button>
           </TooltipTrigger>
           <TooltipContent className="max-w-xs">
             <p className="text-xs">{hint}</p>
@@ -101,9 +107,9 @@ export const Info = ({ label, value, hint }: { label: string; value: React.React
     {hint ? (
       <Tooltip>
         <TooltipTrigger asChild>
-          <div className="cursor-help text-[10px] font-semibold uppercase tracking-wide text-muted-foreground underline decoration-dotted underline-offset-2">
+          <button type="button" className="cursor-help rounded-sm text-[10px] font-semibold uppercase tracking-wide text-muted-foreground underline decoration-dotted underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {label}
-          </div>
+          </button>
         </TooltipTrigger>
         <TooltipContent className="max-w-xs">
           <p className="text-xs">{hint}</p>
@@ -156,7 +162,7 @@ export const PaginationControls = ({
 }) => {
   const { t } = useLocale();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
+    <nav aria-label="Pagination" className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <span>{t("common.pageSize")}</span>
         <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
@@ -171,16 +177,16 @@ export const PaginationControls = ({
           </SelectContent>
         </Select>
       </div>
-      <div className="flex items-center gap-3">
-        <Button variant="outline" size="sm" onClick={() => onPageChange(page - 1)} disabled={!hasPrevious}>
+      <div className="flex items-center justify-between gap-3 sm:justify-end">
+        <Button variant="outline" size="sm" aria-label={t("clients.previous")} onClick={() => onPageChange(page - 1)} disabled={!hasPrevious}>
           {t("clients.previous")}
         </Button>
         <span className="text-sm text-muted-foreground">{t("clients.page", { page, totalPages: Math.max(totalPages, 1) })}</span>
-        <Button variant="outline" size="sm" onClick={() => onPageChange(page + 1)} disabled={!hasNext}>
+        <Button variant="outline" size="sm" aria-label={t("clients.next")} onClick={() => onPageChange(page + 1)} disabled={!hasNext}>
           {t("clients.next")}
         </Button>
       </div>
-    </div>
+    </nav>
   );
 };
 
@@ -281,7 +287,7 @@ export function CreanceRows({ items, expandable = false, embedded = false }: { i
     return () => cancelAnimationFrame(frame);
   }, [expanded]);
 
-  const gridCols = "grid-cols-[minmax(140px,1fr)_120px_minmax(140px,1fr)_minmax(120px,auto)_28px_40px]";
+  const gridCols = "grid-cols-[repeat(4,minmax(140px,1fr))_28px_40px]";
 
   const rows = (
     <>

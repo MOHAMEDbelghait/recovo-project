@@ -11,6 +11,17 @@
   --color-row-alt: var(--row-alt);
   --color-table-header: var(--table-header);
   --color-brand: var(--brand);
+  --color-primary-action: var(--primary-action);
+  --color-primary-action-foreground: var(--primary-action-foreground);
+  --color-secondary-action: var(--secondary-action);
+  --color-secondary-action-foreground: var(--secondary-action-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-information: var(--information);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-text-primary: var(--text-primary);
+  --color-text-muted: var(--text-muted);
   --font-sans: var(--font-inter);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
@@ -99,6 +110,17 @@
      itself. */
   --table-header: #e8ebf0;
   --brand: #e21b2d;
+  --primary-action: var(--brand);
+  --primary-action-foreground: #ffffff;
+  --secondary-action: var(--secondary);
+  --secondary-action-foreground: var(--secondary-foreground);
+  --success: #047857;
+  --warning: #b45309;
+  --information: #1d4ed8;
+  --surface: var(--card);
+  --surface-elevated: var(--popover);
+  --text-primary: var(--foreground);
+  --text-muted: var(--muted-foreground);
 }
 
 .dark {
@@ -139,6 +161,17 @@
      lightened just enough above --muted (0.269) to still read as a distinct header band. */
   --table-header: oklch(0.32 0.01 255);
   --brand: #ef4050;
+  --primary-action: var(--brand);
+  --primary-action-foreground: #ffffff;
+  --secondary-action: var(--secondary);
+  --secondary-action-foreground: var(--secondary-foreground);
+  --success: #6ee7b7;
+  --warning: #fcd34d;
+  --information: #93c5fd;
+  --surface: var(--card);
+  --surface-elevated: var(--popover);
+  --text-primary: var(--foreground);
+  --text-muted: var(--muted-foreground);
 }
 
 @layer base {
@@ -159,5 +192,40 @@
   }
   details > summary::marker {
     content: none;
+  }
+}
+
+@layer components {
+  .page-title {
+    @apply text-2xl font-bold leading-tight tracking-tight text-foreground;
+  }
+  .section-title {
+    @apply text-lg font-semibold leading-snug text-foreground;
+  }
+  .body-text {
+    @apply text-sm leading-6 text-foreground;
+  }
+  .helper-text {
+    @apply text-sm leading-5 text-muted-foreground;
+  }
+  .metadata-text {
+    @apply text-xs leading-5 text-muted-foreground;
+  }
+  .numeric-value {
+    @apply font-mono font-semibold tabular-nums;
+  }
+  .skip-link {
+    @apply fixed start-4 top-4 z-[100] -translate-y-24 rounded-lg bg-background px-4 py-2 text-sm font-semibold text-foreground shadow-lg ring-2 ring-ring transition-transform focus:translate-y-0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -4,7 +4,7 @@ import { CREANCE_STATUS, WRITE_OFF_REASONS, type Creance } from "../../entities/
 import { pageSizeSchema } from "../../utils/pagination.js";
 import { minAmountThresholdSchema, maxAmountThresholdSchema } from "../../constants/amountFilters.js";
 import type { CreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
-import type { ActorType, RelanceActionLabel, TrackId } from "../../constants/relance.js";
+import type { ActorType, RelanceActionLabel } from "../../constants/relance.js";
 
 export const CREANCE_SORT_FIELDS = ["amount", "lastSyncedAt", "custcode", "createdAt"] as const;
 export type CreanceSortField = (typeof CREANCE_SORT_FIELDS)[number];
@@ -15,6 +15,7 @@ export const ListCreancesQuerySchema = pageSizeSchema.extend({
     .optional()
     .transform((val) => (val === "true" ? true : val === "false" ? false : undefined)),
   assignedUserId: z.string().uuid().optional(),
+  assignmentScope: z.enum(["all-assigned"]).optional(),
   status: z.enum(CREANCE_STATUS).optional(),
   sortBy: z.enum(CREANCE_SORT_FIELDS).optional(),
   order: z.enum(["asc", "desc"]).optional(),
@@ -86,8 +87,7 @@ export const UpdateCreanceSchema = z
 export type UpdateCreanceInput = z.infer<typeof UpdateCreanceSchema>;
 
 // No fixed upper bound here — the valid range depends on the target
-// créance's persisted track (Track A has 8 steps, Track D has 4). The service
-// validates the upper bound after loading the créance.
+// créance's persisted recovery-process version.
 export const SetRelanceStepSchema = z.object({
   relanceStepIndex: z.number().int().min(0),
 });
@@ -145,12 +145,23 @@ export interface CreanceAccountRef {
  */
 export type CreanceListItem = Omit<
   Creance,
-  "account" | "assignedUser" | "amount" | "engagedAmount" | "originalAmount"
+  | "account"
+  | "assignedUser"
+  | "recoveryProcessVersion"
+  | "amount"
+  | "engagedAmount"
+  | "originalAmount"
 > & {
   amount: string;
   engagedAmount: string;
 } & CreanceAmountBreakdown & {
   account: CreanceAccountRef;
+  /**
+   * Derived, read-only legacy track identifier for backwards compatibility.
+   * Non-null only for the four default migrated process versions.
+   * @deprecated Use recoveryProcessVersionId instead.
+   */
+  relanceTrackId: string | null;
 };
 
 export interface PaginatedCreances {
@@ -179,8 +190,8 @@ export interface RelanceProgressStepItem {
 
 /**
  * The step the créance is progressing toward, plus how far along it is
- * time-wise. Absent (`null`) when currentStepIndex is already the track's
- * last step — nothing further to progress toward within this track.
+ * time-wise. Absent (`null`) when currentStepIndex is already the version's
+ * last step — nothing further to progress toward within this version.
  */
 export interface RelanceProgressNextStep {
   stepIndex: number;
@@ -197,7 +208,7 @@ export interface RelanceProgressNextStep {
  * round-trip to GET /relance-tracks is required to render it.
  */
 export interface RelanceProgress {
-  trackId: TrackId;
+  versionId: string;
   daysSinceCreation: number;
   currentStepIndex: number;
   steps: RelanceProgressStepItem[];

@@ -16,6 +16,8 @@ import {
 } from "../modules/notifications/notifications.service.js";
 import { RelanceSchedulerService } from "../modules/relance-scheduler/relance-scheduler.service.js";
 import { AppError } from "../utils/AppError.js";
+import { DEFAULT_RECOVERY_VERSION_ORDER, DEFAULT_RECOVERY_VERSION_STEPS } from "../constants/defaultRecoveryProcess.js";
+import { RecoveryProcess } from "../entities/RecoveryProcess.js";
 
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
@@ -172,10 +174,31 @@ const creanceRepo = {
 const userRepo = { find: vi.fn().mockResolvedValue([]) };
 const paymentRepo = { createQueryBuilder: vi.fn() };
 
+const defaultProcess = {
+  id: DEFAULT_RECOVERY_VERSION_ORDER[0].slice(0, -2) + "00",
+  name: "Default Recovery",
+  status: "ACTIVE",
+  versions: DEFAULT_RECOVERY_VERSION_ORDER.map((id, idx) => ({
+    id,
+    versionNumber: idx + 1,
+    conditions: "{}",
+    steps: (DEFAULT_RECOVERY_VERSION_STEPS[id] ?? []).map((step) => ({
+      id: `${id}-step-${step.stepIndex}`,
+      stepIndex: step.stepIndex,
+      durationValue: step.daysSinceCreation,
+      durationUnit: "DAY",
+      actionType: "PLACEHOLDER",
+      actionConfig: JSON.stringify({ legacyActionLabel: step.actionLabel, legacyActor: step.actor }),
+      createdAt: new Date(),
+    })),
+  })),
+};
+const recoveryProcessRepo = { findOne: vi.fn().mockResolvedValue(defaultProcess) };
+
 const makeCreance = (
   id: string,
   createdAt: Date,
-  relanceTrackId: Creance["relanceTrackId"] = "TRACK_B",
+  recoveryProcessVersionId: string = DEFAULT_RECOVERY_VERSION_ORDER[1],
 ): Creance => Object.assign(new Creance(), {
   id,
   accountId: `account-${id}`,
@@ -204,7 +227,7 @@ const makeCreance = (
   writeOffReason: null,
   writeOffAt: null,
   lastSyncedAt: createdAt,
-  relanceTrackId,
+  recoveryProcessVersionId,
   relanceStepIndex: 0,
   relanceStepUpdatedAt: null,
   reference: null,
@@ -260,6 +283,7 @@ beforeEach(() => {
     if (entity === Creance) return creanceRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     if (entity === Payment) return paymentRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     if (entity === User) return userRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
+    if (entity === RecoveryProcess) return recoveryProcessRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     throw new Error(`Unexpected repository requested: ${String(entity)}`);
   });
 });

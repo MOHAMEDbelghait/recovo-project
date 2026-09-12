@@ -8,7 +8,21 @@ import { Payment } from "../entities/Payment.js";
 import { importRow } from "../modules/billing-import/billing-import.service.js";
 import type { ParsedBillingRow } from "../modules/billing-import/billing-import.types.js";
 import { CreancesService } from "../modules/creances/creances.service.js";
+import { DEFAULT_RECOVERY_VERSION_ORDER } from "../constants/defaultRecoveryProcess.js";
 import { AddAccountLifecycleAndCurrentCreanceGuard1788300000000 } from "../migrations/1788300000000_add_account_lifecycle_and_current_creance_guard.js";
+
+vi.mock("../config/data-source.js", () => ({
+  AppDataSource: {
+    getRepository: vi.fn(),
+  },
+}));
+
+const { mockSelectDefaultRecoveryVersion } = vi.hoisted(() => ({
+  mockSelectDefaultRecoveryVersion: vi.fn().mockResolvedValue("00000000-0000-0000-0000-0000000000D1"),
+}));
+vi.mock("../modules/recovery-processes/recovery-processes.selector.js", () => ({
+  selectDefaultRecoveryVersion: mockSelectDefaultRecoveryVersion,
+}));
 
 const row = (amount = "250.00", unpaidCount = 2): ParsedBillingRow => ({
   rowNumber: 2,
@@ -58,7 +72,7 @@ const creance = (status: CreanceStatus, id = "current-1") => ({
   originalAmount: new Decimal(500),
   status,
   assignedUserId: "user-1",
-  relanceTrackId: "TRACK_D",
+  recoveryProcessVersionId: DEFAULT_RECOVERY_VERSION_ORDER[3],
   relanceStepIndex: 3,
   relanceStepUpdatedAt: new Date("2026-08-01"),
   createdAt: new Date("2026-01-01"),
@@ -117,7 +131,7 @@ describe("billing import account recovery lifecycle", () => {
       expect.objectContaining({
         status: "PENDING",
         originalAmount: new Decimal(250),
-        relanceTrackId: "TRACK_D",
+        recoveryProcessVersionId: DEFAULT_RECOVERY_VERSION_ORDER[3],
         relanceStepIndex: 0,
         relanceStepUpdatedAt: null,
       }),
@@ -198,7 +212,7 @@ describe("billing import account recovery lifecycle", () => {
     expect(update).not.toHaveProperty("assignedUserId");
   });
 
-  test("G. Existing active Creance: relanceTrackId remains unchanged", async () => {
+  test("G. Existing active Creance: recoveryProcessVersionId remains unchanged", async () => {
     const current = creance("IN_PROGRESS");
     accountRepo.findOne.mockResolvedValue(account());
     creanceRepo.find.mockResolvedValue([current]);
@@ -206,7 +220,7 @@ describe("billing import account recovery lifecycle", () => {
     await importRow(manager, row(), new Map(), new Map(), counters());
 
     const update = creanceRepo.update.mock.calls[0][1];
-    expect(update).not.toHaveProperty("relanceTrackId");
+    expect(update).not.toHaveProperty("recoveryProcessVersionId");
   });
 
   test("H. Existing active Creance: relanceStepIndex remains unchanged", async () => {

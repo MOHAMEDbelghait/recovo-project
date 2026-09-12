@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Gavel, Mail, MailOpen, MessageSquareText, MoreHorizontal, Pencil, Phone, Plus, UserRound, UsersRound } from "lucide-react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { assignCreance, getCreance, setRelanceStep, updateCreance } from "@/lib/api/creances";
@@ -18,7 +19,7 @@ import { useSession } from "@/lib/auth/session-context";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { cn } from "@/lib/utils";
 import { useTablePageSize } from "@/hooks/use-table-page-size";
-import { PaginationControls } from "@/components/recovery/recovery-shared";
+import { formatTrackLabel, PaginationControls } from "@/components/recovery/recovery-shared";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListSkeleton } from "@/components/ui/loading-states";
 import { WRITE_OFF_REASONS, type CreanceDetail, type CreanceStatus, type WriteOffReason } from "@/types/creance";
@@ -79,6 +80,9 @@ export function EditStatusDialog({ creance, open, onOpenChange }: { creance: Cre
   );
   const [blacklistReason, setBlacklistReason] = useState(creance.blacklistReason ?? "");
   const [writeOffReason, setWriteOffReason] = useState<WriteOffReason | "">(creance.writeOffReason ?? "");
+  const statusSelectId = useId();
+  const writeOffSelectId = useId();
+  const blacklistReasonId = useId();
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -107,34 +111,43 @@ export function EditStatusDialog({ creance, open, onOpenChange }: { creance: Cre
           <DialogDescription>{allowedTargets.length > 0 ? t("workflow.promiseStatusHint") : t("workflow.statusNoTransitions")}</DialogDescription>
         </DialogHeader>
         {allowedTargets.length > 0 ? (
-          <Select value={status} onValueChange={(value) => setStatus(value as CreanceStatus)}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper" align="start" sideOffset={4} className="w-(--radix-select-trigger-width) min-w-0">
-              {allowedTargets.map((value) => (
-                <SelectItem key={value} value={value}>{t(`status.${value}`)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="space-y-2">
+            <Label htmlFor={statusSelectId}>{t("workflow.editStatusTitle")}</Label>
+            <Select value={status} onValueChange={(value) => setStatus(value as CreanceStatus)}>
+              <SelectTrigger id={statusSelectId} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" align="start" sideOffset={4} className="w-(--radix-select-trigger-width) min-w-0">
+                {allowedTargets.map((value) => (
+                  <SelectItem key={value} value={value}>{t(`status.${value}`)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         ) : (
           <div className="rounded-lg border bg-muted/50 p-3 text-sm text-muted-foreground">
             {t(`status.${creance.status}`)}
           </div>
         )}
         {status === "WRITTEN_OFF" && allowedTargets.length > 0 && (
-          <Select value={writeOffReason} onValueChange={(value) => setWriteOffReason(value as WriteOffReason)}>
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder={t("writeOff.reasonPlaceholder")} />
-            </SelectTrigger>
-            <SelectContent position="popper" align="start" sideOffset={4} className="w-(--radix-select-trigger-width) min-w-0">
-              {WRITE_OFF_REASONS.map((reason) => (
-                <SelectItem key={reason} value={reason}>{t(`writeOff.${reason}`)}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="space-y-2">
+            <Label htmlFor={writeOffSelectId}>{t("writeOff.reasonLabel")}</Label>
+            <Select value={writeOffReason} onValueChange={(value) => setWriteOffReason(value as WriteOffReason)}>
+              <SelectTrigger id={writeOffSelectId} className="w-full">
+                <SelectValue placeholder={t("writeOff.reasonPlaceholder")} />
+              </SelectTrigger>
+              <SelectContent position="popper" align="start" sideOffset={4} className="w-(--radix-select-trigger-width) min-w-0">
+                {WRITE_OFF_REASONS.map((reason) => (
+                  <SelectItem key={reason} value={reason}>{t(`writeOff.${reason}`)}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         )}
-        <Textarea value={blacklistReason} onChange={(event) => setBlacklistReason(event.target.value)} placeholder={t("workflow.blacklistReason")} />
+        <div className="space-y-2">
+          <Label htmlFor={blacklistReasonId}>{t("workflow.blacklistReason")}</Label>
+          <Textarea id={blacklistReasonId} value={blacklistReason} onChange={(event) => setBlacklistReason(event.target.value)} placeholder={t("workflow.blacklistReason")} />
+        </div>
         <DialogFooter>
           <Button onClick={() => mutation.mutate()} disabled={allowedTargets.length === 0 || !allowedTargets.includes(status) || mutation.isPending || (status === "WRITTEN_OFF" && !writeOffReason)}>
             {t("common.save")}
@@ -156,6 +169,31 @@ export function AssignDialog({ creance, open, onOpenChange }: { creance: Creance
     queryFn: listAllUsers,
     enabled: open && canAssign,
   });
+  const activeUsers = usersQuery.data?.filter((entry) => entry.isActive) ?? [];
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const handleUserKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (activeUsers.length === 0) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const nextIndex = (index + 1) % activeUsers.length;
+      setAssignedUserId(activeUsers[nextIndex].id);
+      itemRefs.current[nextIndex]?.focus();
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      const prevIndex = (index - 1 + activeUsers.length) % activeUsers.length;
+      setAssignedUserId(activeUsers[prevIndex].id);
+      itemRefs.current[prevIndex]?.focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setAssignedUserId(activeUsers[0].id);
+      itemRefs.current[0]?.focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      setAssignedUserId(activeUsers[activeUsers.length - 1].id);
+      itemRefs.current[activeUsers.length - 1]?.focus();
+    }
+  };
 
   const mutation = useMutation({
     mutationFn: () => assignCreance(creance.id, assignedUserId.trim()),
@@ -178,12 +216,17 @@ export function AssignDialog({ creance, open, onOpenChange }: { creance: Creance
           <div className="mb-2 text-sm font-semibold">{t("recovery.activeUsers")}</div>
           {usersQuery.isLoading && <div className="rounded-lg border p-4 text-sm text-muted-foreground">{t("common.loading")}</div>}
           {usersQuery.isError && <div className="rounded-lg border border-destructive/30 p-4 text-sm text-destructive">{t("recovery.usersLoadFailed")}</div>}
-          <div className="max-h-72 space-y-2 overflow-y-auto pe-1">
-            {usersQuery.data?.filter((entry) => entry.isActive).map((entry) => (
+          <div role="radiogroup" aria-label={t("recovery.activeUsers")} className="max-h-72 space-y-2 overflow-y-auto pe-1">
+            {activeUsers.map((entry, index) => (
               <button
                 type="button"
+                ref={(node) => { itemRefs.current[index] = node; }}
+                role="radio"
+                aria-checked={assignedUserId === entry.id}
+                tabIndex={assignedUserId === entry.id ? 0 : -1}
                 key={entry.id}
                 onClick={() => setAssignedUserId(entry.id)}
+                onKeyDown={(event) => handleUserKeyDown(event, index)}
                 className={cn(
                   "flex w-full items-center gap-3 rounded-lg border p-3 text-start transition",
                   assignedUserId === entry.id
@@ -198,11 +241,11 @@ export function AssignDialog({ creance, open, onOpenChange }: { creance: Creance
                   <span className="block truncate font-semibold">{entry.username}</span>
                   <span className="block text-xs text-muted-foreground">{t(`roles.${entry.role}`)}</span>
                 </span>
-                <span className={cn("size-4 rounded-full border-2", assignedUserId === entry.id ? "border-red-600 bg-red-600 ring-2 ring-white" : "border-muted-foreground/40")} />
+                <span aria-hidden="true" className={cn("size-4 rounded-full border-2", assignedUserId === entry.id ? "border-red-600 bg-red-600 ring-2 ring-white" : "border-muted-foreground/40")} />
               </button>
             ))}
           </div>
-          {usersQuery.data && usersQuery.data.filter((entry) => entry.isActive).length === 0 && (
+          {usersQuery.data && activeUsers.length === 0 && (
             <div className="rounded-lg border p-4 text-sm text-muted-foreground">{t("recovery.noActiveUsers")}</div>
           )}
         </div>
@@ -220,6 +263,7 @@ function RecoveryStepDialog({ creance, open, onOpenChange }: { creance: CreanceD
   const { t } = useLocale();
   const queryClient = useQueryClient();
   const [step, setStep] = useState(String(creance.relanceProgress.currentStepIndex));
+  const stepSelectId = useId();
 
   const mutation = useMutation({
     mutationFn: () => setRelanceStep(creance.id, Number(step)),
@@ -236,23 +280,26 @@ function RecoveryStepDialog({ creance, open, onOpenChange }: { creance: CreanceD
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("workflow.recoveryStep")}</DialogTitle>
-          <DialogDescription>{t("workflow.recoveryStepDescription", { track: t("recovery.track", { track: creance.relanceTrackId.replace("TRACK_", "") }) })}</DialogDescription>
+          <DialogDescription>{t("workflow.recoveryStepDescription", { track: t("recovery.track", { track: formatTrackLabel(creance.relanceTrackId) }) })}</DialogDescription>
         </DialogHeader>
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           {t("workflow.recoveryStepSchedulerWarning")}
         </div>
-        <Select value={step} onValueChange={setStep}>
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper" align="start" sideOffset={4} className="max-h-48 w-(--radix-select-trigger-width) min-w-0">
-            {creance.relanceProgress.steps.map((item) => (
-              <SelectItem key={item.stepIndex} value={String(item.stepIndex)}>
-                {t("workflow.step", { step: item.stepIndex + 1, days: item.daysSinceCreation })}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="space-y-2">
+          <Label htmlFor={stepSelectId}>{t("workflow.recoveryStep")}</Label>
+          <Select value={step} onValueChange={setStep}>
+            <SelectTrigger id={stepSelectId} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="start" sideOffset={4} className="max-h-48 w-(--radix-select-trigger-width) min-w-0">
+              {creance.relanceProgress.steps.map((item) => (
+                <SelectItem key={item.stepIndex} value={String(item.stepIndex)}>
+                  {t("workflow.step", { step: item.stepIndex + 1, days: item.daysSinceCreation })}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <DialogFooter className="pt-2">
           <Button onClick={() => mutation.mutate()} disabled={Number(step) === creance.relanceProgress.currentStepIndex || mutation.isPending}>
             {t("common.save")}
@@ -357,6 +404,11 @@ function EditInteractionDialog({ creanceId, interaction }: { creanceId: string; 
   const [hasPromise, setHasPromise] = useState(existingPromise);
   const [promisedAmount, setPromisedAmount] = useState(interaction.promisedAmount ?? "");
   const [promisedDate, setPromisedDate] = useState(interaction.promisedDate?.slice(0, 10) ?? "");
+  const interactionTypeSelectId = useId();
+  const notesId = useId();
+  const promiseCheckboxId = useId();
+  const promisedAmountId = useId();
+  const promisedDateId = useId();
   const mutation = useMutation({
     mutationFn: () => updateInteraction(creanceId, interaction.id, { type, notes: notes.trim(), ...(hasPromise ? { promisedAmount, promisedDate } : {}) }),
     onSuccess: () => {
@@ -379,21 +431,33 @@ function EditInteractionDialog({ creanceId, interaction }: { creanceId: string; 
           <DialogTitle>{t("workflow.modifyInteraction")}</DialogTitle>
           <DialogDescription>{t("workflow.modifyInteractionDescription")}</DialogDescription>
         </DialogHeader>
-        <Select value={type} onValueChange={(value) => setType(value as InteractionType)}>
-          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-          <SelectContent position="popper" align="start" sideOffset={4} className="w-(--radix-select-trigger-width) min-w-0">
-            {INTERACTION_TYPES.map((value) => <SelectItem key={value} value={value}>{t(`workflow.${interactionMessageKey(value)}`)}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={t("workflow.notes")} maxLength={2000} />
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={hasPromise} disabled={existingPromise} onChange={(event) => setHasPromise(event.target.checked)} />
+        <div className="space-y-2">
+          <Label htmlFor={interactionTypeSelectId}>{t("recovery.type")}</Label>
+          <Select value={type} onValueChange={(value) => setType(value as InteractionType)}>
+            <SelectTrigger id={interactionTypeSelectId} className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent position="popper" align="start" sideOffset={4} className="w-(--radix-select-trigger-width) min-w-0">
+              {INTERACTION_TYPES.map((value) => <SelectItem key={value} value={value}>{t(`workflow.${interactionMessageKey(value)}`)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={notesId}>{t("workflow.notes")}</Label>
+          <Textarea id={notesId} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={t("workflow.notes")} maxLength={2000} />
+        </div>
+        <label htmlFor={promiseCheckboxId} className="flex items-center gap-2 text-sm">
+          <input id={promiseCheckboxId} type="checkbox" checked={hasPromise} disabled={existingPromise} onChange={(event) => setHasPromise(event.target.checked)} />
           {t("workflow.paymentPromise")}
         </label>
         {hasPromise && (
           <div className="grid grid-cols-2 gap-3">
-            <Input type="number" min="0.01" step="0.01" value={promisedAmount} onChange={(event) => setPromisedAmount(event.target.value)} placeholder={t("workflow.promisedAmount")} />
-            <Input type="date" value={promisedDate} onChange={(event) => setPromisedDate(event.target.value)} />
+            <div className="space-y-2">
+              <Label htmlFor={promisedAmountId}>{t("workflow.promisedAmount")}</Label>
+              <Input id={promisedAmountId} type="number" min="0.01" step="0.01" value={promisedAmount} onChange={(event) => setPromisedAmount(event.target.value)} placeholder={t("workflow.promisedAmount")} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={promisedDateId}>{t("paymentImport.date")}</Label>
+              <Input id={promisedDateId} type="date" value={promisedDate} onChange={(event) => setPromisedDate(event.target.value)} />
+            </div>
           </div>
         )}
         <DialogFooter>
@@ -417,6 +481,11 @@ function AddInteractionForm({ creanceId, onClose }: { creanceId: string; onClose
   const [promisedAmount, setPromisedAmount] = useState("");
   const [promisedDate, setPromisedDate] = useState("");
   const promiseChangesStatus = currentCreance?.status === "PENDING" || currentCreance?.status === "IN_PROGRESS";
+  const interactionTypeSelectId = useId();
+  const notesId = useId();
+  const promiseCheckboxId = useId();
+  const promisedAmountId = useId();
+  const promisedDateId = useId();
   const mutation = useMutation({
     mutationFn: () => createInteraction(creanceId, { type, notes: notes.trim(), ...(hasPromise ? { promisedAmount, promisedDate } : {}) }),
     onSuccess: () => {
@@ -434,21 +503,33 @@ function AddInteractionForm({ creanceId, onClose }: { creanceId: string; onClose
         <DialogTitle>{t("workflow.addInteraction")}</DialogTitle>
         <DialogDescription>{t("workflow.addInteractionDescription")}</DialogDescription>
       </DialogHeader>
-      <Select value={type} onValueChange={(value) => setType(value as InteractionType)}>
-        <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-        <SelectContent position="popper" align="start" sideOffset={4} className="w-(--radix-select-trigger-width) min-w-0">
-          {INTERACTION_TYPES.map((value) => <SelectItem key={value} value={value}>{interactionLabel(value)}</SelectItem>)}
-        </SelectContent>
-      </Select>
-      <Textarea data-quick-action-input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={t("workflow.notes")} maxLength={2000} />
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={hasPromise} onChange={(event) => setHasPromise(event.target.checked)} />
+      <div className="space-y-2">
+        <Label htmlFor={interactionTypeSelectId}>{t("recovery.type")}</Label>
+        <Select value={type} onValueChange={(value) => setType(value as InteractionType)}>
+          <SelectTrigger id={interactionTypeSelectId} className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent position="popper" align="start" sideOffset={4} className="w-(--radix-select-trigger-width) min-w-0">
+            {INTERACTION_TYPES.map((value) => <SelectItem key={value} value={value}>{interactionLabel(value)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={notesId}>{t("workflow.notes")}</Label>
+        <Textarea id={notesId} data-quick-action-input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={t("workflow.notes")} maxLength={2000} />
+      </div>
+      <label htmlFor={promiseCheckboxId} className="flex items-center gap-2 text-sm">
+        <input id={promiseCheckboxId} type="checkbox" checked={hasPromise} onChange={(event) => setHasPromise(event.target.checked)} />
         {t("workflow.paymentPromise")}
       </label>
       {hasPromise && (
         <div className="grid grid-cols-2 gap-3">
-          <Input type="number" min="0.01" step="0.01" value={promisedAmount} onChange={(event) => setPromisedAmount(event.target.value)} placeholder={t("workflow.promisedAmount")} />
-          <Input type="date" value={promisedDate} onChange={(event) => setPromisedDate(event.target.value)} />
+          <div className="space-y-2">
+            <Label htmlFor={promisedAmountId}>{t("workflow.promisedAmount")}</Label>
+            <Input id={promisedAmountId} type="number" min="0.01" step="0.01" value={promisedAmount} onChange={(event) => setPromisedAmount(event.target.value)} placeholder={t("workflow.promisedAmount")} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor={promisedDateId}>{t("paymentImport.date")}</Label>
+            <Input id={promisedDateId} type="date" value={promisedDate} onChange={(event) => setPromisedDate(event.target.value)} />
+          </div>
         </div>
       )}
       <DialogFooter>

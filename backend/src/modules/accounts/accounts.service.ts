@@ -2,6 +2,7 @@ import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { computeAccountRollupStatus } from "../../constants/accountRollupStatus.js";
 import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
+import { versionIdToTrackId } from "../../constants/defaultRecoveryProcess.js";
 import { Account } from "../../entities/Account.js";
 import { Creance } from "../../entities/Creance.js";
 import { Payment } from "../../entities/Payment.js";
@@ -77,7 +78,7 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
         status: true,
         assignedUserId: true,
         relanceStepIndex: true,
-        relanceTrackId: true,
+        recoveryProcessVersionId: true,
         lastSyncedAt: true,
         createdAt: true,
       },
@@ -136,7 +137,8 @@ const getById = async (_user: UserContext, accountId: string): Promise<AccountDe
       blacklistReason: creance.blacklistReason,
       status: creance.status,
       assignedUserId: creance.assignedUserId,
-      relanceTrackId: creance.relanceTrackId,
+      recoveryProcessVersionId: creance.recoveryProcessVersionId,
+      relanceTrackId: versionIdToTrackId(creance.recoveryProcessVersionId),
       relanceStepIndex: creance.relanceStepIndex,
       lastSyncedAt: creance.lastSyncedAt,
       createdAt: creance.createdAt,

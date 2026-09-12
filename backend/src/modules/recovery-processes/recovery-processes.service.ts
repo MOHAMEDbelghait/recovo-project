@@ -1,0 +1,241 @@
+import { AppDataSource } from "../../config/data-source.js";
+import { RecoveryProcess } from "../../entities/RecoveryProcess.js";
+import { RecoveryProcessVersion } from "../../entities/RecoveryProcessVersion.js";
+import { RecoveryProcessStep } from "../../entities/RecoveryProcessStep.js";
+import { Creance } from "../../entities/Creance.js";
+import { AppError } from "../../utils/AppError.js";
+import {
+  RecoveryActionType,
+  RecoveryProcessStatus,
+} from "../../constants/recoveryProcess.js";
+import type {
+  RecoveryProcessInputDto,
+  RecoveryProcessUpdateInputDto,
+  RecoveryProcessVersionConditionUpdateInputDto,
+  RecoveryProcessVersionStepsUpdateInputDto,
+  RecoveryProcessDetail,
+  RecoveryProcessListItem,
+  RecoveryProcessVersionDetail,
+} from "./recovery-processes.types.js";
+import type { RecoveryConditionGroup } from "./recovery-processes.types.js";
+
+const recoveryProcessRepo = () => AppDataSource.getRepository(RecoveryProcess);
+const versionRepo = () => AppDataSource.getRepository(RecoveryProcessVersion);
+const creanceRepo = () => AppDataSource.getRepository(Creance);
+
+const toListItem = (process: RecoveryProcess): RecoveryProcessListItem => ({
+  id: process.id,
+  name: process.name,
+  description: process.description,
+  status: process.status,
+  createdAt: process.createdAt,
+  updatedAt: process.updatedAt,
+  createdByUserId: process.createdByUserId,
+});
+
+const parseConditions = (raw: string): RecoveryConditionGroup => {
+  const parsed = JSON.parse(raw) as RecoveryConditionGroup;
+  return parsed;
+};
+
+const serializeConditions = (group: RecoveryConditionGroup): string => JSON.stringify(group);
+
+const toVersionDetail = (version: RecoveryProcessVersion): RecoveryProcessVersionDetail => ({
+  id: version.id,
+  recoveryProcessId: version.recoveryProcessId,
+  versionNumber: version.versionNumber,
+  isImmutable: version.isImmutable,
+  createdAt: version.createdAt,
+  createdByUserId: version.createdByUserId,
+  conditions: parseConditions(version.conditions),
+  steps: version.steps.map((step) => ({
+    id: step.id,
+    stepIndex: step.stepIndex,
+    durationValue: step.durationValue,
+    durationUnit: step.durationUnit,
+    actionType: step.actionType,
+    actionConfig: step.actionConfig ? (JSON.parse(step.actionConfig) as Record<string, unknown>) : null,
+    createdAt: step.createdAt,
+  })),
+});
+
+const toDetail = (process: RecoveryProcess): RecoveryProcessDetail => ({
+  ...toListItem(process),
+  versions: process.versions.map(toVersionDetail),
+});
+
+const assertVersionMutable = async (versionId: string): Promise<RecoveryProcessVersion> => {
+  const version = await versionRepo().findOne({
+    where: { id: versionId },
+    relations: { recoveryProcess: true },
+  });
+  if (!version) {
+    throw new AppError("Recovery process version not found", 404);
+  }
+
+  if (version.isImmutable) {
+    throw new AppError(
+      "This recovery process version is immutable and cannot be modified",
+      409,
+    );
+  }
+
+  const usedCount = await creanceRepo().count({
+    where: { recoveryProcessVersionId: versionId },
+  });
+  if (usedCount > 0) {
+    // Self-heal the immutable flag so future checks fail fast without a count query.
+    await versionRepo().update({ id: versionId }, { isImmutable: true });
+    throw new AppError(
+      "This recovery process version is already used by at least one créance and cannot be modified",
+      409,
+    );
+  }
+
+  return version;
+};
+
+const create = async (
+  dto: RecoveryProcessInputDto,
+  createdByUserId: string | null,
+): Promise<RecoveryProcessDetail> => {
+  const savedProcess = await AppDataSource.transaction(async (manager) => {
+    const process = manager.getRepository(RecoveryProcess).create({
+      name: dto.name,
+      description: dto.description ?? null,
+      status: dto.status ?? RecoveryProcessStatus.ACTIVE,
+      createdByUserId,
+    });
+    const saved = await manager.getRepository(RecoveryProcess).save(process);
+
+    for (const versionDto of dto.versions) {
+      const version = manager.getRepository(RecoveryProcessVersion).create({
+        recoveryProcessId: saved.id,
+        versionNumber: versionDto.versionNumber,
+        conditions: serializeConditions(versionDto.conditions),
+        isImmutable: false,
+        createdByUserId,
+      });
+      const savedVersion = await manager.getRepository(RecoveryProcessVersion).save(version);
+
+      const steps = versionDto.steps.map((stepDto) =>
+        manager.getRepository(RecoveryProcessStep).create({
+          recoveryProcessVersionId: savedVersion.id,
+          stepIndex: stepDto.stepIndex,
+          durationValue: stepDto.durationValue,
+          durationUnit: stepDto.durationUnit,
+          actionType: stepDto.actionType ?? RecoveryActionType.PLACEHOLDER,
+          actionConfig: stepDto.actionConfig ? JSON.stringify(stepDto.actionConfig) : null,
+        }),
+      );
+      await manager.getRepository(RecoveryProcessStep).save(steps);
+    }
+
+    return saved;
+  });
+
+  const reloaded = await recoveryProcessRepo().findOne({
+    where: { id: savedProcess.id },
+    relations: { versions: { steps: true } },
+  });
+  if (!reloaded) {
+    throw new AppError("Recovery process not found after creation", 500);
+  }
+
+  return toDetail(reloaded);
+};
+
+const list = async (): Promise<RecoveryProcessListItem[]> => {
+  const processes = await recoveryProcessRepo().find({
+    order: { createdAt: "DESC" },
+  });
+  return processes.map(toListItem);
+};
+
+const getById = async (id: string): Promise<RecoveryProcessDetail> => {
+  const process = await recoveryProcessRepo().findOne({
+    where: { id },
+    relations: { versions: { steps: true } },
+  });
+  if (!process) {
+    throw new AppError("Recovery process not found", 404);
+  }
+  return toDetail(process);
+};
+
+const update = async (
+  id: string,
+  dto: RecoveryProcessUpdateInputDto,
+): Promise<RecoveryProcessListItem> => {
+  const process = await recoveryProcessRepo().findOne({ where: { id } });
+  if (!process) {
+    throw new AppError("Recovery process not found", 404);
+  }
+
+  if (dto.name !== undefined) process.name = dto.name;
+  if (dto.description !== undefined) process.description = dto.description;
+  if (dto.status !== undefined) process.status = dto.status;
+
+  const saved = await recoveryProcessRepo().save(process);
+  return toListItem(saved);
+};
+
+const updateVersionConditions = async (
+  versionId: string,
+  dto: RecoveryProcessVersionConditionUpdateInputDto,
+): Promise<RecoveryProcessVersionDetail> => {
+  const version = await assertVersionMutable(versionId);
+  version.conditions = serializeConditions(dto.conditions);
+  const saved = await versionRepo().save(version);
+  const reloaded = await versionRepo().findOne({
+    where: { id: saved.id },
+    relations: { steps: true },
+  });
+  if (!reloaded) {
+    throw new AppError("Recovery process version not found after update", 500);
+  }
+  return toVersionDetail(reloaded);
+};
+
+const updateVersionSteps = async (
+  versionId: string,
+  dto: RecoveryProcessVersionStepsUpdateInputDto,
+): Promise<RecoveryProcessVersionDetail> => {
+  await assertVersionMutable(versionId);
+
+  await AppDataSource.transaction(async (manager) => {
+    await manager.getRepository(RecoveryProcessStep).delete({
+      recoveryProcessVersionId: versionId,
+    });
+
+    const steps = dto.steps.map((stepDto) =>
+      manager.getRepository(RecoveryProcessStep).create({
+        recoveryProcessVersionId: versionId,
+        stepIndex: stepDto.stepIndex,
+        durationValue: stepDto.durationValue,
+        durationUnit: stepDto.durationUnit,
+        actionType: stepDto.actionType ?? RecoveryActionType.PLACEHOLDER,
+        actionConfig: stepDto.actionConfig ? JSON.stringify(stepDto.actionConfig) : null,
+      }),
+    );
+    await manager.getRepository(RecoveryProcessStep).save(steps);
+  });
+
+  const reloaded = await versionRepo().findOne({
+    where: { id: versionId },
+    relations: { steps: true },
+  });
+  if (!reloaded) {
+    throw new AppError("Recovery process version not found after update", 500);
+  }
+  return toVersionDetail(reloaded);
+};
+
+export const RecoveryProcessesService = {
+  create,
+  list,
+  getById,
+  update,
+  updateVersionConditions,
+  updateVersionSteps,
+};

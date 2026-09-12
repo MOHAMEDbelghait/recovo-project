@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -20,6 +20,8 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: CreanceFull; c
   const [blacklistReason, setBlacklistReason] = useState(creance.blacklistReason ?? "");
   const [writeOffReason, setWriteOffReason] = useState<WriteOffReason | "">(creance.writeOffReason ?? "");
   const queryClient = useQueryClient();
+  const statusSelectId = useId();
+  const writeOffSelectId = useId();
 
   const mutation = useMutation({
     mutationFn: () => updateCreance(creance.id, { status, blacklistReason: blacklistReason || null, ...(status === "WRITTEN_OFF" && writeOffReason ? { writeOffReason } : {}) }),
@@ -49,9 +51,9 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: CreanceFull; c
       )}
 
       <div className="space-y-2">
-        <Label>{t("creanceEdit.statusLabel")}</Label>
+        <Label htmlFor={statusSelectId}>{t("creanceEdit.statusLabel")}</Label>
         <Select value={status} onValueChange={(v) => setStatus(v as CreanceStatus)}>
-          <SelectTrigger className="w-full">
+          <SelectTrigger id={statusSelectId} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -66,9 +68,9 @@ export const CreanceEditForm = ({ creance, clientId }: { creance: CreanceFull; c
 
       {status === "WRITTEN_OFF" && (
         <div className="space-y-2">
-          <Label>{t("writeOff.reasonLabel")}</Label>
+          <Label htmlFor={writeOffSelectId}>{t("writeOff.reasonLabel")}</Label>
           <Select value={writeOffReason} onValueChange={(value) => setWriteOffReason(value as WriteOffReason)}>
-            <SelectTrigger className="w-full">
+            <SelectTrigger id={writeOffSelectId} className="w-full">
               <SelectValue placeholder={t("writeOff.reasonPlaceholder")} />
             </SelectTrigger>
             <SelectContent>

@@ -9,7 +9,7 @@ import type { ClientType } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
 import { isActiveCreanceStatus } from "../../constants/creanceLifecycle.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import { selectTrack } from "../../constants/relance.js";
+import { selectDefaultRecoveryVersion } from "../recovery-processes/recovery-processes.selector.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
@@ -155,7 +155,7 @@ const buildPaymentLikelyPayload = (
  * Billing-owned fields refreshed on an active Creance: amount,
  * originalAmount, unpaidInvoiceCount, engagedAmount, cardNum, blacklistReason,
  * lastSyncedAt. The following are NEVER touched: id, status,
- * assignedUserId, relanceTrackId, relanceStepIndex, relanceStepUpdatedAt,
+ * assignedUserId, recoveryProcessVersionId, relanceStepIndex, relanceStepUpdatedAt,
  * interaction history, documents, payment records, and payment attribution.
  *
  * `originalAmount` now means "the current total unpaid amount reported by the
@@ -238,10 +238,21 @@ export const importRow = async (
     if (currentCreances.length === 0) {
       await CreancesService.guardOneActiveCreancePerAccount(existingAccount.id, manager);
       await accountRepo.update({ id: existingAccount.id }, accountRawFields);
+      const versionId = await selectDefaultRecoveryVersion({
+        amount: Number(row.totFactureIn),
+        unpaidInvoiceCount: row.nbreFactureImpayer ?? 0,
+      });
+      if (!versionId) {
+        throw new AppError(
+          `No recovery process version matches the créance facts for account ${existingAccount.id}`,
+          500,
+        );
+      }
+
       await creanceRepo.save(
         creanceRepo.create({
           ...creanceFields,
-          relanceTrackId: selectTrack(row.totFactureIn, Boolean(existingAccount.phone)),
+          recoveryProcessVersionId: versionId,
           relanceStepIndex: 0,
           relanceStepUpdatedAt: null,
           accountId: existingAccount.id,
@@ -330,10 +341,21 @@ export const importRow = async (
   );
   counters.accountsCreated += 1;
 
+  const versionId = await selectDefaultRecoveryVersion({
+    amount: Number(row.totFactureIn),
+    unpaidInvoiceCount: row.nbreFactureImpayer ?? 0,
+  });
+  if (!versionId) {
+    throw new AppError(
+      `No recovery process version matches the créance facts for account ${newAccount.id}`,
+      500,
+    );
+  }
+
   await creanceRepo.save(
     creanceRepo.create({
       ...creanceFields,
-      relanceTrackId: selectTrack(row.totFactureIn, Boolean(newAccount.phone)),
+      recoveryProcessVersionId: versionId,
       relanceStepIndex: 0,
       relanceStepUpdatedAt: null,
       accountId: newAccount.id,

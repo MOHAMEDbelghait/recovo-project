@@ -8,6 +8,7 @@ import { Creance } from "../entities/Creance.js";
 import { UserRole } from "../entities/User.js";
 import { CreancesService } from "../modules/creances/creances.service.js";
 import type { UpdateCreanceInput } from "../modules/creances/creances.types.js";
+import { DEFAULT_RECOVERY_VERSION_ORDER } from "../constants/defaultRecoveryProcess.js";
 import { audit } from "../utils/auditLogger.js";
 
 vi.mock("../config/data-source.js", () => ({
@@ -74,7 +75,7 @@ const mockCreance = (overrides: Partial<Creance> = {}): Creance => {
   creance.writeOffReason = null;
   creance.writeOffAt = null;
   creance.lastSyncedAt = new Date();
-  creance.relanceTrackId = "TRACK_D";
+  creance.recoveryProcessVersionId = DEFAULT_RECOVERY_VERSION_ORDER[3];
   creance.relanceStepIndex = 0;
   creance.relanceStepUpdatedAt = null;
   creance.reference = null;
@@ -414,7 +415,8 @@ describe("CreancesService — atFinalStep query builder path", () => {
     expect(qb.where).toHaveBeenCalledTimes(1);
     const [predicate] = qb.where.mock.calls[0] as [string, Record<string, unknown>];
 
-    expect(predicate).toContain("creance.relanceTrackId");
+    expect(predicate).toMatch(/creance\."?recoveryProcessVersionId"?/);
+    expect(predicate).toContain("recovery_process_steps");
     expect(predicate).not.toContain("creance.amount");
     expect(predicate).not.toContain("account.phone");
 
@@ -520,6 +522,23 @@ describe("CreancesService — search query builder path", () => {
 
     expect(repo.findAndCount).toHaveBeenCalledTimes(1);
     expect(repo.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  test("all-assigned scope excludes unassigned creances on the standard list path", async () => {
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn().mockResolvedValue([[], 0]),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn(),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, { page: 1, limit: 10, assignmentScope: "all-assigned" });
+
+    const options = repo.findAndCount.mock.calls[0][0];
+    expect(options.where.assignedUserId).toEqual(expect.objectContaining({ _type: "not" }));
   });
 
   test("search by custcode uses the QueryBuilder path", async () => {
@@ -639,6 +658,28 @@ describe("CreancesService — search query builder path", () => {
     const calls = qb.getCalls();
     expect(findSearchAndWhereCall(calls)).toBeDefined();
     expect(findFilterAndWhereCall(calls, "creance.status")).toBeDefined();
+  });
+
+  test("all-assigned scope excludes unassigned creances on the QueryBuilder path", async () => {
+    const qb = createMockQueryBuilder();
+    const repo = {
+      findOne: vi.fn(),
+      find: vi.fn(),
+      findAndCount: vi.fn(),
+      save: vi.fn(),
+      update: vi.fn(),
+      createQueryBuilder: vi.fn().mockReturnValue(qb),
+    };
+    vi.mocked(AppDataSource.getRepository).mockReturnValue(repo as unknown as ReturnType<typeof AppDataSource.getRepository>);
+
+    await CreancesService.list(adminUser, {
+      page: 1,
+      limit: 10,
+      search: "ACC-001",
+      assignmentScope: "all-assigned",
+    });
+
+    expect(findFilterAndWhereCall(qb.getCalls(), "creance.assignedUserId IS NOT NULL")).toBeDefined();
   });
 
   test("search combined with assignment filter applies both conditions", async () => {

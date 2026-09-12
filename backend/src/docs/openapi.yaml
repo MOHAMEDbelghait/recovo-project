@@ -304,6 +304,12 @@ tags:
       entry's payload literally says "would have sent via {actor} …
       nothing transmitted." This is unchanged from before this
       restructuring.
+  - name: Recovery Processes
+    description: >
+      Admin-only management of configurable recovery processes and their
+      versioned step definitions. A process can have many immutable versions;
+      once a version is referenced by a créance, its conditions and steps can no
+      longer be changed.
   - name: Notifications
     description: >
       In-app notifications. Every row belongs to exactly one user; list and
@@ -1145,6 +1151,238 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /recovery-processes:
+    get:
+      tags: [Recovery Processes]
+      summary: List recovery processes
+      description: >
+        Returns all recovery processes with their version summaries. Only ACTIVE
+        processes are used by new créances; DRAFT/ARCHIVED versions remain
+        available for historical reference.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: List of recovery processes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RecoveryProcessListItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Recovery Processes]
+      summary: Create a recovery process with versions
+      description: >
+        Admin only. Creates a new process and its initial version(s) in one
+        transaction. Versions can later be added or edited until they are
+        referenced by a créance, at which point they become immutable.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryProcessCreateInput"
+      responses:
+        "201":
+          description: Created recovery process.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/RecoveryProcessDetail"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /recovery-processes/{id}:
+    get:
+      tags: [Recovery Processes]
+      summary: Get a recovery process by ID
+      description: Returns the process with all versions and their steps.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Recovery process detail.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/RecoveryProcessDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Recovery Processes]
+      summary: Update recovery process metadata
+      description: >
+        Admin only. Updates name/description/status. Does not affect versions.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryProcessUpdateInput"
+      responses:
+        "200":
+          description: Updated recovery process.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/RecoveryProcessDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /recovery-process-versions/{versionId}/conditions:
+    patch:
+      tags: [Recovery Processes]
+      summary: Update a version's selection conditions
+      description: >
+        Admin only. Replaces the condition group used to decide which créances
+        this version applies to. Fails if the version is already referenced by
+        any créance (immutable).
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: versionId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryConditionGroupInput"
+      responses:
+        "200":
+          description: Updated version.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/RecoveryProcessVersionDetail"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /recovery-process-versions/{versionId}/steps:
+    patch:
+      tags: [Recovery Processes]
+      summary: Update a version's ordered steps
+      description: >
+        Admin only. Replaces all steps for the version. Fails if the version is
+        already referenced by any créance (immutable).
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: versionId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryProcessVersionStepsInput"
+      responses:
+        "200":
+          description: Updated version.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/RecoveryProcessVersionDetail"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /clients:
     get:
       tags: [Clients]
@@ -1586,8 +1824,10 @@ paths:
         explicit filters are honored for every role:** ADMIN see all créances
         by default and may narrow the list with `assignedUserId` or
         `unassigned`; a USER defaults to créances assigned to them, but can
-        also explicitly request `assignedUserId=<other user>` or
-        `unassigned=true`. `status` filtering applies to every role. Supports
+        also explicitly request `assignedUserId=<other user>`,
+        `assignmentScope=all-assigned`, or `unassigned=true`. The all-assigned
+        scope returns assigned work across every agent and excludes unassigned
+        créances. `status` filtering applies to every role. Supports
         optional sorting by `amount`, `lastSyncedAt`, `custcode` (the account
         custcode), or `createdAt`; defaults to `createdAt desc` when `sortBy`
         is omitted. Each item embeds the account (`id` + `custcode`) and the
@@ -1649,6 +1889,13 @@ paths:
             authenticated role; for USER callers this overrides the default
             "assigned to me" scoping and lets them view another user's
             créances deliberately.
+        - name: assignmentScope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all-assigned]
+          description: Returns assigned créances across every agent and excludes unassigned créances.
         - name: unassigned
           in: query
           required: false
@@ -1804,6 +2051,13 @@ paths:
             authenticated role; for USER callers this overrides the default
             "assigned to me" scoping and lets them view another user's
             créances deliberately.
+        - name: assignmentScope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all-assigned]
+          description: Returns assigned créances across every agent and excludes unassigned créances.
         - name: unassigned
           in: query
           required: false
@@ -4332,12 +4586,17 @@ components:
               type: string
               format: date-time
               example: "2026-08-09T15:20:02.563Z"
+            recoveryProcessVersionId:
+              type: string
+              format: uuid
+              description: Persisted recovery-process version assigned to this créance; immutable once set.
+              example: "00000000-0000-0000-0000-0000000000A1"
             createdAt:
               type: string
               format: date-time
               description: When the recovery case was created. Anchors the relance timeline.
               example: "2026-08-09T15:20:02.563Z"
-          required: [id, accountId, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt, createdAt]
+          required: [id, accountId, custcode, amount, unpaidInvoiceCount, engagedAmount, status, lastSyncedAt, recoveryProcessVersionId, createdAt]
         - $ref: "#/components/schemas/CreanceAmountBreakdown"
 
     CreanceAssignmentSummary:
@@ -4376,7 +4635,9 @@ components:
             `engagedAmount` are serialized with `.toFixed(2)` here. The
             `account` embed includes `id` and `custcode`; the `client`
             reference is nested under `account` (matching the actual entity
-            graph).
+            graph). The persisted recovery relationship is
+            `recoveryProcessVersionId`; `relanceTrackId`, where present, is a
+            read-only display label derived from the version for compatibility.
           properties:
             id:
               type: string
@@ -4422,13 +4683,20 @@ components:
               type: string
               format: date-time
               example: "2026-08-09T15:20:02.563Z"
+            recoveryProcessVersionId:
+              type: string
+              format: uuid
+              description: >
+                Persisted immutable recovery-process version assigned when the
+                créance first enters recovery.
+              example: "00000000-0000-0000-0000-0000000000A1"
             relanceTrackId:
               allOf:
                 - $ref: "#/components/schemas/RelanceTrackId"
               description: >
-                Persisted immutable track identity assigned when the créance
-                first enters recovery. Just the id, not the full step array;
-                look definitions up via `GET /relance-tracks`.
+                Read-only display label derived from `recoveryProcessVersionId`
+                for compatibility. Look up full step definitions via
+                `GET /relance-tracks`.
             createdAt:
               type: string
               format: date-time
@@ -4439,7 +4707,7 @@ components:
               example: "2026-08-10T08:39:14.000Z"
             account:
               $ref: "#/components/schemas/CreanceAccountRef"
-          required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt, relanceTrackId, createdAt, updatedAt, account]
+          required: [id, assignedUserId, amount, unpaidInvoiceCount, engagedAmount, status, writeOffReason, writeOffAt, lastSyncedAt, recoveryProcessVersionId, relanceTrackId, createdAt, updatedAt, account]
         - $ref: "#/components/schemas/CreanceAmountBreakdown"
 
     CreanceDetail:
@@ -4460,8 +4728,10 @@ components:
     RelanceTrackId:
       type: string
       description: >
-        Immutable track assigned at recovery-case creation using the initial
-        amount/phone rules. See the `Relance Scheduler` tag for definitions.
+        Legacy display label for a recovery-process version. The persisted
+        relationship on a créance is `recoveryProcessVersionId`; this label is
+        derived from the default process versions for backwards-compatible
+        rendering. See the `Relance Scheduler` tag for definitions.
       enum: [TRACK_A, TRACK_B, TRACK_C, TRACK_D]
       example: TRACK_D
 
@@ -4570,7 +4840,8 @@ components:
       type: object
       description: >
         Self-contained relance timeline for one créance, embedded on
-        `CreanceDetail` (`GET /creances/{id}`).
+        `CreanceDetail` (`GET /creances/{id}`). Steps are sourced from the
+        créance's assigned recovery-process version.
       properties:
         trackId:
           $ref: "#/components/schemas/RelanceTrackId"
@@ -4607,10 +4878,11 @@ components:
             The FULL créance entity (every column on the `creances` table) as
             returned by `PATCH /creances/{id}/assign`. This is the raw entity
             saved by TypeORM with no `select` clause, so it includes all
-            columns (`relanceStepIndex`, `relanceStepUpdatedAt`, `reference`,
-            `createdAt`, `updatedAt`, etc.). It does NOT embed an `account` or
-            `client` reference. `amount`/`engagedAmount` serialize via
-            `Decimal.toJSON()` (variable precision, see `DecimalString`).
+            columns (`relanceStepIndex`, `relanceStepUpdatedAt`,
+            `recoveryProcessVersionId`, `reference`, `createdAt`, `updatedAt`,
+            etc.). It does NOT embed an `account` or `client` reference.
+            `amount`/`engagedAmount` serialize via `Decimal.toJSON()` (variable
+            precision, see `DecimalString`).
 
     CreanceAccountRef:
       type: object
@@ -5094,10 +5366,9 @@ components:
       description: >
         Manual relance-step override. Only `minimum: 0` is enforced at the
         schema level — there is no fixed upper bound, because the valid
-        range depends on the target créance's persisted `relanceTrackId`
-        (Track A has 8 steps, Track B and C have 6, Track D has 4). The
-        service loads that immutable value and validates the upper bound
-        against it; see
+        range depends on the target créance's persisted
+        `recoveryProcessVersionId`. The service loads that immutable version
+        and validates the upper bound against its steps; see
         `PATCH /creances/{id}/relance-step` and the `Relance Scheduler`
         tag description for the full track model.
       properties:
@@ -5402,3 +5673,227 @@ components:
           example: "2026-08-24T08:37:45.849Z"
       required:
         [id, userId, type, title, message, relatedCreanceId, relatedCreanceIds, isRead, readAt, createdAt]
+
+    RecoveryProcessStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+      example: ACTIVE
+
+    RecoveryConditionField:
+      type: string
+      enum: [AMOUNT, UNPAID_INVOICE_COUNT]
+      example: AMOUNT
+
+    RecoveryConditionOperator:
+      type: string
+      enum: ["=", "!=", ">", ">=", "<", "<="]
+      example: ">="
+
+    RecoveryLogicalOperator:
+      type: string
+      enum: [AND, OR]
+      example: AND
+
+    RecoveryDurationUnit:
+      type: string
+      enum: [DAY]
+      example: DAY
+
+    RecoveryConditionLeafInput:
+      type: object
+      description: A single comparison against a créance fact.
+      properties:
+        type:
+          type: string
+          enum: [condition]
+        field:
+          $ref: "#/components/schemas/RecoveryConditionField"
+        operator:
+          $ref: "#/components/schemas/RecoveryConditionOperator"
+        value:
+          type: number
+      required: [type, field, operator, value]
+
+    RecoveryConditionGroupInput:
+      type: object
+      description: A nested boolean group of condition nodes.
+      properties:
+        type:
+          type: string
+          enum: [group]
+        operator:
+          $ref: "#/components/schemas/RecoveryLogicalOperator"
+        children:
+          type: array
+          minItems: 1
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/RecoveryConditionLeafInput"
+              - $ref: "#/components/schemas/RecoveryConditionGroupInput"
+      required: [type, operator, children]
+
+    RecoveryProcessStepInput:
+      type: object
+      description: One step within a recovery-process version.
+      properties:
+        stepIndex:
+          type: integer
+          minimum: 0
+          example: 0
+        durationValue:
+          type: integer
+          minimum: 1
+          example: 1
+        durationUnit:
+          $ref: "#/components/schemas/RecoveryDurationUnit"
+        actionType:
+          type: string
+          example: PLACEHOLDER
+        actionConfig:
+          type: object
+          nullable: true
+      required: [stepIndex, durationValue, durationUnit]
+
+    RecoveryProcessVersionInput:
+      type: object
+      properties:
+        versionNumber:
+          type: integer
+          minimum: 1
+          example: 1
+        conditions:
+          $ref: "#/components/schemas/RecoveryConditionGroupInput"
+        steps:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RecoveryProcessStepInput"
+      required: [versionNumber, conditions, steps]
+
+    RecoveryProcessCreateInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          example: "Standard recovery"
+        description:
+          type: [string, "null"]
+          maxLength: 2000
+          example: "Default process"
+        status:
+          $ref: "#/components/schemas/RecoveryProcessStatus"
+        versions:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RecoveryProcessVersionInput"
+      required: [name, versions]
+
+    RecoveryProcessUpdateInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        description:
+          type: [string, "null"]
+          maxLength: 2000
+        status:
+          $ref: "#/components/schemas/RecoveryProcessStatus"
+      minProperties: 1
+
+    RecoveryProcessVersionStepsInput:
+      type: object
+      properties:
+        steps:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/RecoveryProcessStepInput"
+      required: [steps]
+
+    RecoveryProcessStep:
+      allOf:
+        - $ref: "#/components/schemas/RecoveryProcessStepInput"
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+              example: "11111111-1111-1111-1111-111111111111"
+            recoveryProcessVersionId:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+          required: [id, recoveryProcessVersionId, createdAt]
+
+    RecoveryProcessVersionSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "00000000-0000-0000-0000-0000000000A1"
+        versionNumber:
+          type: integer
+          example: 1
+        isImmutable:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, versionNumber, isImmutable, createdAt]
+
+    RecoveryProcessVersionDetail:
+      allOf:
+        - $ref: "#/components/schemas/RecoveryProcessVersionSummary"
+        - type: object
+          properties:
+            conditions:
+              $ref: "#/components/schemas/RecoveryConditionGroupInput"
+            steps:
+              type: array
+              items:
+                $ref: "#/components/schemas/RecoveryProcessStep"
+          required: [conditions, steps]
+
+    RecoveryProcessListItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: "00000000-0000-0000-0000-000000000000"
+        name:
+          type: string
+          example: "Default recovery process"
+        description:
+          type: [string, "null"]
+        status:
+          $ref: "#/components/schemas/RecoveryProcessStatus"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        createdByUserId:
+          type: [string, "null"]
+          format: uuid
+      required: [id, name, status, createdAt, updatedAt]
+
+    RecoveryProcessDetail:
+      allOf:
+        - $ref: "#/components/schemas/RecoveryProcessListItem"
+        - type: object
+          properties:
+            versions:
+              type: array
+              items:
+                $ref: "#/components/schemas/RecoveryProcessVersionDetail"
+          required: [versions]

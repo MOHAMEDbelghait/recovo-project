@@ -2,8 +2,11 @@ import crypto from "node:crypto";
 import type { Writable } from "node:stream";
 import { In } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
-import { RELANCE_TRACKS } from "../../constants/relance.js";
-import type { TrackId } from "../../constants/relance.js";
+import {
+  DEFAULT_RECOVERY_VERSION_STEPS,
+  versionIdToTrackId,
+} from "../../constants/defaultRecoveryProcess.js";
+import type { RelanceTrackStep } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { Notification, NotificationType } from "../../entities/Notification.js";
 import { User, UserRole } from "../../entities/User.js";
@@ -177,7 +180,7 @@ const markAllAsRead = async (user: UserContext): Promise<{ count: number }> => {
 type DailyDigestRow = {
   custcode: string;
   clientDisplayName: string | null;
-  relanceTrackId: TrackId;
+  relanceTrackId: string | null;
   actionLabel: string;
   actor: string;
   amount: string;
@@ -185,14 +188,14 @@ type DailyDigestRow = {
 };
 
 const buildDailyDigestRow = (creance: Creance): DailyDigestRow => {
-  const track = creance.relanceTrackId;
-  const step = RELANCE_TRACKS[track][creance.relanceStepIndex];
+  const versionSteps = (DEFAULT_RECOVERY_VERSION_STEPS[creance.recoveryProcessVersionId] ?? []) as RelanceTrackStep[];
+  const step = versionSteps.find((s) => s.stepIndex === creance.relanceStepIndex);
   return {
     custcode: creance.account.custcode,
     clientDisplayName: resolveClientDisplayName(creance.account.client),
-    relanceTrackId: track,
-    actionLabel: step.actionLabel,
-    actor: step.actor,
+    relanceTrackId: versionIdToTrackId(creance.recoveryProcessVersionId),
+    actionLabel: step?.actionLabel ?? "COLLECT_DATA_DES",
+    actor: step?.actor ?? "BDC",
     amount: creance.amount.toFixed(2),
     status: creance.status,
   };

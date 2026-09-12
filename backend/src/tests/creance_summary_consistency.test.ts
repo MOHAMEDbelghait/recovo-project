@@ -8,6 +8,7 @@ import { Payment } from "../entities/Payment.js";
 import { UserRole } from "../entities/User.js";
 import { AccountsService } from "../modules/accounts/accounts.service.js";
 import { ClientsService } from "../modules/clients/clients.service.js";
+import { DEFAULT_RECOVERY_VERSION_ORDER } from "../constants/defaultRecoveryProcess.js";
 
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
@@ -39,7 +40,7 @@ const makeCreance = (overrides: Partial<Creance> = {}): Creance => {
   c.reference = null;
   c.blacklistReason = null;
   c.status = "PENDING";
-  c.relanceTrackId = "TRACK_B";
+  c.recoveryProcessVersionId = DEFAULT_RECOVERY_VERSION_ORDER[1];
   c.relanceStepIndex = 2;
   c.assignedUserId = null;
   c.lastSyncedAt = lastSyncedAt;
@@ -256,7 +257,7 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
     const accountKeys = Object.keys(accountResult.creances[0]!).sort();
     const clientKeys = Object.keys(clientResult.creances[0]!).sort();
 
-    expect(accountKeys.filter((key) => key !== "relanceTrackId" && key !== "relanceStepIndex")).toEqual(clientKeys);
+    expect(accountKeys.filter((key) => key !== "relanceTrackId" && key !== "relanceStepIndex" && key !== "recoveryProcessVersionId")).toEqual(clientKeys);
     expect(accountResult.creances[0]).toMatchObject({ relanceTrackId: "TRACK_B", relanceStepIndex: 2 });
   });
 });

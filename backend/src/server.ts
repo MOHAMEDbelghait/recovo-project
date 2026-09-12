@@ -22,5 +22,12 @@ const start = async () => {
 
 start().catch((error) => {
   logger.error("Failed to start server", { error });
+  // The caught value may be a non-Error object or have non-enumerable fields;
+  // log it explicitly to the console before exiting so the root cause is visible.
+  console.error("Failed to start server");
+  console.error(error);
+  if (error instanceof Error) {
+    console.error(error.stack);
+  }
   process.exit(1);
 });

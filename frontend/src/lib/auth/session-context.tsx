@@ -27,26 +27,33 @@ export const SessionProvider = ({ children }: { children: React.ReactNode }) => 
     staleTime: 0,
   });
 
+  const clearUserData = useCallback(async () => {
+    await queryClient.cancelQueries({ predicate: (query) => query.queryKey[0] !== "auth" });
+    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth" });
+  }, [queryClient]);
+
   useEffect(() => {
     registerUnauthorizedHandler(() => {
       queryClient.setQueryData(SESSION_QUERY_KEY, null);
-      router.replace("/login");
+      void clearUserData().finally(() => router.replace("/login"));
     });
-  }, [queryClient, router]);
+  }, [clearUserData, queryClient, router]);
 
   const login = useCallback(async (username: string, password: string) => {
     const sessionUser = await authApi.login(username, password);
+    await clearUserData();
     queryClient.setQueryData(SESSION_QUERY_KEY, sessionUser);
-  }, [queryClient]);
+  }, [clearUserData, queryClient]);
 
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
     } finally {
       queryClient.setQueryData(SESSION_QUERY_KEY, null);
+      await clearUserData();
       router.replace("/login");
     }
-  }, [queryClient, router]);
+  }, [clearUserData, queryClient, router]);
 
   return (
     <SessionContext.Provider

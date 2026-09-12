@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -32,6 +32,9 @@ export const CreateUserDialog = () => {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
+  const usernameId = useId();
+  const usernameErrorId = `${usernameId}-error`;
+  const roleSelectId = useId();
 
   const CreateUserSchema = useMemo(
     () =>
@@ -88,19 +91,29 @@ export const CreateUserDialog = () => {
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="username">{t("users.username")}</Label>
-              <Input id="username" placeholder={t("users.usernamePlaceholder")} {...register("username")} />
-              {errors.username && <p className="text-sm text-destructive">{errors.username.message}</p>}
+              <Label htmlFor={usernameId}>{t("users.username")}</Label>
+              <Input
+                id={usernameId}
+                placeholder={t("users.usernamePlaceholder")}
+                aria-invalid={!!errors.username}
+                aria-describedby={errors.username ? usernameErrorId : undefined}
+                {...register("username")}
+              />
+              {errors.username && (
+                <p id={usernameErrorId} className="text-sm text-destructive">
+                  {errors.username.message}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
-              <Label>{t("users.role")}</Label>
+              <Label htmlFor={roleSelectId}>{t("users.role")}</Label>
               <Controller
                 name="role"
                 control={control}
                 render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger id={roleSelectId} className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

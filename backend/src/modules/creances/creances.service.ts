@@ -4,6 +4,7 @@ import {
   IsNull,
   LessThanOrEqual,
   MoreThanOrEqual,
+  Not,
   type FindOptionsOrder,
   type FindOptionsWhere,
   type SelectQueryBuilder,
@@ -13,8 +14,11 @@ import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { ACTIVE_CREANCE_STATUSES, TERMINAL_CREANCE_STATUSES, isAllowedCreanceTransition, isTerminalCreanceStatus } from "../../constants/creanceLifecycle.js";
-import { RELANCE_EXCLUDED_STATUSES, RELANCE_TRACKS } from "../../constants/relance.js";
+import { RELANCE_EXCLUDED_STATUSES } from "../../constants/relance.js";
+import type { RelanceTrackStep } from "../../constants/relance.js";
+import { versionIdToTrackId } from "../../constants/defaultRecoveryProcess.js";
 import { Creance } from "../../entities/Creance.js";
+import { RecoveryProcessVersion } from "../../entities/RecoveryProcessVersion.js";
 import { User, UserRole } from "../../entities/User.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
@@ -65,7 +69,7 @@ const buildListWhere = (
   requestingUser: UserContext,
   query: ListCreancesQuery,
 ): FindOptionsWhere<Creance> => {
-  const { unassigned, assignedUserId, status, wilaya, type, minAmount, maxAmount } = query;
+  const { unassigned, assignedUserId, assignmentScope, status, wilaya, type, minAmount, maxAmount } = query;
 
   const where: FindOptionsWhere<Creance> = {};
 
@@ -73,6 +77,8 @@ const buildListWhere = (
     where.assignedUserId = IsNull();
   } else if (assignedUserId) {
     where.assignedUserId = assignedUserId;
+  } else if (assignmentScope === "all-assigned") {
+    where.assignedUserId = Not(IsNull());
   } else if (!shouldBypassAssignmentScope(requestingUser.role)) {
     // USER default (no filter) stays scoped to their own créances.
     where.assignedUserId = requestingUser.userId;
@@ -134,7 +140,10 @@ const toListItem = (
   creance: Creance,
   paidByCreance: Map<string, Decimal> = new Map(),
 ): CreanceListItem => {
-  const { account, amount, engagedAmount, originalAmount, ...rest } = creance;
+  // recoveryProcessVersion is excluded from the response shape but must be
+  // destructured out so it is not spread into the list-item DTO.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { account, amount, engagedAmount, originalAmount, recoveryProcessVersion: _recoveryProcessVersion, ...rest } = creance;
   const paidTotal = paidByCreance.get(creance.id) ?? new Decimal(0);
   const isActive = ACTIVE_CREANCE_STATUSES.includes(creance.status);
   const remaining = isActive
@@ -146,6 +155,7 @@ const toListItem = (
     amount: amount.toFixed(2),
     engagedAmount: engagedAmount.toFixed(2),
     ...buildCreanceAmountBreakdown(originalAmount, remaining),
+    relanceTrackId: versionIdToTrackId(creance.recoveryProcessVersionId),
     account: {
       id: account.id,
       custcode: account.custcode,
@@ -165,10 +175,12 @@ const toListItem = (
 const toDetailItem = (
   creance: Creance,
   paidByCreance: Map<string, Decimal> = new Map(),
+  versionSteps: readonly RelanceTrackStep[] = [],
   now: Date = new Date(),
 ): CreanceDetail => {
   const relanceProgress = buildRelanceProgress(
-    creance.relanceTrackId,
+    creance.recoveryProcessVersionId,
+    versionSteps,
     creance.relanceStepIndex,
     daysSince(creance.createdAt, now),
   );
@@ -189,12 +201,14 @@ const applyListFilters = (
   requestingUser: UserContext,
   query: ListCreancesQuery,
 ): SelectQueryBuilder<Creance> => {
-  const { unassigned, assignedUserId, status, wilaya, type, minAmount, maxAmount } = query;
+  const { unassigned, assignedUserId, assignmentScope, status, wilaya, type, minAmount, maxAmount } = query;
 
   if (unassigned === true) {
     qb.andWhere("creance.assignedUserId IS NULL");
   } else if (assignedUserId) {
     qb.andWhere("creance.assignedUserId = :assignedUserId", { assignedUserId });
+  } else if (assignmentScope === "all-assigned") {
+    qb.andWhere("creance.assignedUserId IS NOT NULL");
   } else if (!shouldBypassAssignmentScope(requestingUser.role)) {
     // USER default (no filter) stays scoped to their own créances.
     qb.andWhere("creance.assignedUserId = :scopedUserId", { scopedUserId: requestingUser.userId });
@@ -243,37 +257,23 @@ const applyListOrder = (
 
 /**
  * SQL predicate that is true when a créance is at the last step of its
- * persisted, immutable track.
+ * persisted, immutable recovery-process version. It is true when no step
+ * of the version has a higher stepIndex than the créance's current
+ * relanceStepIndex.
  */
-// NOTE: creance.relanceStepIndex is deliberately the left-hand operand.
-// TypeORM's raw-condition alias replacement (replacePropertyNamesForTheWholeQuery)
-// greedily matches everything up to the next space/=/(/),/end-of-string when
-// resolving an "alias.property" reference in a raw string — including a
-// trailing newline if the reference is the last token on its line. That
-// swallows the newline into the captured property name, the lookup misses,
-// and the reference is left unqualified/unescaped (Oracle then uppercases
-// it and fails with ORA-00904). Keeping every alias.property reference
-// followed by a space/operator on the same line (never at end-of-line)
-// avoids the bug.
 const finalStepPredicate = `
-  creance.relanceStepIndex = CASE creance.relanceTrackId WHEN 'TRACK_A' THEN :trackALastIndex
-    WHEN 'TRACK_B' THEN :trackBLastIndex
-    WHEN 'TRACK_C' THEN :trackCLastIndex
-    WHEN 'TRACK_D' THEN :trackDLastIndex
-  END
+  NOT EXISTS (
+    SELECT 1
+    FROM "recovery_process_steps" s
+    WHERE s."recoveryProcessVersionId" = creance."recoveryProcessVersionId"
+      AND s."stepIndex" > creance."relanceStepIndex"
+  )
 `;
-
-const FINAL_STEP_PARAMS = {
-  trackALastIndex: RELANCE_TRACKS.TRACK_A.length - 1,
-  trackBLastIndex: RELANCE_TRACKS.TRACK_B.length - 1,
-  trackCLastIndex: RELANCE_TRACKS.TRACK_C.length - 1,
-  trackDLastIndex: RELANCE_TRACKS.TRACK_D.length - 1,
-} as const;
 
 /**
  * QueryBuilder path for GET /creances?atFinalStep=true. The final-step
- * condition depends on the persisted track's length and is expressed as a
- * CASE in SQL. All other filters and scoping rules mirror the standard path.
+ * condition depends on the persisted version's steps and is expressed as
+ * an anti-join in SQL. All other filters and scoping rules mirror the standard path.
  */
 const listAtFinalStep = async (
   requestingUser: UserContext,
@@ -285,7 +285,7 @@ const listAtFinalStep = async (
     .createQueryBuilder("creance")
     .leftJoinAndSelect("creance.account", "account")
     .leftJoinAndSelect("account.client", "client")
-    .where(finalStepPredicate, FINAL_STEP_PARAMS)
+    .where(finalStepPredicate)
     .andWhere("creance.status NOT IN (:...resolvedStatuses)", {
       resolvedStatuses: [...TERMINAL_CREANCE_STATUSES, "DISPUTED"],
     });
@@ -334,7 +334,7 @@ const CREANCE_LIST_SELECT = [
   "creance.lastSyncedAt",
   "creance.createdAt",
   "creance.updatedAt",
-  "creance.relanceTrackId",
+  "creance.recoveryProcessVersionId",
   "creance.relanceStepIndex",
   "account.id",
   "account.custcode",
@@ -433,7 +433,8 @@ const list = async (
       writeOffReason: true,
       writeOffAt: true,
       lastSyncedAt: true,
-      relanceTrackId: true,
+      recoveryProcessVersionId: true,
+      relanceStepIndex: true,
       createdAt: true,
       updatedAt: true,
       account: ACCOUNT_CLIENT_SELECT,
@@ -476,13 +477,22 @@ const getById = async (
       writeOffReason: true,
       writeOffAt: true,
       lastSyncedAt: true,
-      relanceTrackId: true,
+      recoveryProcessVersionId: true,
       relanceStepIndex: true,
       createdAt: true,
       updatedAt: true,
       account: ACCOUNT_CLIENT_SELECT,
     },
   });
+
+  const version = creance
+    ? await AppDataSource.getRepository(RecoveryProcessVersion).findOne({
+        where: { id: creance.recoveryProcessVersionId },
+        relations: { steps: true },
+        select: { id: true },
+      })
+    : null;
+  const versionSteps = version?.steps ?? [];
 
   if (!creance) {
     throw new AppError("Créance not found", 404);
@@ -515,7 +525,19 @@ const getById = async (
     ? await PaymentsService.confirmedTotalsForCreanceIds([creance.id])
     : new Map<string, Decimal>();
 
-  return toDetailItem(creance, paidByCreance);
+  const mappedVersionSteps: RelanceTrackStep[] = versionSteps
+    .sort((a, b) => a.stepIndex - b.stepIndex)
+    .map((step) => {
+      const config = step.actionConfig ? (JSON.parse(step.actionConfig) as Record<string, unknown>) : {};
+      return {
+        stepIndex: step.stepIndex,
+        daysSinceCreation: step.durationValue,
+        actionLabel: (typeof config.legacyActionLabel === "string" ? config.legacyActionLabel : "COLLECT_DATA_DES") as RelanceTrackStep["actionLabel"],
+        actor: (typeof config.legacyActor === "string" ? config.legacyActor : "BDC") as RelanceTrackStep["actor"],
+      };
+    });
+
+  return toDetailItem(creance, paidByCreance, mappedVersionSteps);
 };
 
 const update = async (
@@ -754,8 +776,7 @@ const bulkAssign = async (
  * reverts. A true "restart the sequence" feature would need an aging-anchor
  * reset, which is out of scope here.
  *
- * The valid range is track-dependent (Track A has 8 steps, Track D has 4)
- * and is validated against the créance's persisted immutable track.
+ * The valid range depends on the persisted recovery-process version's steps.
  */
 const setRelanceStep = async (
   actingUser: UserContext,
@@ -774,7 +795,7 @@ const setRelanceStep = async (
       id: true,
       assignedUserId: true,
       status: true,
-      relanceTrackId: true,
+      recoveryProcessVersionId: true,
       relanceStepIndex: true,
       account: { id: true, custcode: true },
     },
@@ -790,12 +811,20 @@ const setRelanceStep = async (
     );
   }
 
-  const track = creance.relanceTrackId;
-  const maxStepIndex = RELANCE_TRACKS[track].length - 1;
+  const version = await AppDataSource.getRepository(RecoveryProcessVersion).findOne({
+    where: { id: creance.recoveryProcessVersionId },
+    relations: { steps: true },
+  });
+  if (!version) {
+    throw new AppError("Recovery process version for this créance not found", 500);
+  }
+
+  const sortedSteps = [...version.steps].sort((a, b) => a.stepIndex - b.stepIndex);
+  const maxStepIndex = sortedSteps.length > 0 ? sortedSteps[sortedSteps.length - 1].stepIndex : 0;
 
   if (newStepIndex > maxStepIndex) {
     throw new AppError(
-      `relanceStepIndex must be between 0 and ${maxStepIndex} for this créance's current track (${track})`,
+      `relanceStepIndex must be between 0 and ${maxStepIndex} for this créance's current recovery-process version`,
       400,
     );
   }
@@ -820,18 +849,20 @@ const setRelanceStep = async (
     action: AUDIT_ACTIONS.RELANCE_STEP_MANUALLY_SET,
     entity: "CREANCE",
     entityId: creanceId,
-    payload: { oldStepIndex, newStepIndex, track },
+    payload: { oldStepIndex, newStepIndex, recoveryProcessVersionId: creance.recoveryProcessVersionId },
   }).catch(() => {});
 
-  // Manual override advancing to a higher step is still a track level hit,
+  // Manual override advancing to a higher step is still a version-level hit,
   // so notify the same way the scheduler does. Decreases are not advances.
   if (newStepIndex > oldStepIndex) {
-    const trackStep = RELANCE_TRACKS[track][newStepIndex];
+    const stepConfig = sortedSteps.find((s) => s.stepIndex === newStepIndex)?.actionConfig;
+    const config = stepConfig ? (JSON.parse(stepConfig) as Record<string, unknown>) : {};
+    const actionLabel = typeof config.legacyActionLabel === "string" ? config.legacyActionLabel : "COLLECT_DATA_DES";
     const isUnassigned = creance.assignedUserId === null;
     const { type, title, message } = buildRelanceStepNotification(
       creance.account.custcode,
       newStepIndex,
-      trackStep.actionLabel,
+      actionLabel,
       isUnassigned,
     );
 
