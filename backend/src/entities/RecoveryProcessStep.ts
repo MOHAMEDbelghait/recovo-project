@@ -1,11 +1,13 @@
 import {
   Column,
+  Check,
   CreateDateColumn,
   Entity,
   Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
+  Unique,
 } from "typeorm";
 import { RecoveryProcessVersion } from "./RecoveryProcessVersion.js";
 import { RecoveryActionType, RecoveryDurationUnit } from "../constants/recoveryProcess.js";
@@ -17,6 +19,8 @@ import { RecoveryActionType, RecoveryDurationUnit } from "../constants/recoveryP
  * be added in a follow-up task.
  */
 @Entity("recovery_process_steps")
+@Check("CHK_RECOVERY_PROCESS_STEP_DURATION", `"durationValue" > 0`)
+@Unique("UQ_RECOVERY_PROCESS_STEP_INDEX", ["recoveryProcessVersionId", "stepIndex"])
 export class RecoveryProcessStep {
   @PrimaryGeneratedColumn("uuid")
   id!: string;

@@ -1,9 +1,11 @@
+import { In } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
 import { RecoveryProcess } from "../../entities/RecoveryProcess.js";
 import { RecoveryProcessVersion } from "../../entities/RecoveryProcessVersion.js";
 import { RecoveryProcessStep } from "../../entities/RecoveryProcessStep.js";
 import { Creance } from "../../entities/Creance.js";
 import { AppError } from "../../utils/AppError.js";
+import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
 import {
   RecoveryActionType,
   RecoveryProcessStatus,
@@ -28,6 +30,7 @@ const toListItem = (process: RecoveryProcess): RecoveryProcessListItem => ({
   name: process.name,
   description: process.description,
   status: process.status,
+  priority: process.priority,
   createdAt: process.createdAt,
   updatedAt: process.updatedAt,
   createdByUserId: process.createdByUserId,
@@ -104,6 +107,7 @@ const create = async (
       name: dto.name,
       description: dto.description ?? null,
       status: dto.status ?? RecoveryProcessStatus.ACTIVE,
+      priority: dto.priority ?? 0,
       createdByUserId,
     });
     const saved = await manager.getRepository(RecoveryProcess).save(process);
@@ -167,14 +171,39 @@ const update = async (
   id: string,
   dto: RecoveryProcessUpdateInputDto,
 ): Promise<RecoveryProcessListItem> => {
-  const process = await recoveryProcessRepo().findOne({ where: { id } });
+  const process = await recoveryProcessRepo().findOne({
+    where: { id },
+    relations: { versions: true },
+  });
   if (!process) {
     throw new AppError("Recovery process not found", 404);
+  }
+
+  if (
+    dto.status === RecoveryProcessStatus.INACTIVE &&
+    process.status !== RecoveryProcessStatus.INACTIVE
+  ) {
+    const versionIds = (process.versions ?? []).map((version) => version.id);
+    if (versionIds.length > 0) {
+      const activeUsage = await creanceRepo().count({
+        where: {
+          recoveryProcessVersionId: In(versionIds),
+          status: In([...ACTIVE_CREANCE_STATUSES]),
+        },
+      });
+      if (activeUsage > 0) {
+        throw new AppError(
+          "Cannot deactivate a recovery process that is currently used by active créances",
+          409,
+        );
+      }
+    }
   }
 
   if (dto.name !== undefined) process.name = dto.name;
   if (dto.description !== undefined) process.description = dto.description;
   if (dto.status !== undefined) process.status = dto.status;
+  if (dto.priority !== undefined) process.priority = dto.priority;
 
   const saved = await recoveryProcessRepo().save(process);
   return toListItem(saved);

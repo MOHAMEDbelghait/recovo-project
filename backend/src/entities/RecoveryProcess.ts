@@ -24,6 +24,7 @@ const statusCheck = Object.values(RecoveryProcessStatus)
  */
 @Entity("recovery_processes")
 @Check("CHK_RECOVERY_PROCESS_STATUS", `"status" IN (${statusCheck})`)
+@Check("CHK_RECOVERY_PROCESS_PRIORITY", `"priority" >= 0`)
 export class RecoveryProcess {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
@@ -36,6 +37,13 @@ export class RecoveryProcess {
 
   @Column({ type: "varchar2", length: 16, default: RecoveryProcessStatus.ACTIVE })
   status!: RecoveryProcessStatus;
+
+  /**
+   * Selection priority. Higher values are chosen first. Ties at the highest
+   * matching priority are treated as ambiguous and reject selection.
+   */
+  @Column({ type: "int", default: 0 })
+  priority!: number;
 
   @Column({ type: "varchar2", length: 36, nullable: true })
   createdByUserId!: string | null;

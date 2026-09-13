@@ -17,9 +17,14 @@ export const RECOVERY_PROCESS_STATUSES = [RecoveryProcessStatus.ACTIVE, Recovery
 export enum RecoveryConditionField {
   AMOUNT = "AMOUNT",
   UNPAID_INVOICE_COUNT = "UNPAID_INVOICE_COUNT",
+  CUSTOMER_TYPE = "CUSTOMER_TYPE",
 }
 
-export const RECOVERY_CONDITION_FIELDS = [RecoveryConditionField.AMOUNT, RecoveryConditionField.UNPAID_INVOICE_COUNT] as const;
+export const RECOVERY_CONDITION_FIELDS = [
+  RecoveryConditionField.AMOUNT,
+  RecoveryConditionField.UNPAID_INVOICE_COUNT,
+  RecoveryConditionField.CUSTOMER_TYPE,
+] as const;
 
 export enum RecoveryConditionOperator {
   EQ = "=",

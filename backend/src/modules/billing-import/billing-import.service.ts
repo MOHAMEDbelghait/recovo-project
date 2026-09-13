@@ -9,7 +9,7 @@ import type { ClientType } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
 import { isActiveCreanceStatus } from "../../constants/creanceLifecycle.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import { selectDefaultRecoveryVersion } from "../recovery-processes/recovery-processes.selector.js";
+import { selectRecoveryProcessVersion } from "../recovery-processes/recovery-processes.selector.js";
 import { AppError } from "../../utils/AppError.js";
 import { audit } from "../../utils/auditLogger.js";
 import { logger } from "../../utils/logger.js";
@@ -238,9 +238,10 @@ export const importRow = async (
     if (currentCreances.length === 0) {
       await CreancesService.guardOneActiveCreancePerAccount(existingAccount.id, manager);
       await accountRepo.update({ id: existingAccount.id }, accountRawFields);
-      const versionId = await selectDefaultRecoveryVersion({
+      const versionId = await selectRecoveryProcessVersion({
         amount: Number(row.totFactureIn),
         unpaidInvoiceCount: row.nbreFactureImpayer ?? 0,
+        customerType: existingAccount.client.type,
       });
       if (!versionId) {
         throw new AppError(
@@ -249,12 +250,13 @@ export const importRow = async (
         );
       }
 
+      const now = new Date();
       await creanceRepo.save(
         creanceRepo.create({
           ...creanceFields,
           recoveryProcessVersionId: versionId,
           relanceStepIndex: 0,
-          relanceStepUpdatedAt: null,
+          relanceStepUpdatedAt: now,
           accountId: existingAccount.id,
           status: "PENDING",
           reference: row.referenceBL,
@@ -341,9 +343,10 @@ export const importRow = async (
   );
   counters.accountsCreated += 1;
 
-  const versionId = await selectDefaultRecoveryVersion({
+  const versionId = await selectRecoveryProcessVersion({
     amount: Number(row.totFactureIn),
     unpaidInvoiceCount: row.nbreFactureImpayer ?? 0,
+    customerType: type,
   });
   if (!versionId) {
     throw new AppError(
@@ -352,12 +355,13 @@ export const importRow = async (
     );
   }
 
+  const now = new Date();
   await creanceRepo.save(
     creanceRepo.create({
       ...creanceFields,
       recoveryProcessVersionId: versionId,
       relanceStepIndex: 0,
-      relanceStepUpdatedAt: null,
+      relanceStepUpdatedAt: now,
       accountId: newAccount.id,
       status: "PENDING",
       reference: row.referenceBL,

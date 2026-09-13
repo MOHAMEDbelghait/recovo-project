@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select";
 import type { Translator } from "@/lib/i18n/t";
 import type {
+  ClientType,
   RecoveryConditionField,
   RecoveryConditionGroup,
   RecoveryConditionNode,
@@ -20,6 +21,7 @@ import type {
   RecoveryLogicalOperator,
 } from "@/types/recovery-process";
 import {
+  CLIENT_TYPES,
   RECOVERY_CONDITION_FIELDS,
   RECOVERY_CONDITION_OPERATORS,
   RECOVERY_LOGICAL_OPERATORS,
@@ -213,6 +215,10 @@ const ConditionLeafNode = ({ node, path, onChange, readOnly, errors, onRemove, t
   };
 
   const updateValue = (raw: string) => {
+    if (node.field === "CUSTOMER_TYPE") {
+      onChange({ ...node, value: raw as ClientType });
+      return;
+    }
     const value = raw === "" ? NaN : Number(raw);
     onChange({ ...node, value });
   };
@@ -237,7 +243,11 @@ const ConditionLeafNode = ({ node, path, onChange, readOnly, errors, onRemove, t
           <SelectContent>
             {RECOVERY_CONDITION_FIELDS.map((field) => (
               <SelectItem key={field} value={field}>
-                {field === "AMOUNT" ? t("recoveryProcess.fieldAmount") : t("recoveryProcess.fieldUnpaidInvoiceCount")}
+                {field === "AMOUNT"
+                  ? t("recoveryProcess.fieldAmount")
+                  : field === "UNPAID_INVOICE_COUNT"
+                    ? t("recoveryProcess.fieldUnpaidInvoiceCount")
+                    : t("recoveryProcess.fieldCustomerType")}
               </SelectItem>
             ))}
           </SelectContent>
@@ -266,14 +276,39 @@ const ConditionLeafNode = ({ node, path, onChange, readOnly, errors, onRemove, t
       </div>
 
       <div className="flex flex-col gap-1">
-        <Input
-          type="number"
-          value={Number.isNaN(node.value) ? "" : String(node.value)}
-          onChange={(e) => updateValue(e.target.value)}
-          disabled={readOnly}
-          className={cn("w-32", hasValueError && "border-destructive")}
-          aria-label={t("recoveryProcess.value")}
-        />
+        {node.field === "CUSTOMER_TYPE" ? (
+          <Select
+            value={typeof node.value === "string" ? node.value : undefined}
+            onValueChange={(value) => updateValue(value)}
+            disabled={readOnly}
+          >
+            <SelectTrigger className={cn("w-40", hasValueError && "border-destructive")} aria-label={t("recoveryProcess.value")}>
+              <SelectValue placeholder={t("recoveryProcess.customerTypeLabel")} />
+            </SelectTrigger>
+            <SelectContent>
+              {CLIENT_TYPES.map((type) => {
+                const label =
+                  type === "INDIVIDUAL"
+                    ? t("recoveryProcess.customerType.individual")
+                    : t("recoveryProcess.customerType.organization");
+                return (
+                  <SelectItem key={type} value={type}>
+                    {label}
+                  </SelectItem>
+                );
+              })}
+            </SelectContent>
+          </Select>
+        ) : (
+          <Input
+            type="number"
+            value={typeof node.value === "number" && !Number.isNaN(node.value) ? String(node.value) : ""}
+            onChange={(e) => updateValue(e.target.value)}
+            disabled={readOnly}
+            className={cn("w-32", hasValueError && "border-destructive")}
+            aria-label={t("recoveryProcess.value")}
+          />
+        )}
         {hasValueError && <span className="text-xs text-destructive">{t("recoveryProcess.validation.invalidValue")}</span>}
       </div>
 

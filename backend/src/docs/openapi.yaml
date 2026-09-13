@@ -5211,24 +5211,22 @@ components:
       type: object
       description: >
         Counters describing what one relance-scheduler sweep actually did.
-        Same "show real numbers, not just a success flag" pattern as
-        `BillingImportResult`. Replaces the old `byStage` breakdown — step
-        numbers mean different things on different tracks (see the
-        `Relance Scheduler` tag description), so a step-keyed breakdown no
-        longer makes sense; `byTrack` is keyed by track letter instead.
+        The breakdown is keyed by `recoveryProcessVersionId` because the
+        scheduler is now driven by pinned Recovery Process versions, not by
+        fixed A/B/C/D relance tracks.
       properties:
         checked:
           type: integer
           description: >
             Créances actually considered (excluded statuses — PAID,
             DISPUTED, LEGAL, UNRECOVERED, WRITTEN_OFF — filtered out before
-            counting). Equal to the sum of `byTrack.*.checked`.
+            counting). Equal to the sum of `byVersion.*.checked`.
           example: 42
         advanced:
           type: integer
           description: >
             Créances whose `relanceStepIndex` moved forward, across all
-            tracks. Equal to the sum of `byTrack.*.advanced`.
+            versions. Equal to the sum of `byVersion.*.advanced`.
           example: 3
         failed:
           type: integer
@@ -5236,28 +5234,14 @@ components:
             Créances that threw an error and were skipped — one failure
             doesn't abort the whole run (rule 15 bulk pattern, same as
             billing-import). Failures are logged server-side with the
-            créance id. Not broken out by track.
+            créance id. Not broken out by version.
           example: 0
-        byTrack:
+        byVersion:
           type: object
-          description: >
-            Per-track checked/advanced totals. All four keys are always
-            present, even for a track with zero créances this run, so the
-            shape is stable across runs. Track C will typically show
-            `checked: 0` today, since it is presently unreachable (every
-            sub-30,000 créance without a phone on file resolves to Track D
-            instead — see the `Relance Scheduler` tag description).
-          properties:
-            A:
-              $ref: "#/components/schemas/RelanceTrackCounts"
-            B:
-              $ref: "#/components/schemas/RelanceTrackCounts"
-            C:
-              $ref: "#/components/schemas/RelanceTrackCounts"
-            D:
-              $ref: "#/components/schemas/RelanceTrackCounts"
-          required: [A, B, C, D]
-      required: [checked, advanced, failed, byTrack]
+          description: Per-recovery-process-version checked/advanced totals.
+          additionalProperties:
+            $ref: "#/components/schemas/RelanceTrackCounts"
+      required: [checked, advanced, failed, byVersion]
 
     MeUser:
       type: object
@@ -5681,7 +5665,7 @@ components:
 
     RecoveryConditionField:
       type: string
-      enum: [AMOUNT, UNPAID_INVOICE_COUNT]
+      enum: [AMOUNT, UNPAID_INVOICE_COUNT, CUSTOMER_TYPE]
       example: AMOUNT
 
     RecoveryConditionOperator:
@@ -5711,7 +5695,10 @@ components:
         operator:
           $ref: "#/components/schemas/RecoveryConditionOperator"
         value:
-          type: number
+          oneOf:
+            - type: number
+            - type: string
+              enum: [INDIVIDUAL, ORGANIZATION]
       required: [type, field, operator, value]
 
     RecoveryConditionGroupInput:
@@ -5734,7 +5721,7 @@ components:
 
     RecoveryProcessStepInput:
       type: object
-      description: One step within a recovery-process version.
+      description: One step within a recovery-process version. Step indexes in a submitted array must be contiguous starting at 0.
       properties:
         stepIndex:
           type: integer
@@ -5781,9 +5768,14 @@ components:
         description:
           type: [string, "null"]
           maxLength: 2000
-          example: "Default process"
+          example: "Standard recovery process"
         status:
           $ref: "#/components/schemas/RecoveryProcessStatus"
+        priority:
+          type: integer
+          minimum: 0
+          default: 0
+          description: Higher priority processes are selected first when multiple active processes match the same créance.
         versions:
           type: array
           minItems: 1
@@ -5803,6 +5795,10 @@ components:
           maxLength: 2000
         status:
           $ref: "#/components/schemas/RecoveryProcessStatus"
+        priority:
+          type: integer
+          minimum: 0
+          description: Higher priority processes are selected first when multiple active processes match the same créance.
       minProperties: 1
 
     RecoveryProcessVersionStepsInput:
@@ -5871,11 +5867,14 @@ components:
           example: "00000000-0000-0000-0000-000000000000"
         name:
           type: string
-          example: "Default recovery process"
+          example: "Standard recovery process"
         description:
           type: [string, "null"]
         status:
           $ref: "#/components/schemas/RecoveryProcessStatus"
+        priority:
+          type: integer
+          example: 0
         createdAt:
           type: string
           format: date-time
@@ -5885,7 +5884,7 @@ components:
         createdByUserId:
           type: [string, "null"]
           format: uuid
-      required: [id, name, status, createdAt, updatedAt]
+      required: [id, name, status, priority, createdAt, updatedAt]
 
     RecoveryProcessDetail:
       allOf:

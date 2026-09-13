@@ -7,7 +7,10 @@
 export const RECOVERY_PROCESS_STATUSES = ["ACTIVE", "INACTIVE"] as const;
 export type RecoveryProcessStatus = (typeof RECOVERY_PROCESS_STATUSES)[number];
 
-export const RECOVERY_CONDITION_FIELDS = ["AMOUNT", "UNPAID_INVOICE_COUNT"] as const;
+export const CLIENT_TYPES = ["INDIVIDUAL", "ORGANIZATION"] as const;
+export type ClientType = (typeof CLIENT_TYPES)[number];
+
+export const RECOVERY_CONDITION_FIELDS = ["AMOUNT", "UNPAID_INVOICE_COUNT", "CUSTOMER_TYPE"] as const;
 export type RecoveryConditionField = (typeof RECOVERY_CONDITION_FIELDS)[number];
 
 export const RECOVERY_CONDITION_OPERATORS = ["=", "!=", ">", ">=", "<", "<="] as const;
@@ -26,7 +29,7 @@ export interface RecoveryConditionLeaf {
   type: "condition";
   field: RecoveryConditionField;
   operator: RecoveryConditionOperator;
-  value: number;
+  value: number | ClientType;
 }
 
 export interface RecoveryConditionGroup {
@@ -64,6 +67,7 @@ export interface RecoveryProcess {
   name: string;
   description: string | null;
   status: RecoveryProcessStatus;
+  priority: number;
   createdByUserId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -74,6 +78,7 @@ export interface RecoveryProcessUpdateInput {
   name?: string;
   description?: string | null;
   status?: RecoveryProcessStatus;
+  priority?: number;
 }
 
 export interface RecoveryConditionUpdateInput {

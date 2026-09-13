@@ -1,14 +1,16 @@
-import { Not, In } from "typeorm";
+import { In, Not } from "typeorm";
 import { Decimal } from "decimal.js";
 import { AppDataSource } from "../../config/data-source.js";
 import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
-import { RELANCE_EXCLUDED_STATUSES, ActorType, RELANCE_ACTION_LABELS } from "../../constants/relance.js";
-import type { RelanceActionLabel, RelanceTrackStep } from "../../constants/relance.js";
-import { RecoveryProcessStatus } from "../../constants/recoveryProcess.js";
-import { RecoveryProcess } from "../../entities/RecoveryProcess.js";
+import { RELANCE_EXCLUDED_STATUSES } from "../../constants/relance.js";
+import type { RelanceActionLabel, ActorType } from "../../constants/relance.js";
+import type { RecoveryActionType, RecoveryDurationUnit } from "../../constants/recoveryProcess.js";
+import { RecoveryProcessVersion } from "../../entities/RecoveryProcessVersion.js";
 import { Creance } from "../../entities/Creance.js";
-import { NotificationType } from "../../entities/Notification.js";
 import { User, UserRole } from "../../entities/User.js";
+import { NotificationType } from "../../entities/Notification.js";
+import { RecoveryStepExecutor } from "../recovery-processes/recovery-step-executor.js";
+import { hasDurationElapsed } from "./relance-duration.js";
 import {
   createNotification,
   buildRelanceStepNotification,
@@ -18,70 +20,51 @@ import { PaymentsService } from "../payments/payments.service.js";
 import { audit } from "../../utils/auditLogger.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { logger } from "../../utils/logger.js";
-import { computeTargetStep, daysSince } from "./relance-scheduler.helpers.js";
 import type {
   RelanceActor,
   RelanceAuditPayload,
   RelanceRunSummary,
-  RelanceTrackBreakdown,
+  RelanceVersionCounts,
 } from "./relance-scheduler.types.js";
 
-const DEFAULT_PROCESS_NAME = "Default Recovery";
-
+const versionRepo = () => AppDataSource.getRepository(RecoveryProcessVersion);
 const creanceRepo = () => AppDataSource.getRepository(Creance);
 const userRepo = () => AppDataSource.getRepository(User);
 
-interface VersionRuntime {
+interface LoadedVersion {
   versionId: string;
-  trackLetter: string;
-  steps: RelanceTrackStep[];
+  steps: LoadedStep[];
 }
 
-const isValidActionLabel = (value: string): value is RelanceActionLabel =>
-  RELANCE_ACTION_LABELS.includes(value as RelanceActionLabel);
+interface LoadedStep {
+  stepIndex: number;
+  durationValue: number;
+  durationUnit: RecoveryDurationUnit;
+  actionConfig: string | null;
+  actionType: RecoveryActionType;
+}
 
-const isValidActor = (value: string): value is ActorType =>
-  Object.values(ActorType).includes(value as ActorType);
-
-const buildVersionRuntime = async (): Promise<Map<string, VersionRuntime>> => {
-  const process = await AppDataSource.getRepository(RecoveryProcess).findOne({
-    where: { name: DEFAULT_PROCESS_NAME, status: RecoveryProcessStatus.ACTIVE },
-    relations: { versions: { steps: true } },
+const buildVersionCache = async (): Promise<Map<string, LoadedVersion>> => {
+  const versions = await versionRepo().find({
+    relations: { steps: true },
+    order: { steps: { stepIndex: "ASC" } },
   });
 
-  const runtime = new Map<string, VersionRuntime>();
-  if (!process) {
-    logger.warn("Relance scheduler: default recovery process not found");
-    return runtime;
-  }
-
-  const sortedVersions = [...process.versions].sort((a, b) => a.versionNumber - b.versionNumber);
-  for (const [idx, version] of sortedVersions.entries()) {
-    const trackLetter = String.fromCharCode(65 + idx); // A, B, C, D
+  const cache = new Map<string, LoadedVersion>();
+  for (const version of versions) {
     const steps = version.steps
-      .sort((a, b) => a.stepIndex - b.stepIndex)
-      .map((step): RelanceTrackStep => {
-        const config = step.actionConfig ? (JSON.parse(step.actionConfig) as Record<string, unknown>) : {};
-        const actionLabel =
-          typeof config.legacyActionLabel === "string" && isValidActionLabel(config.legacyActionLabel)
-            ? config.legacyActionLabel
-            : "COLLECT_DATA_DES";
-        const actor =
-          typeof config.legacyActor === "string" && isValidActor(config.legacyActor)
-            ? config.legacyActor
-            : ActorType.BDC;
-        return {
-          stepIndex: step.stepIndex,
-          daysSinceCreation: step.durationValue,
-          actionLabel,
-          actor,
-        };
-      });
+      .map((step): LoadedStep => ({
+        stepIndex: step.stepIndex,
+        durationValue: step.durationValue,
+        durationUnit: step.durationUnit,
+        actionConfig: step.actionConfig,
+        actionType: step.actionType as RecoveryActionType,
+      }))
+      .sort((a, b) => a.stepIndex - b.stepIndex);
 
-    runtime.set(version.id, { versionId: version.id, trackLetter, steps });
+    cache.set(version.id, { versionId: version.id, steps });
   }
-
-  return runtime;
+  return cache;
 };
 
 const notifyRelanceAdvance = async (
@@ -112,18 +95,7 @@ const notifyRelanceAdvance = async (
 
 type AdvancedAction = { creanceId: string; actionLabel: RelanceActionLabel; actor: ActorType };
 
-/**
- * A collector cares about what action is due, not which track produced it —
- * some action labels (e.g. REMINDER_LETTER) appear on multiple tracks with a
- * DIFFERENT actor (ANEP on A/B, ALGERIE_POSTE on C/D), so the group key is
- * the (actionLabel, actor) pair, never actionLabel alone. Two créances only
- * share a bucket when BOTH match — this is what merges the Track A/Track B
- * REMINDER_MAIL_CALL/BDC créances into one group while keeping the two
- * different REMINDER_LETTER actors apart.
- */
-const sendDailyDigests = async (
-  advancedByUser: Map<string, AdvancedAction[]>,
-): Promise<void> => {
+const sendDailyDigests = async (advancedByUser: Map<string, AdvancedAction[]>): Promise<void> => {
   for (const [userId, actions] of advancedByUser) {
     const total = actions.length;
     const byAction = new Map<string, { actionLabel: RelanceActionLabel; actor: ActorType; count: number }>();
@@ -154,30 +126,31 @@ const sendDailyDigests = async (
   }
 };
 
-const emptyTrackBreakdown = (): RelanceTrackBreakdown => ({
-  A: { checked: 0, advanced: 0 },
-  B: { checked: 0, advanced: 0 },
-  C: { checked: 0, advanced: 0 },
-  D: { checked: 0, advanced: 0 },
+const emptySummary = (): RelanceRunSummary => ({
+  checked: 0,
+  advanced: 0,
+  failed: 0,
+  byVersion: new Map<string, RelanceVersionCounts>(),
 });
 
+const touchVersionCounts = (summary: RelanceRunSummary, versionId: string): RelanceVersionCounts => {
+  const existing = summary.byVersion.get(versionId);
+  if (existing) return existing;
+  const next: RelanceVersionCounts = { checked: 0, advanced: 0 };
+  summary.byVersion.set(versionId, next);
+  return next;
+};
+
 /**
- * Advances relanceStepIndex on every active créance whose age has crossed a
- * threshold in its persisted recoveryProcessVersion. Track identity is assigned
- * once when the case is created and is never recalculated by the scheduler.
+ * Advances recovery steps for eligible active créances.
  *
- * Idempotent (rule 17): a créance already at or past the highest crossed
- * step on a second run is not re-advanced and not re-logged — only genuine
- * forward movement writes anything.
- *
- * Bulk operation (rule 15 bulk-import exception): each créance is handled
- * independently so one failure doesn't abort the whole run; failures are
- * counted and logged, mirroring the billing-import pattern.
- *
- * The audit entry IS the "send" step for now — its payload explicitly says
- * "would have sent via {actor}" so the audit trail is unambiguous that
- * nothing was actually transmitted. No SMS/email/letter provider is wired
- * up in this pass.
+ * The scheduler is now fully process-version-driven:
+ *   - It loads each créance's persisted RecoveryProcessVersion and ordered steps.
+ *   - Progression is based on step durations since relanceStepUpdatedAt, not on
+ *     hardcoded A/B/C/D tracks or days since créance creation.
+ *   - Each eligible créance is handled inside a transaction that locks the row,
+ *     so two concurrent workers cannot advance the same step twice.
+ *   - The actual action execution is delegated to RecoveryStepExecutor.
  */
 export const runRelanceCheck = async (
   actor: RelanceActor = {
@@ -188,10 +161,8 @@ export const runRelanceCheck = async (
   },
   now: Date = new Date(),
 ): Promise<RelanceRunSummary> => {
-  const versionRuntime = await buildVersionRuntime();
+  const versionCache = await buildVersionCache();
 
-  // No point staging reminders on a resolved/escalated case. Account is
-  // joined only for custcode in notifications and per-row error logs.
   const creances = await creanceRepo().find({
     where: { status: Not(In([...RELANCE_EXCLUDED_STATUSES])) },
     relations: { account: { client: true } },
@@ -202,6 +173,7 @@ export const runRelanceCheck = async (
       originalAmount: true,
       recoveryProcessVersionId: true,
       relanceStepIndex: true,
+      relanceStepUpdatedAt: true,
       createdAt: true,
       account: {
         id: true,
@@ -220,19 +192,13 @@ export const runRelanceCheck = async (
     },
   });
 
-  const summary: RelanceRunSummary = {
-    checked: creances.length,
-    advanced: 0,
-    failed: 0,
-    byTrack: emptyTrackBreakdown(),
-  };
-
+  const summary = emptySummary();
   const advancedByUser = new Map<string, AdvancedAction[]>();
 
   for (const creance of creances) {
     try {
-      const runtime = versionRuntime.get(creance.recoveryProcessVersionId);
-      if (!runtime) {
+      const version = versionCache.get(creance.recoveryProcessVersionId);
+      if (!version) {
         logger.warn("Relance scheduler: créance references unknown recovery process version", {
           creanceId: creance.id,
           recoveryProcessVersionId: creance.recoveryProcessVersionId,
@@ -241,69 +207,115 @@ export const runRelanceCheck = async (
         continue;
       }
 
-      const track = `TRACK_${runtime.trackLetter}`;
-      const letter = runtime.trackLetter as RelanceTrackBreakdown extends Record<infer K, unknown> ? K : never;
-      summary.byTrack[letter].checked += 1;
+      const counts = touchVersionCounts(summary, version.versionId);
+      counts.checked += 1;
 
-      const days = daysSince(creance.createdAt, now);
-      const target = computeTargetStep(runtime.steps, days);
+      const result = await AppDataSource.transaction(async (manager) => {
+        const lockedCreance = await manager
+          .getRepository(Creance)
+          .findOne({
+            where: { id: creance.id },
+            lock: { mode: "pessimistic_write" },
+            select: { id: true, status: true, relanceStepIndex: true, relanceStepUpdatedAt: true, createdAt: true },
+          });
 
-      // No threshold crossed yet, or already at/past the highest crossed
-      // step on this track — idempotent no-op (rule 17).
-      if (!target || target.stepIndex <= creance.relanceStepIndex) {
-        continue;
-      }
+        if (!lockedCreance) {
+          throw new Error("Créance not found after locking");
+        }
 
-      const fromStepIndex = creance.relanceStepIndex;
-      const toStepIndex = target.stepIndex;
-      const nowStamp = now;
+        // Another worker may have advanced this créance while we were waiting.
+        if (
+          lockedCreance.relanceStepIndex !== creance.relanceStepIndex ||
+          lockedCreance.relanceStepUpdatedAt?.getTime() !== creance.relanceStepUpdatedAt?.getTime() ||
+          RELANCE_EXCLUDED_STATUSES.includes(lockedCreance.status as never)
+        ) {
+          // State has changed under us; this run is stale for this créance.
+          return { advanced: false };
+        }
 
-      // Single-row update — relanceStepUpdatedAt is set here and only here
-      // (a no-op run never touches it, unlike @UpdateDateColumn).
-      await creanceRepo().update(
-        { id: creance.id },
-        { relanceStepIndex: toStepIndex, relanceStepUpdatedAt: nowStamp },
-      );
+        const currentStepIndex = lockedCreance.relanceStepIndex ?? 0;
+        const currentStep = version.steps[currentStepIndex];
+        if (!currentStep) {
+          // Step index out of bounds (e.g. legacy data); do not touch it.
+          return { advanced: false };
+        }
 
-      const payload: RelanceAuditPayload = {
-        track,
-        fromStepIndex,
-        toStepIndex,
-        actionLabel: target.actionLabel,
-        actor: target.actor,
-        daysSinceCreation: days,
-        message: `would have sent via ${target.actor} (${target.actionLabel}, track ${track}, step ${toStepIndex}) — no provider wired up, nothing transmitted`,
-      };
+        const stepStart = lockedCreance.relanceStepUpdatedAt ?? lockedCreance.createdAt;
+        if (!hasDurationElapsed(stepStart, currentStep.durationValue, currentStep.durationUnit, now)) {
+          return { advanced: false };
+        }
 
-      // Fire-and-forget audit (rules 16/18). The audit entry IS the
-      // "send" step for now.
-      audit({
-        userId: actor.userId,
-        username: actor.username,
-        action: AUDIT_ACTIONS.RELANCE_STEP_ADVANCED,
-        entity: "CREANCE",
-        entityId: creance.id,
-        ipAddress: actor.ipAddress,
-        userAgent: actor.userAgent,
-        payload,
-      }).catch(() => {});
-
-      // Fire-and-forget notification (rule 16). Failure must never break the
-      // actual step advance or affect the run's summary counts.
-      notifyRelanceAdvance(creance, toStepIndex, target.actionLabel).catch((err) => {
-        logger.warn("Relance scheduler: notification creation failed", {
-          creanceId: creance.id,
-          reason: err instanceof Error ? err.message : String(err),
+        const executorResult = await RecoveryStepExecutor.execute({
+          creance,
+          step: currentStep,
+          versionId: version.versionId,
+          now,
         });
+
+        const isFinalStep = currentStepIndex >= version.steps.length - 1;
+        const nextStepIndex = isFinalStep ? currentStepIndex : currentStepIndex + 1;
+        const nextStepUpdatedAt = executorResult.allowAdvance ? now : stepStart;
+
+        await manager
+          .getRepository(Creance)
+          .update(
+            { id: creance.id },
+            { relanceStepIndex: nextStepIndex, relanceStepUpdatedAt: nextStepUpdatedAt },
+          );
+
+        const payload: RelanceAuditPayload = {
+          versionId: version.versionId,
+          fromStepIndex: currentStepIndex,
+          toStepIndex: nextStepIndex,
+          actionLabel: (executorResult.actionLabel ?? "PLACEHOLDER") as RelanceActionLabel,
+          actor: (executorResult.actor ?? "BDC") as ActorType,
+          daysSinceCreation: Math.floor(
+            (now.getTime() - lockedCreance.createdAt.getTime()) / (24 * 60 * 60 * 1000),
+          ),
+          message: executorResult.message,
+        };
+
+        audit({
+          userId: actor.userId,
+          username: actor.username,
+          action: AUDIT_ACTIONS.RELANCE_STEP_ADVANCED,
+          entity: "CREANCE",
+          entityId: creance.id,
+          ipAddress: actor.ipAddress,
+          userAgent: actor.userAgent,
+          payload,
+        }).catch(() => {});
+
+        return {
+          advanced: true,
+          toStepIndex: nextStepIndex,
+          actionLabel: payload.actionLabel,
+          actor: payload.actor,
+        };
       });
 
-      summary.advanced += 1;
-      summary.byTrack[letter as RelanceTrackBreakdown extends Record<infer K, unknown> ? K : never].advanced += 1;
+      if (result.advanced) {
+        summary.advanced += 1;
+        counts.advanced += 1;
 
-      if (creance.assignedUserId !== null) {
-        const userActions = advancedByUser.get(creance.assignedUserId) ?? [];
-        userActions.push({ creanceId: creance.id, actionLabel: target.actionLabel, actor: target.actor });
-        advancedByUser.set(creance.assignedUserId, userActions);
+        if (result.toStepIndex !== undefined && result.actionLabel !== undefined) {
+          notifyRelanceAdvance(creance, result.toStepIndex, result.actionLabel).catch((err) => {
+            logger.warn("Relance scheduler: notification creation failed", {
+              creanceId: creance.id,
+              reason: err instanceof Error ? err.message : String(err),
+            });
+          });
+
+          if (creance.assignedUserId !== null) {
+            const userActions = advancedByUser.get(creance.assignedUserId) ?? [];
+            userActions.push({
+              creanceId: creance.id,
+              actionLabel: result.actionLabel,
+              actor: result.actor!,
+            });
+            advancedByUser.set(creance.assignedUserId, userActions);
+          }
+        }
       }
     } catch (err) {
       summary.failed += 1;
@@ -315,10 +327,6 @@ export const runRelanceCheck = async (
     }
   }
 
-  // Payment-coverage pass: if an active créance's payment total now covers
-  // (or exceeds) its original amount, notify the assigned user or admins to
-  // review and mark it as PAID. This is idempotent — only one notification
-  // per créance is ever created.
   const activeCreanceIds = creances.map((creance) => creance.id);
   if (activeCreanceIds.length > 0) {
     const paidByCreance = await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds);
@@ -343,9 +351,6 @@ export const runRelanceCheck = async (
     }
   }
 
-  // Aggregate digest: one notification per user whose assigned créances
-  // advanced this run. Unassigned créances were already handled per-créance
-  // above, so they are not folded into any admin digest.
   if (advancedByUser.size > 0) {
     sendDailyDigests(advancedByUser).catch((err) => {
       logger.warn("Relance scheduler: daily digest creation failed", {

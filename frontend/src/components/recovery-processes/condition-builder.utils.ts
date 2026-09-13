@@ -1,4 +1,5 @@
 import type {
+  ClientType,
   RecoveryConditionField,
   RecoveryConditionGroup,
   RecoveryConditionLeaf,
@@ -6,6 +7,7 @@ import type {
   RecoveryConditionOperator,
   RecoveryLogicalOperator,
 } from "@/types/recovery-process";
+import { CLIENT_TYPES } from "@/types/recovery-process";
 
 export const DEFAULT_GROUP_OPERATOR: RecoveryLogicalOperator = "AND";
 export const DEFAULT_FIELD: RecoveryConditionField = "AMOUNT";
@@ -165,7 +167,11 @@ export const validateConditionTree = (
     if (!node.operator) {
       errors.push({ path, message: "missingOperator" });
     }
-    if (typeof node.value !== "number" || Number.isNaN(node.value)) {
+    if (node.field === "CUSTOMER_TYPE") {
+      if (!CLIENT_TYPES.includes(node.value as ClientType)) {
+        errors.push({ path, message: "invalidValue" });
+      }
+    } else if (typeof node.value !== "number" || Number.isNaN(node.value)) {
       errors.push({ path, message: "invalidValue" });
     }
   }

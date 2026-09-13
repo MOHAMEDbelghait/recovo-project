@@ -65,7 +65,7 @@ describe("Legacy track → recovery-process-version lifecycle", () => {
 
   test("production scheduler never recalculates version from amount or phone", () => {
     const scheduler = source("modules/relance-scheduler/relance-scheduler.service.ts");
-    expect(scheduler).toContain("const runtime = versionRuntime.get(creance.recoveryProcessVersionId)");
+    expect(scheduler).toContain("versionCache.get(creance.recoveryProcessVersionId)");
     expect(scheduler).not.toContain("selectTrack(");
     expect(scheduler).not.toContain("account.phone");
   });
@@ -73,7 +73,7 @@ describe("Legacy track → recovery-process-version lifecycle", () => {
   test("billing re-import assigns recoveryProcessVersionId only on new créances", () => {
     const billingImport = source("modules/billing-import/billing-import.service.ts");
     expect(billingImport).toContain("recoveryProcessVersionId:");
-    expect(billingImport).toContain("selectDefaultRecoveryVersion");
+    expect(billingImport).toContain("selectRecoveryProcessVersion");
     expect(billingImport).toContain("NEVER touched");
     expect(billingImport).toContain("recoveryProcessVersionId");
   });

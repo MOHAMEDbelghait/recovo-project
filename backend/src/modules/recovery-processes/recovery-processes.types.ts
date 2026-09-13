@@ -7,6 +7,7 @@ import {
   RECOVERY_LOGICAL_OPERATORS,
   RECOVERY_PROCESS_STATUSES,
 } from "../../constants/recoveryProcess.js";
+import { CLIENT_TYPE } from "../../entities/Client.js";
 import type {
   RecoveryActionType,
   RecoveryConditionField,
@@ -15,6 +16,7 @@ import type {
   RecoveryLogicalOperator,
   RecoveryProcessStatus,
 } from "../../constants/recoveryProcess.js";
+import type { ClientType } from "../../entities/Client.js";
 
 export const RecoveryProcessStatusSchema = z.enum(RECOVERY_PROCESS_STATUSES);
 
@@ -31,14 +33,14 @@ export interface RecoveryConditionLeaf {
   type: "condition";
   field: RecoveryConditionField;
   operator: RecoveryConditionOperator;
-  value: number;
+  value: number | ClientType;
 }
 
 export const RecoveryConditionLeafSchema: z.ZodType<RecoveryConditionLeaf> = z.object({
   type: z.literal("condition"),
   field: RecoveryConditionFieldSchema,
   operator: RecoveryConditionOperatorSchema,
-  value: z.number(),
+  value: z.union([z.number(), z.enum(CLIENT_TYPE)]),
 });
 
 /**
@@ -75,7 +77,7 @@ export interface RecoveryProcessStepInput {
 
 export const RecoveryProcessStepInputSchema = z.object({
   stepIndex: z.number().int().min(0),
-  durationValue: z.number().int().min(0),
+  durationValue: z.number().int().min(1),
   durationUnit: RecoveryDurationUnitSchema,
   actionType: RecoveryActionTypeSchema.optional(),
   actionConfig: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -87,36 +89,61 @@ export interface RecoveryProcessVersionInput {
   steps: RecoveryProcessStepInput[];
 }
 
+const contiguousStepsRefine = (steps: { stepIndex: number }[]): boolean => {
+  const sorted = [...steps].sort((a, b) => a.stepIndex - b.stepIndex);
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (sorted[i].stepIndex !== i) return false;
+  }
+  return true;
+};
+
 export const RecoveryProcessVersionInputSchema = z.object({
   versionNumber: z.number().int().min(1),
   conditions: RecoveryConditionGroupInputSchema,
-  steps: RecoveryProcessStepInputSchema.array().min(1),
+  steps: RecoveryProcessStepInputSchema.array().min(1).refine(contiguousStepsRefine, {
+    message: "Step indexes must be contiguous starting at 0",
+  }),
 });
 
 export interface RecoveryProcessInput {
   name: string;
   description?: string | null;
   status?: RecoveryProcessStatus;
+  priority?: number;
   versions: RecoveryProcessVersionInput[];
 }
+
+const uniqueVersionNumbersRefine = (versions: { versionNumber: number }[]): boolean => {
+  const seen = new Set<number>();
+  for (const version of versions) {
+    if (seen.has(version.versionNumber)) return false;
+    seen.add(version.versionNumber);
+  }
+  return true;
+};
 
 export const RecoveryProcessInputSchema = z.object({
   name: z.string().min(1).max(255),
   description: z.string().max(2000).nullable().optional(),
   status: RecoveryProcessStatusSchema.optional(),
-  versions: RecoveryProcessVersionInputSchema.array().min(1),
+  priority: z.number().int().min(0).optional(),
+  versions: RecoveryProcessVersionInputSchema.array().min(1).refine(uniqueVersionNumbersRefine, {
+    message: "Version numbers must be unique within a process",
+  }),
 });
 
 export interface RecoveryProcessUpdateInput {
   name?: string;
   description?: string | null;
   status?: RecoveryProcessStatus;
+  priority?: number;
 }
 
 export const RecoveryProcessUpdateInputSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   description: z.string().max(2000).nullable().optional(),
   status: RecoveryProcessStatusSchema.optional(),
+  priority: z.number().int().min(0).optional(),
 });
 
 export interface RecoveryProcessListItem {
@@ -124,6 +151,7 @@ export interface RecoveryProcessListItem {
   name: string;
   description: string | null;
   status: RecoveryProcessStatus;
+  priority: number;
   createdAt: Date;
   updatedAt: Date;
   createdByUserId: string | null;
@@ -170,7 +198,9 @@ export interface RecoveryProcessVersionStepsUpdateInput {
 }
 
 export const RecoveryProcessVersionStepsUpdateInputSchema = z.object({
-  steps: RecoveryProcessStepInputSchema.array().min(1),
+  steps: RecoveryProcessStepInputSchema.array().min(1).refine(contiguousStepsRefine, {
+    message: "Step indexes must be contiguous starting at 0",
+  }),
 });
 
 export type RecoveryProcessInputDto = z.infer<typeof RecoveryProcessInputSchema>;

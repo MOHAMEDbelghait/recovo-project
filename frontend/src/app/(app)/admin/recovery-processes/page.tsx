@@ -51,6 +51,7 @@ function RecoveryProcessesPageContent() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("recoveryProcess.name")}</TableHead>
+                <TableHead>{t("recoveryProcess.priority")}</TableHead>
                 <TableHead>{t("recoveryProcess.status")}</TableHead>
                 <TableHead>{t("recoveryProcess.versions")}</TableHead>
                 <TableHead className="w-10" />
@@ -59,7 +60,7 @@ function RecoveryProcessesPageContent() {
             <TableBody>
               {processesQuery.data?.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
                     {t("recoveryProcess.noProcesses")}
                   </TableCell>
                 </TableRow>
@@ -67,6 +68,7 @@ function RecoveryProcessesPageContent() {
               {processesQuery.data?.map((process) => (
                 <TableRow key={process.id}>
                   <TableCell className="font-medium">{process.name}</TableCell>
+                  <TableCell>{process.priority}</TableCell>
                   <TableCell>
                     <Badge variant={process.status === "ACTIVE" ? "outline" : "destructive"}>
                       {process.status === "ACTIVE" ? t("recoveryProcess.active") : t("recoveryProcess.inactive")}

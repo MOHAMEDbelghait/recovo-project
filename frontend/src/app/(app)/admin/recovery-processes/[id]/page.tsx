@@ -31,7 +31,7 @@ import {
   updateVersionSteps,
 } from "@/lib/api/recovery-processes";
 import { toast } from "sonner";
-import type { RecoveryConditionGroup, RecoveryProcessStep, RecoveryProcessVersion } from "@/types/recovery-process";
+import type { RecoveryConditionGroup, RecoveryProcessStep, RecoveryProcessUpdateInput, RecoveryProcessVersion } from "@/types/recovery-process";
 
 function RecoveryProcessDetailPageContent() {
   const { t } = useLocale();
@@ -45,7 +45,7 @@ function RecoveryProcessDetailPageContent() {
   });
 
   const updateProcessMutation = useMutation({
-    mutationFn: (input: { status: "ACTIVE" | "INACTIVE" }) => updateRecoveryProcess(processId, input),
+    mutationFn: (input: RecoveryProcessUpdateInput) => updateRecoveryProcess(processId, input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["recovery-process", processId] });
       queryClient.invalidateQueries({ queryKey: ["recovery-processes"] });
@@ -90,7 +90,10 @@ function RecoveryProcessDetailPageContent() {
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+          <Badge variant="secondary">
+            {t("recoveryProcess.priority")}: {process.priority}
+          </Badge>
           <Button variant="outline" asChild>
             <Link href="/admin/recovery-processes">
               <ArrowLeft className="me-1 size-4" />

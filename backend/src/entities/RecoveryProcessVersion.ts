@@ -8,6 +8,7 @@ import {
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
+  Unique,
 } from "typeorm";
 import { RecoveryProcess } from "./RecoveryProcess.js";
 import { RecoveryProcessStep } from "./RecoveryProcessStep.js";
@@ -23,6 +24,7 @@ import { User } from "./User.js";
  */
 @Entity("recovery_process_versions")
 @Check("CHK_RECOVERY_PROCESS_VERSION_NUMBER", `"versionNumber" > 0`)
+@Unique("UQ_RECOVERY_PROCESS_VERSION_NUMBER", ["recoveryProcessId", "versionNumber"])
 export class RecoveryProcessVersion {
   @PrimaryGeneratedColumn("uuid")
   id!: string;

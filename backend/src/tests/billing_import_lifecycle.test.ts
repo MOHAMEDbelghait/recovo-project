@@ -17,11 +17,11 @@ vi.mock("../config/data-source.js", () => ({
   },
 }));
 
-const { mockSelectDefaultRecoveryVersion } = vi.hoisted(() => ({
-  mockSelectDefaultRecoveryVersion: vi.fn().mockResolvedValue("00000000-0000-0000-0000-0000000000D1"),
+const { mockSelectRecoveryProcessVersion } = vi.hoisted(() => ({
+  mockSelectRecoveryProcessVersion: vi.fn().mockResolvedValue("00000000-0000-0000-0000-0000000000D1"),
 }));
 vi.mock("../modules/recovery-processes/recovery-processes.selector.js", () => ({
-  selectDefaultRecoveryVersion: mockSelectDefaultRecoveryVersion,
+  selectRecoveryProcessVersion: mockSelectRecoveryProcessVersion,
 }));
 
 const row = (amount = "250.00", unpaidCount = 2): ParsedBillingRow => ({
@@ -63,6 +63,7 @@ const counters = () => ({
 const account = () => ({
   id: "account-1",
   phone: null,
+  client: { type: "INDIVIDUAL" },
 });
 
 const creance = (status: CreanceStatus, id = "current-1") => ({
@@ -133,7 +134,7 @@ describe("billing import account recovery lifecycle", () => {
         originalAmount: new Decimal(250),
         recoveryProcessVersionId: DEFAULT_RECOVERY_VERSION_ORDER[3],
         relanceStepIndex: 0,
-        relanceStepUpdatedAt: null,
+        relanceStepUpdatedAt: expect.any(Date),
       }),
     );
     expect(accountRepo.update).toHaveBeenCalledWith(
@@ -312,7 +313,7 @@ describe("billing import account recovery lifecycle", () => {
         status: "PENDING",
         originalAmount: new Decimal(250),
         relanceStepIndex: 0,
-        relanceStepUpdatedAt: null,
+        relanceStepUpdatedAt: expect.any(Date),
       }),
     );
   });
