@@ -1,4 +1,6 @@
 import "reflect-metadata";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { DataSource } from "typeorm";
 import { env } from "./env.js";
 import { Account } from "../entities/Account.js";
@@ -20,6 +22,11 @@ import { RecoveryProcessStep } from "../entities/RecoveryProcessStep.js";
  * Entities are listed explicitly rather than via glob: under ESM, TypeORM's
  * directory loader cannot resolve compiled/source paths reliably.
  */
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+// tsx dev loads .ts source; node production runs compiled .js in dist/
+const migrationExtension = import.meta.url.endsWith(".ts") ? "*.ts" : "*.js";
+
 export const AppDataSource = new DataSource({
   type: "oracle",
   host: env.ORACLE_HOST,
@@ -34,5 +41,5 @@ export const AppDataSource = new DataSource({
   logging: env.NODE_ENV === "development" ? ["error", "warn", "schema"] : ["error"],
 
   entities: [User, Client, Account, Creance, Document, Interaction, BillingSyncLog, AuditLog, Notification, Payment, PaymentImport, RecoveryProcess, RecoveryProcessVersion, RecoveryProcessStep],
-  migrations: ["src/migrations/*.ts"],
+  migrations: [path.join(__dirname, "..", "migrations", migrationExtension)],
 });

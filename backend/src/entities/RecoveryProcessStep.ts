@@ -10,6 +10,7 @@ import {
   Unique,
 } from "typeorm";
 import { RecoveryProcessVersion } from "./RecoveryProcessVersion.js";
+import type { RecoveryProcessVersion as RecoveryProcessVersionType } from "./RecoveryProcessVersion.js";
 import { RecoveryActionType, RecoveryDurationUnit } from "../constants/recoveryProcess.js";
 
 /**
@@ -31,7 +32,7 @@ export class RecoveryProcessStep {
 
   @ManyToOne(() => RecoveryProcessVersion)
   @JoinColumn({ name: "recoveryProcessVersionId" })
-  recoveryProcessVersion!: RecoveryProcessVersion;
+  recoveryProcessVersion!: RecoveryProcessVersionType;
 
   @Column({ type: "int" })
   stepIndex!: number;
