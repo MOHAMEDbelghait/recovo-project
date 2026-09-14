@@ -2,13 +2,9 @@ import crypto from "node:crypto";
 import type { Writable } from "node:stream";
 import { In } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
-import {
-  DEFAULT_RECOVERY_VERSION_STEPS,
-  versionIdToTrackId,
-} from "../../constants/defaultRecoveryProcess.js";
-import type { RelanceTrackStep } from "../../constants/relance.js";
 import { Creance } from "../../entities/Creance.js";
 import { Notification, NotificationType } from "../../entities/Notification.js";
+import { RecoveryProcessVersion } from "../../entities/RecoveryProcessVersion.js";
 import { User, UserRole } from "../../entities/User.js";
 import type { Decimal } from "decimal.js";
 import {
@@ -187,15 +183,36 @@ type DailyDigestRow = {
   status: string;
 };
 
-const buildDailyDigestRow = (creance: Creance): DailyDigestRow => {
-  const versionSteps = (DEFAULT_RECOVERY_VERSION_STEPS[creance.recoveryProcessVersionId] ?? []) as RelanceTrackStep[];
-  const step = versionSteps.find((s) => s.stepIndex === creance.relanceStepIndex);
+const buildDailyDigestRow = (
+  creance: Creance,
+  version: RecoveryProcessVersion | undefined,
+): DailyDigestRow => {
+  const step = version?.steps
+    ?.sort((a, b) => a.stepIndex - b.stepIndex)
+    .find((s) => s.stepIndex === creance.relanceStepIndex);
+
+  const actionConfig = step?.actionConfig
+    ? (JSON.parse(step.actionConfig) as Record<string, unknown>)
+    : {};
+  const legacyActionLabel =
+    typeof actionConfig.legacyActionLabel === "string" ? actionConfig.legacyActionLabel : undefined;
+  const legacyActor =
+    typeof actionConfig.legacyActor === "string" ? actionConfig.legacyActor : undefined;
+  const actionLabel =
+    step?.actionType === "PLACEHOLDER" && legacyActionLabel
+      ? legacyActionLabel
+      : (step?.actionType ?? "PLACEHOLDER");
+  const actor =
+    step?.actionType === "PLACEHOLDER" && legacyActor
+      ? legacyActor
+      : "SYSTEM";
+
   return {
     custcode: creance.account.custcode,
     clientDisplayName: resolveClientDisplayName(creance.account.client),
-    relanceTrackId: versionIdToTrackId(creance.recoveryProcessVersionId),
-    actionLabel: step?.actionLabel ?? "COLLECT_DATA_DES",
-    actor: step?.actor ?? "BDC",
+    relanceTrackId: version?.recoveryProcess?.name ?? null,
+    actionLabel,
+    actor,
     amount: creance.amount.toFixed(2),
     status: creance.status,
   };
@@ -246,7 +263,19 @@ const prepareExportNotification = async (
         relations: { account: { client: true } },
       });
 
-  const rows = creances.map(buildDailyDigestRow).sort((a, b) => {
+  const versionIds = [...new Set(creances.map((c) => c.recoveryProcessVersionId).filter((id): id is string => id !== null))];
+  const versions = versionIds.length === 0
+    ? []
+    : await AppDataSource.getRepository(RecoveryProcessVersion).find({
+        where: { id: In(versionIds) },
+        relations: { recoveryProcess: true, steps: true },
+      });
+  const versionById = new Map(versions.map((v) => [v.id, v]));
+
+  const rows = creances.map((c) => {
+    const version = c.recoveryProcessVersionId ? versionById.get(c.recoveryProcessVersionId) : undefined;
+    return buildDailyDigestRow(c, version);
+  }).sort((a, b) => {
     const actionCompare = a.actionLabel.localeCompare(b.actionLabel);
     return actionCompare !== 0 ? actionCompare : a.actor.localeCompare(b.actor);
   });

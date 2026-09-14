@@ -3,7 +3,6 @@
  * service so the tests can exercise the threshold/lookup logic without a
  * database.
  */
-import type { RelanceTrackStep } from "../../constants/relance.js";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -17,21 +16,3 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
  */
 export const daysSince = (createdAt: Date, now: Date): number =>
   Math.floor((now.getTime() - createdAt.getTime()) / MS_PER_DAY);
-
-/**
- * Given an ordered list of steps and days since a créance's createdAt, return
- * the highest step in the sequence whose threshold has been crossed, or null
- * if none.
- */
-export const computeTargetStep = (
-  steps: readonly RelanceTrackStep[],
-  daysSinceCreation: number,
-): RelanceTrackStep | null => {
-  let target: RelanceTrackStep | null = null;
-  for (const step of steps) {
-    if (daysSinceCreation >= step.daysSinceCreation) {
-      target = step;
-    }
-  }
-  return target;
-};

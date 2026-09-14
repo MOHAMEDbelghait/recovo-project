@@ -116,7 +116,7 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
     expect(result.creances).toHaveLength(1);
     const summary = result.creances[0]!;
     expect(summary.createdAt).toEqual(creanceDate);
-    expect(summary.relanceTrackId).toBe("TRACK_B");
+    expect(summary.relanceTrackId).toBeNull();
     expect(summary.relanceStepIndex).toBe(2);
   });
 
@@ -258,6 +258,6 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
     const clientKeys = Object.keys(clientResult.creances[0]!).sort();
 
     expect(accountKeys.filter((key) => key !== "relanceTrackId" && key !== "relanceStepIndex" && key !== "recoveryProcessVersionId")).toEqual(clientKeys);
-    expect(accountResult.creances[0]).toMatchObject({ relanceTrackId: "TRACK_B", relanceStepIndex: 2 });
+    expect(accountResult.creances[0]).toMatchObject({ relanceTrackId: null, relanceStepIndex: 2 });
   });
 });

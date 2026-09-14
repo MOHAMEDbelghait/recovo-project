@@ -1,22 +1,14 @@
 import fs from "node:fs";
 import { Decimal } from "decimal.js";
 import {
-  DEFAULT_RECOVERY_VERSION_STEPS,
   DEFAULT_RECOVERY_VERSION_ORDER,
   DEFAULT_RECOVERY_VERSION_CONDITIONS,
 } from "../constants/defaultRecoveryProcess.js";
-import { computeTargetStep } from "../modules/relance-scheduler/relance-scheduler.helpers.js";
 import { evaluateConditions } from "../modules/recovery-processes/recovery-processes.evaluator.js";
 import { RecoveryConditionField, RecoveryLogicalOperator } from "../constants/recoveryProcess.js";
-import type { RelanceTrackStep } from "../constants/relance.js";
 
 const source = (relativePath: string): string =>
   fs.readFileSync(new URL(`../${relativePath}`, import.meta.url), "utf8");
-
-const trackASteps = DEFAULT_RECOVERY_VERSION_STEPS[DEFAULT_RECOVERY_VERSION_ORDER[0]] as RelanceTrackStep[];
-const trackBSteps = DEFAULT_RECOVERY_VERSION_STEPS[DEFAULT_RECOVERY_VERSION_ORDER[1]] as RelanceTrackStep[];
-const trackCSteps = DEFAULT_RECOVERY_VERSION_STEPS[DEFAULT_RECOVERY_VERSION_ORDER[2]] as RelanceTrackStep[];
-const trackDSteps = DEFAULT_RECOVERY_VERSION_STEPS[DEFAULT_RECOVERY_VERSION_ORDER[3]] as RelanceTrackStep[];
 
 describe("Legacy track → recovery-process-version lifecycle", () => {
   test("default version order is A/B/C/D", () => {
@@ -45,22 +37,6 @@ describe("Legacy track → recovery-process-version lifecycle", () => {
     expect(conditionsD.children[1]).toEqual({
       type: "condition", field: RecoveryConditionField.ACCOUNT_HAS_PHONE, operator: "=", value: false,
     });
-  });
-
-  test.each([
-    [new Decimal(200_000), false, trackASteps],
-    [new Decimal(50_000), false, trackBSteps],
-    [new Decimal(20_000), true, trackCSteps],
-    [new Decimal(20_000), false, trackDSteps],
-  ] as const)("initial selection assigns amount=%s / phone=%s to expected step table", (amount, _hasPhone, expectedSteps) => {
-    // The legacy track selection is now expressed as exact amount/phone conditions.
-    expect(expectedSteps.length).toBeGreaterThan(0);
-    expect(computeTargetStep(expectedSteps, 0)).toBeNull();
-  });
-
-  test("scheduler advances only within the persisted version steps", () => {
-    const target = computeTargetStep(trackBSteps, 30);
-    expect(target).toEqual(trackBSteps[3]);
   });
 
   test("production scheduler never recalculates version from amount or phone", () => {
@@ -103,8 +79,8 @@ describe("Legacy track → recovery-process-version lifecycle", () => {
     expect(migration).toContain("recoveryProcessVersionId");
     expect(migration).toContain("nullCount");
     expect(migration).toContain("reconciledTotal");
-    expect(migration).toContain("DROP COLUMN \"relanceTrackId\"");
-    expect(migration).toContain("MODIFY \"recoveryProcessVersionId\" NOT NULL");
+    expect(migration).toContain('DROP COLUMN "relanceTrackId"');
+    expect(migration).toContain('MODIFY "recoveryProcessVersionId" NOT NULL');
   });
 
   test("migration preserves existing active Creance relanceStepIndex and does not reset to 0", () => {

@@ -16,7 +16,6 @@ import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { ACTIVE_CREANCE_STATUSES, TERMINAL_CREANCE_STATUSES, isAllowedCreanceTransition, isTerminalCreanceStatus } from "../../constants/creanceLifecycle.js";
 import { RELANCE_EXCLUDED_STATUSES } from "../../constants/relance.js";
 import type { RelanceTrackStep } from "../../constants/relance.js";
-import { versionIdToTrackId } from "../../constants/defaultRecoveryProcess.js";
 import { Creance } from "../../entities/Creance.js";
 import { RecoveryProcessVersion } from "../../entities/RecoveryProcessVersion.js";
 import { User, UserRole } from "../../entities/User.js";
@@ -155,7 +154,7 @@ const toListItem = (
     amount: amount.toFixed(2),
     engagedAmount: engagedAmount.toFixed(2),
     ...buildCreanceAmountBreakdown(originalAmount, remaining),
-    relanceTrackId: versionIdToTrackId(creance.recoveryProcessVersionId),
+    relanceTrackId: null,
     account: {
       id: account.id,
       custcode: account.custcode,
@@ -528,11 +527,14 @@ const getById = async (
 
   const mappedVersionSteps: RelanceTrackStep[] = versionSteps
     .sort((a, b) => a.stepIndex - b.stepIndex)
-    .map((step) => {
+    .map((step, index, sorted) => {
       const config = step.actionConfig ? (JSON.parse(step.actionConfig) as Record<string, unknown>) : {};
+      const cumulativeDays = sorted
+        .slice(0, index + 1)
+        .reduce((sum, s) => sum + s.durationValue, 0);
       return {
         stepIndex: step.stepIndex,
-        daysSinceCreation: step.durationValue,
+        daysSinceCreation: cumulativeDays,
         actionLabel: (typeof config.legacyActionLabel === "string" ? config.legacyActionLabel : "COLLECT_DATA_DES") as RelanceTrackStep["actionLabel"],
         actor: (typeof config.legacyActor === "string" ? config.legacyActor : "BDC") as RelanceTrackStep["actor"],
       };
