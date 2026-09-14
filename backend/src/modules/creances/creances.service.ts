@@ -485,13 +485,14 @@ const getById = async (
     },
   });
 
-  const version = creance
-    ? await AppDataSource.getRepository(RecoveryProcessVersion).findOne({
-        where: { id: creance.recoveryProcessVersionId },
-        relations: { steps: true },
-        select: { id: true },
-      })
-    : null;
+  const version =
+    creance && creance.recoveryProcessVersionId
+      ? await AppDataSource.getRepository(RecoveryProcessVersion).findOne({
+          where: { id: creance.recoveryProcessVersionId },
+          relations: { steps: true },
+          select: { id: true },
+        })
+      : null;
   const versionSteps = version?.steps ?? [];
 
   if (!creance) {
@@ -809,6 +810,10 @@ const setRelanceStep = async (
       "Cannot manually set relance step on a resolved or escalated créance",
       400,
     );
+  }
+
+  if (!creance.recoveryProcessVersionId) {
+    throw new AppError("Créance has no recovery process version assigned", 400);
   }
 
   const version = await AppDataSource.getRepository(RecoveryProcessVersion).findOne({
