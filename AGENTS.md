@@ -26,11 +26,15 @@ The first architectural migration from fixed `relanceTrackId` values to a
 configurable, versioned `RecoveryProcess` model is implemented.
 
 - Persisted relationship: `Creance.recoveryProcessVersionId`.
-- `relanceTrackId` still appears on some API/list projections as a read-only,
-  derived compatibility label (mapped from default version IDs via
-  `versionIdToTrackId` in `constants/defaultRecoveryProcess.ts`).
+- `relanceTrackId` is now always `null` on list/detail/rollup responses; it is a
+  deprecated read-only compatibility field. No runtime code maps version ids to
+  `TRACK_A..D`.
+- Daily digest and relance progress resolve action/actor/labels from the pinned
+  `RecoveryProcessVersion.steps` and `RecoveryProcess.name`.
 - Old endpoints (`GET /relance-tracks`, `POST /relance-scheduler/run`) remain as
   compatibility/execution layers over Recovery Process versions.
+- `POST /relance-scheduler/run` now returns `byVersion: Record<string, ...>`
+  keyed by `RecoveryProcessVersion.id` instead of `byTrack` keyed by Track A/B/C/D.
 - Action execution (email/SMS/letter/call providers) is intentionally NOT
   implemented in this phase.
 

@@ -1,8 +1,6 @@
 import { apiClient, unwrap } from "@/lib/api/client";
 
-export type RelanceTrackLetter = "A" | "B" | "C" | "D";
-
-export interface RelanceTrackRunCounts {
+export interface RelanceVersionRunCounts {
   checked: number;
   advanced: number;
 }
@@ -11,7 +9,7 @@ export interface RelanceRunSummary {
   checked: number;
   advanced: number;
   failed: number;
-  byTrack: Record<RelanceTrackLetter, RelanceTrackRunCounts>;
+  byVersion: Record<string, RelanceVersionRunCounts>;
 }
 
 export const runRelanceScheduler = async (): Promise<RelanceRunSummary> => {

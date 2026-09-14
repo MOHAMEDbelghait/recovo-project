@@ -19,7 +19,7 @@ export interface RelanceRunSummary {
   /** Créances that threw an error and were skipped (rule 15 bulk pattern). */
   failed: number;
   /** Per-version checked/advanced totals. */
-  byVersion: Map<string, RelanceVersionCounts>;
+  byVersion: Record<string, RelanceVersionCounts>;
 }
 
 /**

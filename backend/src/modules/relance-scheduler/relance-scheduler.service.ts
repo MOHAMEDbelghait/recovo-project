@@ -134,14 +134,14 @@ const emptySummary = (): RelanceRunSummary => ({
   checked: 0,
   advanced: 0,
   failed: 0,
-  byVersion: new Map<string, RelanceVersionCounts>(),
+  byVersion: {},
 });
 
 const touchVersionCounts = (summary: RelanceRunSummary, versionId: string): RelanceVersionCounts => {
-  const existing = summary.byVersion.get(versionId);
+  const existing = summary.byVersion[versionId];
   if (existing) return existing;
   const next: RelanceVersionCounts = { checked: 0, advanced: 0 };
-  summary.byVersion.set(versionId, next);
+  summary.byVersion[versionId] = next;
   return next;
 };
 
