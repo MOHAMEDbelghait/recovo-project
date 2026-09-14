@@ -18,12 +18,14 @@ export enum RecoveryConditionField {
   AMOUNT = "AMOUNT",
   UNPAID_INVOICE_COUNT = "UNPAID_INVOICE_COUNT",
   CUSTOMER_TYPE = "CUSTOMER_TYPE",
+  ACCOUNT_HAS_PHONE = "ACCOUNT_HAS_PHONE",
 }
 
 export const RECOVERY_CONDITION_FIELDS = [
   RecoveryConditionField.AMOUNT,
   RecoveryConditionField.UNPAID_INVOICE_COUNT,
   RecoveryConditionField.CUSTOMER_TYPE,
+  RecoveryConditionField.ACCOUNT_HAS_PHONE,
 ] as const;
 
 export enum RecoveryConditionOperator {
@@ -62,12 +64,19 @@ export enum RecoveryDurationUnit {
 export const RECOVERY_DURATION_UNITS = [RecoveryDurationUnit.DAY] as const;
 
 /**
- * Action-type placeholder for recovery-process steps. Only one structural
- * value exists in this architectural step; real action execution is added
- * in a follow-up task.
+ * Supported recovery action types. Provider-backed actions are routed through
+ * RecoveryStepExecutor; vendor-specific delivery remains outside this domain.
  */
 export enum RecoveryActionType {
   PLACEHOLDER = "PLACEHOLDER",
+  SMS = "SMS",
+  EMAIL = "EMAIL",
+  REMINDER_CALL = "REMINDER_CALL",
 }
 
-export const RECOVERY_ACTION_TYPES = [RecoveryActionType.PLACEHOLDER] as const;
+export const RECOVERY_ACTION_TYPES = [
+  RecoveryActionType.PLACEHOLDER,
+  RecoveryActionType.SMS,
+  RecoveryActionType.EMAIL,
+  RecoveryActionType.REMINDER_CALL,
+] as const;

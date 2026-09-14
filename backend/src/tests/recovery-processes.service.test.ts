@@ -11,6 +11,7 @@ import {
 } from "../constants/recoveryProcess.js";
 import {
   RecoveryProcessInputSchema,
+  RecoveryProcessVersionCreateInputSchema,
   RecoveryProcessVersionStepsUpdateInputSchema,
 } from "../modules/recovery-processes/recovery-processes.types.js";
 
@@ -224,19 +225,15 @@ describe("RecoveryProcessesService — immutability and no-delete rules", () => 
     const result = await RecoveryProcessesService.create(
       {
         name: "Test",
-        versions: [
-          {
-            versionNumber: 1,
-            conditions: {
-              type: "group",
-              operator: RecoveryLogicalOperator.AND,
-              children: [
-                { type: "condition", field: RecoveryConditionField.AMOUNT, operator: RecoveryConditionOperator.GTE, value: 1 },
-              ],
-            },
-            steps: [{ stepIndex: 0, durationValue: 1, durationUnit: RecoveryDurationUnit.DAY }],
-          },
-        ],
+        priority: 0,
+        conditions: {
+          type: "group",
+          operator: RecoveryLogicalOperator.AND,
+          children: [
+            { type: "condition", field: RecoveryConditionField.AMOUNT, operator: RecoveryConditionOperator.GTE, value: 1 },
+          ],
+        },
+        steps: [{ stepIndex: 0, durationValue: 1, durationUnit: RecoveryDurationUnit.DAY }],
       },
       null,
     );
@@ -244,6 +241,8 @@ describe("RecoveryProcessesService — immutability and no-delete rules", () => 
     expect(mockRepo.save).toHaveBeenCalled();
     expect(result.name).toBe("Test");
     expect(result.versions).toHaveLength(1);
+    expect(result.versions[0].isImmutable).toBe(false);
+    expect(typeof result.versions[0].isImmutable).toBe("boolean");
   });
 
   test("update process status to INACTIVE deactivates the process", async () => {
@@ -265,6 +264,33 @@ describe("RecoveryProcessesService — immutability and no-delete rules", () => 
     const result = await RecoveryProcessesService.update("proc-1", { status: RecoveryProcessStatus.INACTIVE });
 
     expect(result.status).toBe(RecoveryProcessStatus.INACTIVE);
+  });
+
+  test.each([
+    [0, false],
+    [1, true],
+  ])("serializes Oracle isImmutable value %s as boolean %s", async (storedValue, expected) => {
+    const mockRepo = createMockRepo();
+    mockRepo.findOne.mockResolvedValue({
+      id: "proc-1",
+      name: "Test",
+      description: null,
+      status: RecoveryProcessStatus.ACTIVE,
+      priority: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      createdByUserId: null,
+      versions: [{
+        ...mockVersion({ isImmutable: storedValue }),
+        steps: [],
+      }],
+    });
+    (AppDataSource.getRepository as ReturnType<typeof vi.fn>).mockReturnValue(mockRepo);
+
+    const result = await RecoveryProcessesService.getById("proc-1");
+
+    expect(result.versions[0].isImmutable).toBe(expected);
+    expect(typeof result.versions[0].isImmutable).toBe("boolean");
   });
 
   test("no delete method is exposed on the service", () => {
@@ -316,7 +342,7 @@ describe("selectRecoveryProcessVersion — multi-process selection", () => {
     expect(result).toBeNull();
   });
 
-  test("higher priority process wins", async () => {
+  test("priority 0 beats priority 10", async () => {
     const mockRepo = createMockRepo();
     mockRepo.find.mockResolvedValue([
       {
@@ -357,7 +383,31 @@ describe("selectRecoveryProcessVersion — multi-process selection", () => {
     (AppDataSource.getRepository as ReturnType<typeof vi.fn>).mockReturnValue(mockRepo);
 
     const result = await selectRecoveryProcessVersion({ amount: 100, unpaidInvoiceCount: 0, customerType: "INDIVIDUAL" });
-    expect(result).toBe("ver-2");
+    expect(result).toBe("ver-1");
+  });
+
+  test("priority 10 beats priority 20", async () => {
+    const mockRepo = createMockRepo();
+    const matchingVersion = (id: string) => ({
+      id,
+      versionNumber: 1,
+      conditions: JSON.stringify({
+        type: "group",
+        operator: RecoveryLogicalOperator.AND,
+        children: [{ type: "condition", field: RecoveryConditionField.AMOUNT, operator: RecoveryConditionOperator.GTE, value: 1 }],
+      }),
+    });
+    mockRepo.find.mockResolvedValue([
+      { id: "proc-10", status: RecoveryProcessStatus.ACTIVE, priority: 10, versions: [matchingVersion("ver-10")] },
+      { id: "proc-20", status: RecoveryProcessStatus.ACTIVE, priority: 20, versions: [matchingVersion("ver-20")] },
+    ]);
+    (AppDataSource.getRepository as ReturnType<typeof vi.fn>).mockReturnValue(mockRepo);
+
+    await expect(selectRecoveryProcessVersion({
+      amount: 100,
+      unpaidInvoiceCount: 0,
+      customerType: "INDIVIDUAL",
+    })).resolves.toBe("ver-10");
   });
 
   test("same-priority matching processes reject with ambiguity error", async () => {
@@ -495,6 +545,83 @@ describe("selectRecoveryProcessVersion — multi-process selection", () => {
     expect(result).toBeNull();
   });
 
+  test("selects the ORGANIZATION process end-to-end by customer type and priority", async () => {
+    const mockRepo = createMockRepo();
+    mockRepo.find.mockResolvedValue([
+      {
+        id: "individual-process",
+        status: RecoveryProcessStatus.ACTIVE,
+        priority: 10,
+        versions: [{
+          id: "individual-v1",
+          versionNumber: 1,
+          conditions: JSON.stringify({
+            type: "group",
+            operator: "AND",
+            children: [{ type: "condition", field: "CUSTOMER_TYPE", operator: "=", value: "INDIVIDUAL" }],
+          }),
+        }],
+      },
+      {
+        id: "organization-process",
+        status: RecoveryProcessStatus.ACTIVE,
+        priority: 20,
+        versions: [{
+          id: "organization-v1",
+          versionNumber: 1,
+          conditions: JSON.stringify({
+            type: "group",
+            operator: "AND",
+            children: [{ type: "condition", field: "CUSTOMER_TYPE", operator: "=", value: "ORGANIZATION" }],
+          }),
+        }],
+      },
+    ]);
+    (AppDataSource.getRepository as ReturnType<typeof vi.fn>).mockReturnValue(mockRepo);
+
+    await expect(selectRecoveryProcessVersion({
+      amount: 100,
+      unpaidInvoiceCount: 1,
+      customerType: "ORGANIZATION",
+    })).resolves.toBe("organization-v1");
+    expect(mockRepo.find).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: RecoveryProcessStatus.ACTIVE },
+    }));
+  });
+
+  test("a malformed version fails closed without blocking another matching process", async () => {
+    const mockRepo = createMockRepo();
+    mockRepo.find.mockResolvedValue([
+      {
+        id: "broken-process",
+        status: RecoveryProcessStatus.ACTIVE,
+        priority: 30,
+        versions: [{ id: "broken-v1", versionNumber: 1, conditions: "not-json" }],
+      },
+      {
+        id: "valid-process",
+        status: RecoveryProcessStatus.ACTIVE,
+        priority: 20,
+        versions: [{
+          id: "valid-v1",
+          versionNumber: 1,
+          conditions: JSON.stringify({
+            type: "group",
+            operator: "AND",
+            children: [{ type: "condition", field: "AMOUNT", operator: ">=", value: 1 }],
+          }),
+        }],
+      },
+    ]);
+    (AppDataSource.getRepository as ReturnType<typeof vi.fn>).mockReturnValue(mockRepo);
+
+    await expect(selectRecoveryProcessVersion({
+      amount: 100,
+      unpaidInvoiceCount: 1,
+      customerType: "INDIVIDUAL",
+    })).resolves.toBe("valid-v1");
+  });
+
   test("CUSTOMER_TYPE in nested AND/OR", async () => {
     const mockRepo = createMockRepo();
     mockRepo.find.mockResolvedValue([
@@ -593,39 +720,223 @@ describe("RecoveryProcessVersionStepsUpdateInputSchema validation", () => {
       RecoveryProcessVersionStepsUpdateInputSchema.parse(build([])),
     ).toThrow();
   });
+
+  test("accepts valid SMS and EMAIL configurations", () => {
+    expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
+      ...baseStep,
+      actionType: "SMS",
+      actionConfig: { message: "Payment reminder" },
+    }]))).not.toThrow();
+    expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
+      ...baseStep,
+      actionType: "EMAIL",
+      actionConfig: { subject: "Payment reminder", body: "Please review your balance" },
+    }]))).not.toThrow();
+    expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
+      ...baseStep,
+      actionType: "REMINDER_CALL",
+      actionConfig: { purpose: "Payment reminder" },
+    }]))).not.toThrow();
+  });
+
+  test("rejects missing or arbitrary SMS and EMAIL configuration", () => {
+    expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
+      ...baseStep,
+      actionType: "SMS",
+      actionConfig: null,
+    }]))).toThrow();
+    expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
+      ...baseStep,
+      actionType: "EMAIL",
+      actionConfig: { subject: "Subject", body: "Body", apiKey: "secret" },
+    }]))).toThrow();
+  });
 });
 
 describe("RecoveryProcessInputSchema validation", () => {
-  const baseVersion = (versionNumber: number) => ({
-    versionNumber,
+  const build = (overrides: Record<string, unknown> = {}) => ({
+    name: "Test",
+    priority: 0,
     conditions: {
       type: "group",
       operator: "AND",
       children: [{ type: "condition", field: "AMOUNT", operator: ">=", value: 1 }],
     },
     steps: [{ stepIndex: 0, durationValue: 1, durationUnit: "DAY", actionType: "PLACEHOLDER", actionConfig: null }],
-  });
-
-  const build = (versions: unknown[]) => ({
-    name: "Test",
-    versions,
-  });
-
-  test("rejects duplicate versionNumber within a process", () => {
-    expect(() =>
-      RecoveryProcessInputSchema.parse(build([baseVersion(1), baseVersion(1)])),
-    ).toThrow();
+    ...overrides,
   });
 
   test("rejects negative priority", () => {
-    expect(() =>
-      RecoveryProcessInputSchema.parse({ ...build([baseVersion(1)]), priority: -1 }),
-    ).toThrow();
+    expect(() => RecoveryProcessInputSchema.parse(build({ priority: -1 }))).toThrow();
   });
 
-  test("accepts a valid multi-process input", () => {
-    expect(() =>
-      RecoveryProcessInputSchema.parse(build([baseVersion(1), baseVersion(2)])),
-    ).not.toThrow();
+  test("rejects malformed or unsupported conditions", () => {
+    expect(() => RecoveryProcessInputSchema.parse(build({
+      conditions: { type: "condition", field: "UNSUPPORTED", operator: "CONTAINS", value: 1 },
+    }))).toThrow();
+  });
+
+  test("rejects empty steps", () => {
+    expect(() => RecoveryProcessInputSchema.parse(build({ steps: [] }))).toThrow();
+  });
+
+  test("rejects invalid duration", () => {
+    expect(() => RecoveryProcessInputSchema.parse(build({
+      steps: [{ stepIndex: 0, durationValue: 0, durationUnit: "DAY" }],
+    }))).toThrow();
+  });
+
+  test("rejects non-contiguous step indexes", () => {
+    expect(() => RecoveryProcessInputSchema.parse(build({
+      steps: [
+        { stepIndex: 0, durationValue: 1, durationUnit: "DAY" },
+        { stepIndex: 2, durationValue: 1, durationUnit: "DAY" },
+      ],
+    }))).toThrow();
+  });
+
+  test("accepts a valid initial process input", () => {
+    expect(() => RecoveryProcessInputSchema.parse(build())).not.toThrow();
+  });
+});
+
+describe("RecoveryProcessVersionCreateInputSchema validation", () => {
+  const valid = {
+    conditions: {
+      type: "group",
+      operator: "AND",
+      children: [{ type: "condition", field: "AMOUNT", operator: ">=", value: 1 }],
+    },
+    steps: [{ stepIndex: 0, durationValue: 1, durationUnit: "DAY", actionType: "PLACEHOLDER" }],
+  };
+
+  test("rejects invalid conditions", () => {
+    expect(() => RecoveryProcessVersionCreateInputSchema.parse({
+      ...valid,
+      conditions: { type: "condition", field: "UNKNOWN", operator: "=", value: 1 },
+    })).toThrow();
+  });
+
+  test("rejects empty, invalid-duration, and non-contiguous steps", () => {
+    expect(() => RecoveryProcessVersionCreateInputSchema.parse({ ...valid, steps: [] })).toThrow();
+    expect(() => RecoveryProcessVersionCreateInputSchema.parse({
+      ...valid,
+      steps: [{ stepIndex: 0, durationValue: 0, durationUnit: "DAY" }],
+    })).toThrow();
+    expect(() => RecoveryProcessVersionCreateInputSchema.parse({
+      ...valid,
+      steps: [{ stepIndex: 1, durationValue: 1, durationUnit: "DAY" }],
+    })).toThrow();
+  });
+});
+
+describe("RecoveryProcessesService.createVersion", () => {
+  const conditions = {
+    type: "group" as const,
+    operator: RecoveryLogicalOperator.AND,
+    children: [{
+      type: "condition" as const,
+      field: RecoveryConditionField.AMOUNT,
+      operator: RecoveryConditionOperator.GTE,
+      value: 100,
+    }],
+  };
+  const dto = {
+    conditions,
+    steps: [{ stepIndex: 0, durationValue: 2, durationUnit: RecoveryDurationUnit.DAY }],
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  const setup = (latestNumber = 1) => {
+    const processRepo = createMockRepo();
+    const versionRepo = createMockRepo();
+    const stepRepo = createMockRepo();
+    processRepo.findOne.mockResolvedValue({ id: "proc-1", status: RecoveryProcessStatus.ACTIVE });
+    versionRepo.findOne
+      .mockResolvedValueOnce({ id: `ver-${latestNumber}`, versionNumber: latestNumber })
+      .mockResolvedValueOnce({
+        id: `ver-${latestNumber + 1}`,
+        recoveryProcessId: "proc-1",
+        versionNumber: latestNumber + 1,
+        conditions: JSON.stringify(conditions),
+        isImmutable: 0,
+        createdByUserId: "admin-1",
+        createdAt: new Date(),
+        steps: [{
+          id: "step-new",
+          stepIndex: 0,
+          durationValue: 2,
+          durationUnit: RecoveryDurationUnit.DAY,
+          actionType: "PLACEHOLDER",
+          actionConfig: null,
+          createdAt: new Date(),
+        }],
+      });
+    versionRepo.save.mockImplementation(async (value) => ({ ...value, id: `ver-${latestNumber + 1}` }));
+    stepRepo.save.mockResolvedValue([]);
+    const repositoryFor = (entity: { name: string }) => {
+      if (entity.name === "RecoveryProcess") return processRepo;
+      if (entity.name === "RecoveryProcessVersion") return versionRepo;
+      return stepRepo;
+    };
+    (AppDataSource.transaction as ReturnType<typeof vi.fn>).mockImplementation(async (fn) =>
+      fn({ getRepository: repositoryFor }));
+    (AppDataSource.getRepository as ReturnType<typeof vi.fn>).mockImplementation(repositoryFor);
+    return { processRepo, versionRepo, stepRepo };
+  };
+
+  test("creates mutable Version 2 with persisted conditions and steps without modifying Version 1", async () => {
+    const originalVersion = { id: "ver-1", versionNumber: 1, isImmutable: true };
+    const { processRepo, versionRepo, stepRepo } = setup(1);
+
+    const result = await RecoveryProcessesService.createVersion("proc-1", dto, "admin-1");
+
+    expect(processRepo.findOne).toHaveBeenCalledWith(expect.objectContaining({
+      lock: { mode: "pessimistic_write" },
+    }));
+    expect(versionRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+      recoveryProcessId: "proc-1",
+      versionNumber: 2,
+      isImmutable: false,
+      createdByUserId: "admin-1",
+      conditions: JSON.stringify(conditions),
+    }));
+    expect(stepRepo.save).toHaveBeenCalled();
+    expect(result.versionNumber).toBe(2);
+    expect(result.isImmutable).toBe(false);
+    expect(typeof result.isImmutable).toBe("boolean");
+    expect(result.conditions).toEqual(conditions);
+    expect(result.steps[0]).toMatchObject({ stepIndex: 0, durationValue: 2 });
+    expect(originalVersion).toEqual({ id: "ver-1", versionNumber: 1, isImmutable: true });
+  });
+
+  test("creates Version 3 when Version 2 is latest", async () => {
+    const { versionRepo } = setup(2);
+    const result = await RecoveryProcessesService.createVersion("proc-1", dto, "admin-1");
+    expect(versionRepo.create).toHaveBeenCalledWith(expect.objectContaining({ versionNumber: 3 }));
+    expect(result.versionNumber).toBe(3);
+  });
+
+  test("returns 404 when the process does not exist", async () => {
+    const { processRepo } = setup();
+    processRepo.findOne.mockResolvedValue(null);
+    await expect(RecoveryProcessesService.createVersion("missing", dto, "admin-1"))
+      .rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  test("rolls back when child creation fails", async () => {
+    const { stepRepo } = setup();
+    stepRepo.save.mockRejectedValue(new Error("step save failed"));
+    await expect(RecoveryProcessesService.createVersion("proc-1", dto, "admin-1"))
+      .rejects.toThrow("step save failed");
+    expect(AppDataSource.transaction).toHaveBeenCalledTimes(1);
+  });
+
+  test("maps an Oracle unique conflict to a clean 409", async () => {
+    const { versionRepo } = setup();
+    versionRepo.save.mockRejectedValue({ driverError: { code: "ORA-00001", errorNum: 1 } });
+    await expect(RecoveryProcessesService.createVersion("proc-1", dto, "admin-1"))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining("concurrently") });
   });
 });

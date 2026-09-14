@@ -19,6 +19,7 @@ import { AppError } from "../utils/AppError.js";
 import { DEFAULT_RECOVERY_VERSION_ORDER, DEFAULT_RECOVERY_VERSION_STEPS } from "../constants/defaultRecoveryProcess.js";
 import { RecoveryProcess } from "../entities/RecoveryProcess.js";
 import { RecoveryProcessVersion } from "../entities/RecoveryProcessVersion.js";
+import { RecoveryStepExecution } from "../entities/RecoveryStepExecution.js";
 
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
@@ -199,6 +200,10 @@ const defaultProcess = {
   })),
 };
 const versionRepo = { find: vi.fn().mockResolvedValue(defaultProcess.versions) };
+const executionRepo = {
+  create: vi.fn((value) => value),
+  save: vi.fn(async (value) => value),
+};
 const recoveryProcessRepo = { findOne: vi.fn().mockResolvedValue(defaultProcess) };
 
 const makeCreance = (
@@ -298,6 +303,7 @@ beforeEach(() => {
     if (entity === User) return userRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     if (entity === RecoveryProcess) return recoveryProcessRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     if (entity === RecoveryProcessVersion) return versionRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
+    if (entity === RecoveryStepExecution) return executionRepo as unknown as ReturnType<typeof AppDataSource.getRepository>;
     throw new Error(`Unexpected repository requested: ${String(entity)}`);
   });
 });

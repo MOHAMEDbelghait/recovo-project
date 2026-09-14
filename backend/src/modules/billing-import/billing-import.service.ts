@@ -195,7 +195,8 @@ export const importRow = async (
 
   const existingAccount = await accountRepo.findOne({
     where: { custcode: row.custcode },
-    select: { id: true, phone: true },
+    relations: { client: true },
+    select: { id: true, phone: true, client: { type: true } },
   });
 
   if (existingAccount) {
@@ -242,6 +243,7 @@ export const importRow = async (
         amount: Number(row.totFactureIn),
         unpaidInvoiceCount: row.nbreFactureImpayer ?? 0,
         customerType: existingAccount.client.type,
+        accountHasPhone: Boolean(existingAccount.phone?.trim()),
       });
       if (!versionId) {
         throw new AppError(
@@ -347,6 +349,7 @@ export const importRow = async (
     amount: Number(row.totFactureIn),
     unpaidInvoiceCount: row.nbreFactureImpayer ?? 0,
     customerType: type,
+    accountHasPhone: false,
   });
   if (!versionId) {
     throw new AppError(

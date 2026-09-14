@@ -10,7 +10,7 @@ export type RecoveryProcessStatus = (typeof RECOVERY_PROCESS_STATUSES)[number];
 export const CLIENT_TYPES = ["INDIVIDUAL", "ORGANIZATION"] as const;
 export type ClientType = (typeof CLIENT_TYPES)[number];
 
-export const RECOVERY_CONDITION_FIELDS = ["AMOUNT", "UNPAID_INVOICE_COUNT", "CUSTOMER_TYPE"] as const;
+export const RECOVERY_CONDITION_FIELDS = ["AMOUNT", "UNPAID_INVOICE_COUNT", "CUSTOMER_TYPE", "ACCOUNT_HAS_PHONE"] as const;
 export type RecoveryConditionField = (typeof RECOVERY_CONDITION_FIELDS)[number];
 
 export const RECOVERY_CONDITION_OPERATORS = ["=", "!=", ">", ">=", "<", "<="] as const;
@@ -19,7 +19,7 @@ export type RecoveryConditionOperator = (typeof RECOVERY_CONDITION_OPERATORS)[nu
 export const RECOVERY_LOGICAL_OPERATORS = ["AND", "OR"] as const;
 export type RecoveryLogicalOperator = (typeof RECOVERY_LOGICAL_OPERATORS)[number];
 
-export const RECOVERY_ACTION_TYPES = ["PLACEHOLDER"] as const;
+export const RECOVERY_ACTION_TYPES = ["PLACEHOLDER", "SMS", "EMAIL", "REMINDER_CALL"] as const;
 export type RecoveryActionType = (typeof RECOVERY_ACTION_TYPES)[number];
 
 export const RECOVERY_DURATION_UNITS = ["DAY"] as const;
@@ -29,7 +29,7 @@ export interface RecoveryConditionLeaf {
   type: "condition";
   field: RecoveryConditionField;
   operator: RecoveryConditionOperator;
-  value: number | ClientType;
+  value: number | ClientType | boolean;
 }
 
 export interface RecoveryConditionGroup {
@@ -62,7 +62,7 @@ export interface RecoveryProcessStep {
   createdAt: string;
 }
 
-export interface RecoveryProcess {
+export interface RecoveryProcessListItem {
   id: string;
   name: string;
   description: string | null;
@@ -71,7 +71,18 @@ export interface RecoveryProcess {
   createdByUserId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface RecoveryProcess extends RecoveryProcessListItem {
   versions: RecoveryProcessVersion[];
+}
+
+export interface RecoveryProcessCreateInput {
+  name: string;
+  description: string | null;
+  priority: number;
+  conditions: RecoveryConditionGroup;
+  steps: RecoveryProcessStepInput[];
 }
 
 export interface RecoveryProcessUpdateInput {
@@ -79,6 +90,11 @@ export interface RecoveryProcessUpdateInput {
   description?: string | null;
   status?: RecoveryProcessStatus;
   priority?: number;
+}
+
+export interface RecoveryProcessVersionCreateInput {
+  conditions: RecoveryConditionGroup;
+  steps: RecoveryProcessStepInput[];
 }
 
 export interface RecoveryConditionUpdateInput {

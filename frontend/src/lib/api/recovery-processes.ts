@@ -2,19 +2,37 @@ import { apiClient, unwrap } from "@/lib/api/client";
 import type {
   RecoveryConditionUpdateInput,
   RecoveryProcess,
+  RecoveryProcessCreateInput,
+  RecoveryProcessListItem,
   RecoveryProcessUpdateInput,
   RecoveryProcessVersion,
+  RecoveryProcessVersionCreateInput,
   RecoveryProcessVersionStepsUpdateInput,
 } from "@/types/recovery-process";
 
-export const listRecoveryProcesses = async (): Promise<RecoveryProcess[]> => {
+export const listRecoveryProcesses = async (): Promise<RecoveryProcessListItem[]> => {
   const response = await apiClient.get("/recovery-processes");
-  return unwrap<RecoveryProcess[]>(response);
+  return unwrap<RecoveryProcessListItem[]>(response);
 };
 
 export const getRecoveryProcess = async (id: string): Promise<RecoveryProcess> => {
   const response = await apiClient.get(`/recovery-processes/${id}`);
   return unwrap<RecoveryProcess>(response);
+};
+
+export const createRecoveryProcess = async (
+  input: RecoveryProcessCreateInput,
+): Promise<RecoveryProcess> => {
+  const response = await apiClient.post("/recovery-processes", input);
+  return unwrap<RecoveryProcess>(response);
+};
+
+export const createRecoveryProcessVersion = async (
+  processId: string,
+  input: RecoveryProcessVersionCreateInput,
+): Promise<RecoveryProcessVersion> => {
+  const response = await apiClient.post(`/recovery-processes/${processId}/versions`, input);
+  return unwrap<RecoveryProcessVersion>(response);
 };
 
 export const updateRecoveryProcess = async (

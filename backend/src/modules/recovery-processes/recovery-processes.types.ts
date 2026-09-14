@@ -33,14 +33,14 @@ export interface RecoveryConditionLeaf {
   type: "condition";
   field: RecoveryConditionField;
   operator: RecoveryConditionOperator;
-  value: number | ClientType;
+  value: number | ClientType | boolean;
 }
 
 export const RecoveryConditionLeafSchema: z.ZodType<RecoveryConditionLeaf> = z.object({
   type: z.literal("condition"),
   field: RecoveryConditionFieldSchema,
   operator: RecoveryConditionOperatorSchema,
-  value: z.union([z.number(), z.enum(CLIENT_TYPE)]),
+  value: z.union([z.number(), z.enum(CLIENT_TYPE), z.boolean()]),
 });
 
 /**
@@ -75,12 +75,47 @@ export interface RecoveryProcessStepInput {
   actionConfig?: Record<string, unknown> | null;
 }
 
+const PlaceholderActionConfigSchema = z.object({
+  legacyActionLabel: z.string().min(1).max(255).optional(),
+  legacyActor: z.string().min(1).max(255).optional(),
+}).strict();
+
+const SmsActionConfigSchema = z.object({
+  message: z.string().trim().min(1).max(1600),
+}).strict();
+
+const EmailActionConfigSchema = z.object({
+  subject: z.string().trim().min(1).max(255),
+  body: z.string().trim().min(1).max(5000),
+}).strict();
+
+const ReminderCallActionConfigSchema = z.object({
+  purpose: z.string().trim().min(1).max(255),
+}).strict();
+
 export const RecoveryProcessStepInputSchema = z.object({
   stepIndex: z.number().int().min(0),
   durationValue: z.number().int().min(1),
   durationUnit: RecoveryDurationUnitSchema,
   actionType: RecoveryActionTypeSchema.optional(),
   actionConfig: z.record(z.string(), z.unknown()).nullable().optional(),
+}).superRefine((step, context) => {
+  const actionType = step.actionType ?? "PLACEHOLDER";
+  const schema = actionType === "SMS"
+    ? SmsActionConfigSchema
+    : actionType === "EMAIL"
+      ? EmailActionConfigSchema
+      : actionType === "REMINDER_CALL"
+        ? ReminderCallActionConfigSchema
+        : PlaceholderActionConfigSchema.nullable().optional();
+  const result = schema.safeParse(step.actionConfig);
+  if (!result.success) {
+    context.addIssue({
+      code: "custom",
+      path: ["actionConfig"],
+      message: `Invalid ${actionType} action configuration`,
+    });
+  }
 });
 
 export interface RecoveryProcessVersionInput {
@@ -108,27 +143,18 @@ export const RecoveryProcessVersionInputSchema = z.object({
 export interface RecoveryProcessInput {
   name: string;
   description?: string | null;
-  status?: RecoveryProcessStatus;
-  priority?: number;
-  versions: RecoveryProcessVersionInput[];
+  priority: number;
+  conditions: RecoveryConditionGroup;
+  steps: RecoveryProcessStepInput[];
 }
 
-const uniqueVersionNumbersRefine = (versions: { versionNumber: number }[]): boolean => {
-  const seen = new Set<number>();
-  for (const version of versions) {
-    if (seen.has(version.versionNumber)) return false;
-    seen.add(version.versionNumber);
-  }
-  return true;
-};
-
 export const RecoveryProcessInputSchema = z.object({
-  name: z.string().min(1).max(255),
+  name: z.string().trim().min(1).max(255),
   description: z.string().max(2000).nullable().optional(),
-  status: RecoveryProcessStatusSchema.optional(),
-  priority: z.number().int().min(0).optional(),
-  versions: RecoveryProcessVersionInputSchema.array().min(1).refine(uniqueVersionNumbersRefine, {
-    message: "Version numbers must be unique within a process",
+  priority: z.number().int().min(0),
+  conditions: RecoveryConditionGroupInputSchema,
+  steps: RecoveryProcessStepInputSchema.array().min(1).refine(contiguousStepsRefine, {
+    message: "Step indexes must be contiguous starting at 0",
   }),
 });
 
@@ -185,6 +211,18 @@ export interface RecoveryProcessDetail extends RecoveryProcessListItem {
   versions: RecoveryProcessVersionDetail[];
 }
 
+export interface RecoveryProcessVersionCreateInput {
+  conditions: RecoveryConditionGroup;
+  steps: RecoveryProcessStepInput[];
+}
+
+export const RecoveryProcessVersionCreateInputSchema = z.object({
+  conditions: RecoveryConditionGroupInputSchema,
+  steps: RecoveryProcessStepInputSchema.array().min(1).refine(contiguousStepsRefine, {
+    message: "Step indexes must be contiguous starting at 0",
+  }),
+});
+
 export interface RecoveryProcessVersionConditionUpdateInput {
   conditions: RecoveryConditionGroup;
 }
@@ -205,6 +243,7 @@ export const RecoveryProcessVersionStepsUpdateInputSchema = z.object({
 
 export type RecoveryProcessInputDto = z.infer<typeof RecoveryProcessInputSchema>;
 export type RecoveryProcessUpdateInputDto = z.infer<typeof RecoveryProcessUpdateInputSchema>;
+export type RecoveryProcessVersionCreateInputDto = z.infer<typeof RecoveryProcessVersionCreateInputSchema>;
 export type RecoveryProcessVersionConditionUpdateInputDto = z.infer<typeof RecoveryProcessVersionConditionUpdateInputSchema>;
 export type RecoveryProcessVersionStepsUpdateInputDto = z.infer<typeof RecoveryProcessVersionStepsUpdateInputSchema>;
 
@@ -212,9 +251,14 @@ export const RecoveryProcessIdParamsSchema = z.object({
   id: z.string().uuid(),
 });
 
+export const RecoveryProcessVersionCreateParamsSchema = z.object({
+  processId: z.string().uuid(),
+});
+
 export const RecoveryProcessVersionIdParamsSchema = z.object({
   versionId: z.string().uuid(),
 });
 
 export type RecoveryProcessIdParamsDto = z.infer<typeof RecoveryProcessIdParamsSchema>;
+export type RecoveryProcessVersionCreateParamsDto = z.infer<typeof RecoveryProcessVersionCreateParamsSchema>;
 export type RecoveryProcessVersionIdParamsDto = z.infer<typeof RecoveryProcessVersionIdParamsSchema>;

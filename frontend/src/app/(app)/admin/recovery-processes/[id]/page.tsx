@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Lock, Route } from "lucide-react";
+import { ArrowLeft, Lock, Plus, Route } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -92,8 +92,14 @@ function RecoveryProcessDetailPageContent() {
         </div>
         <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
           <Badge variant="secondary">
-            {t("recoveryProcess.priority")}: {process.priority}
+            {t("recoveryProcess.processPriority")}: {process.priority}
           </Badge>
+          <Button asChild>
+            <Link href={`/admin/recovery-processes/${process.id}/versions/new`}>
+              <Plus className="me-1 size-4" />
+              {t("recoveryProcess.createVersion")}
+            </Link>
+          </Button>
           <Button variant="outline" asChild>
             <Link href="/admin/recovery-processes">
               <ArrowLeft className="me-1 size-4" />

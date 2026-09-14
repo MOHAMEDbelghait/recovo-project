@@ -1215,6 +1215,51 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /recovery-processes/{processId}/versions:
+    post:
+      tags: [Recovery Processes]
+      summary: Create the next version of a recovery process
+      description: Admin only. Atomically creates the next sequential version and its ordered steps.
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: processId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryProcessVersionCreateInput"
+      responses:
+        "201":
+          description: Created recovery process version.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: "#/components/schemas/RecoveryProcessVersionDetail"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /recovery-processes/{id}:
     get:
       tags: [Recovery Processes]
@@ -5665,7 +5710,7 @@ components:
 
     RecoveryConditionField:
       type: string
-      enum: [AMOUNT, UNPAID_INVOICE_COUNT, CUSTOMER_TYPE]
+      enum: [AMOUNT, UNPAID_INVOICE_COUNT, CUSTOMER_TYPE, ACCOUNT_HAS_PHONE]
       example: AMOUNT
 
     RecoveryConditionOperator:
@@ -5699,6 +5744,7 @@ components:
             - type: number
             - type: string
               enum: [INDIVIDUAL, ORGANIZATION]
+            - type: boolean
       required: [type, field, operator, value]
 
     RecoveryConditionGroupInput:
@@ -5735,10 +5781,12 @@ components:
           $ref: "#/components/schemas/RecoveryDurationUnit"
         actionType:
           type: string
+          enum: [PLACEHOLDER, SMS, EMAIL, REMINDER_CALL]
           example: PLACEHOLDER
         actionConfig:
           type: object
           nullable: true
+          description: PLACEHOLDER accepts optional legacyActionLabel/legacyActor; SMS requires message; EMAIL requires subject/body; REMINDER_CALL requires purpose. Recipients are never configured here.
       required: [stepIndex, durationValue, durationUnit]
 
     RecoveryProcessVersionInput:
@@ -5769,19 +5817,19 @@ components:
           type: [string, "null"]
           maxLength: 2000
           example: "Standard recovery process"
-        status:
-          $ref: "#/components/schemas/RecoveryProcessStatus"
         priority:
           type: integer
           minimum: 0
-          default: 0
-          description: Higher priority processes are selected first when multiple active processes match the same créance.
-        versions:
+          description: Lower numbers mean higher priority; priority 0 is selected before priority 10 when multiple active processes match the same créance.
+        conditions:
+          $ref: "#/components/schemas/RecoveryConditionGroupInput"
+        steps:
           type: array
           minItems: 1
+          description: Ordered steps with contiguous step indexes starting at 0.
           items:
-            $ref: "#/components/schemas/RecoveryProcessVersionInput"
-      required: [name, versions]
+            $ref: "#/components/schemas/RecoveryProcessStepInput"
+      required: [name, priority, conditions, steps]
 
     RecoveryProcessUpdateInput:
       type: object
@@ -5798,8 +5846,21 @@ components:
         priority:
           type: integer
           minimum: 0
-          description: Higher priority processes are selected first when multiple active processes match the same créance.
+          description: Lower numbers mean higher priority; priority 0 is selected before priority 10 when multiple active processes match the same créance.
       minProperties: 1
+
+    RecoveryProcessVersionCreateInput:
+      type: object
+      properties:
+        conditions:
+          $ref: "#/components/schemas/RecoveryConditionGroupInput"
+        steps:
+          type: array
+          minItems: 1
+          description: Step indexes must be contiguous starting at 0.
+          items:
+            $ref: "#/components/schemas/RecoveryProcessStepInput"
+      required: [conditions, steps]
 
     RecoveryProcessVersionStepsInput:
       type: object

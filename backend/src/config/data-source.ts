@@ -17,6 +17,7 @@ import { User } from "../entities/User.js";
 import { RecoveryProcess } from "../entities/RecoveryProcess.js";
 import { RecoveryProcessVersion } from "../entities/RecoveryProcessVersion.js";
 import { RecoveryProcessStep } from "../entities/RecoveryProcessStep.js";
+import { RecoveryStepExecution } from "../entities/RecoveryStepExecution.js";
 
 /**
  * Entities are listed explicitly rather than via glob: under ESM, TypeORM's
@@ -40,6 +41,6 @@ export const AppDataSource = new DataSource({
   synchronize: false,
   logging: env.NODE_ENV === "development" ? ["error", "warn", "schema"] : ["error"],
 
-  entities: [User, Client, Account, Creance, Document, Interaction, BillingSyncLog, AuditLog, Notification, Payment, PaymentImport, RecoveryProcess, RecoveryProcessVersion, RecoveryProcessStep],
+  entities: [User, Client, Account, Creance, Document, Interaction, BillingSyncLog, AuditLog, Notification, Payment, PaymentImport, RecoveryProcess, RecoveryProcessVersion, RecoveryProcessStep, RecoveryStepExecution],
   migrations: [path.join(__dirname, "..", "migrations", migrationExtension)],
 });

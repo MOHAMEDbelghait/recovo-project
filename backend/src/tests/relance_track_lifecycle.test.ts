@@ -35,14 +35,16 @@ describe("Legacy track → recovery-process-version lifecycle", () => {
       { type: "condition", field: RecoveryConditionField.AMOUNT, operator: "<", value: 200000 },
     ]);
 
-    // Track C and D share the same best-effort conditions because Account.phone
-    // is not a supported condition field.
     const conditionsC = JSON.parse(DEFAULT_RECOVERY_VERSION_CONDITIONS[DEFAULT_RECOVERY_VERSION_ORDER[2]]);
     const conditionsD = JSON.parse(DEFAULT_RECOVERY_VERSION_CONDITIONS[DEFAULT_RECOVERY_VERSION_ORDER[3]]);
     expect(conditionsC.operator).toBe(RecoveryLogicalOperator.AND);
     expect(conditionsD.operator).toBe(RecoveryLogicalOperator.AND);
-    expect(conditionsC.children.length).toBeGreaterThan(0);
-    expect(conditionsD.children.length).toBeGreaterThan(0);
+    expect(conditionsC.children[1]).toEqual({
+      type: "condition", field: RecoveryConditionField.ACCOUNT_HAS_PHONE, operator: "=", value: true,
+    });
+    expect(conditionsD.children[1]).toEqual({
+      type: "condition", field: RecoveryConditionField.ACCOUNT_HAS_PHONE, operator: "=", value: false,
+    });
   });
 
   test.each([
@@ -51,9 +53,7 @@ describe("Legacy track → recovery-process-version lifecycle", () => {
     [new Decimal(20_000), true, trackCSteps],
     [new Decimal(20_000), false, trackDSteps],
   ] as const)("initial selection assigns amount=%s / phone=%s to expected step table", (amount, _hasPhone, expectedSteps) => {
-    // The legacy track selection is now expressed as default version conditions.
-    // Track C/D share the same condition set in this first step, so we verify
-    // the step tables are distinct and preserved.
+    // The legacy track selection is now expressed as exact amount/phone conditions.
     expect(expectedSteps.length).toBeGreaterThan(0);
     expect(computeTargetStep(expectedSteps, 0)).toBeNull();
   });

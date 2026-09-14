@@ -4,6 +4,7 @@ import { RecoveryProcessesService } from "./recovery-processes.service.js";
 import type {
   RecoveryProcessInputDto,
   RecoveryProcessUpdateInputDto,
+  RecoveryProcessVersionCreateInputDto,
   RecoveryProcessVersionConditionUpdateInputDto,
   RecoveryProcessVersionStepsUpdateInputDto,
 } from "./recovery-processes.types.js";
@@ -16,6 +17,16 @@ export const list = async (req: AuthRequest, res: Response) => {
 export const create = async (req: AuthRequest, res: Response) => {
   const dto = req.body as RecoveryProcessInputDto;
   const data = await RecoveryProcessesService.create(dto, req.user?.userId ?? null);
+  res.status(201).json({ success: true, data });
+};
+
+export const createVersion = async (req: AuthRequest, res: Response) => {
+  const dto = req.body as RecoveryProcessVersionCreateInputDto;
+  const data = await RecoveryProcessesService.createVersion(
+    req.params.processId as string,
+    dto,
+    req.user!.userId,
+  );
   res.status(201).json({ success: true, data });
 };
 

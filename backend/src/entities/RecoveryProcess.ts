@@ -39,8 +39,8 @@ export class RecoveryProcess {
   status!: RecoveryProcessStatus;
 
   /**
-   * Selection priority. Higher values are chosen first. Ties at the highest
-   * matching priority are treated as ambiguous and reject selection.
+   * Selection priority. Lower values are chosen first; 0 is highest priority.
+   * Ties at the lowest matching value are treated as ambiguous.
    */
   @Column({ type: "int", default: 0 })
   priority!: number;

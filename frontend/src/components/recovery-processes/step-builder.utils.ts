@@ -17,25 +17,57 @@ export const createStep = (overrides?: Partial<RecoveryProcessStep>): RecoveryPr
 
 export interface StepValidationError {
   index: number;
-  message: "invalidDuration" | "invalidAction" | "missingDuration" | "invalidUnit";
+  message: "invalidDuration" | "invalidAction" | "missingDuration" | "invalidUnit" | "invalidConfig";
 }
 
 /**
  * Validates a list of steps. stepIndex is not checked here; it is recomputed
  * on save so it is always contiguous.
  */
+const hasExactKeys = (value: Record<string, unknown>, keys: string[]): boolean =>
+  Object.keys(value).sort().join("|") === [...keys].sort().join("|");
+
+const isValidActionConfig = (step: RecoveryProcessStep): boolean => {
+  const config = step.actionConfig;
+  if (step.actionType === "PLACEHOLDER") {
+    if (config === null) return true;
+    const keys = Object.keys(config);
+    return keys.every((key) => key === "legacyActionLabel" || key === "legacyActor") &&
+      keys.every((key) => typeof config[key] === "string" && (config[key] as string).length > 0);
+  }
+  if (!config) return false;
+  if (step.actionType === "SMS") {
+    return hasExactKeys(config, ["message"]) &&
+      typeof config.message === "string" && config.message.trim().length > 0 && config.message.length <= 1600;
+  }
+  if (step.actionType === "EMAIL") {
+    return hasExactKeys(config, ["subject", "body"]) &&
+      typeof config.subject === "string" && config.subject.trim().length > 0 && config.subject.length <= 255 &&
+      typeof config.body === "string" && config.body.trim().length > 0 && config.body.length <= 5000;
+  }
+  if (step.actionType === "REMINDER_CALL") {
+    return hasExactKeys(config, ["purpose"]) &&
+      typeof config.purpose === "string" && config.purpose.trim().length > 0 && config.purpose.length <= 255;
+  }
+  return false;
+};
+
 export const validateSteps = (steps: RecoveryProcessStep[]): StepValidationError[] => {
   const errors: StepValidationError[] = [];
 
   for (const [index, step] of steps.entries()) {
-    if (typeof step.durationValue !== "number" || Number.isNaN(step.durationValue) || step.durationValue <= 0) {
+    if (typeof step.durationValue !== "number" || !Number.isInteger(step.durationValue) || step.durationValue <= 0) {
       errors.push({ index, message: "invalidDuration" });
     }
-    if (!RECOVERY_ACTION_TYPES.includes(step.actionType)) {
+    const validAction = RECOVERY_ACTION_TYPES.includes(step.actionType);
+    if (!validAction) {
       errors.push({ index, message: "invalidAction" });
     }
     if (!RECOVERY_DURATION_UNITS.includes(step.durationUnit)) {
       errors.push({ index, message: "invalidUnit" });
+    }
+    if (validAction && !isValidActionConfig(step)) {
+      errors.push({ index, message: "invalidConfig" });
     }
   }
 

@@ -13,6 +13,7 @@ import {
 import type {
   RecoveryProcessInputDto,
   RecoveryProcessUpdateInputDto,
+  RecoveryProcessVersionCreateInputDto,
   RecoveryProcessVersionConditionUpdateInputDto,
   RecoveryProcessVersionStepsUpdateInputDto,
   RecoveryProcessDetail,
@@ -43,11 +44,20 @@ const parseConditions = (raw: string): RecoveryConditionGroup => {
 
 const serializeConditions = (group: RecoveryConditionGroup): string => JSON.stringify(group);
 
+const isOracleUniqueConstraintError = (error: unknown): boolean => {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { code?: string; errorNum?: number; driverError?: { code?: string; errorNum?: number } };
+  return candidate.code === "ORA-00001" ||
+    candidate.errorNum === 1 ||
+    candidate.driverError?.code === "ORA-00001" ||
+    candidate.driverError?.errorNum === 1;
+};
+
 const toVersionDetail = (version: RecoveryProcessVersion): RecoveryProcessVersionDetail => ({
   id: version.id,
   recoveryProcessId: version.recoveryProcessId,
   versionNumber: version.versionNumber,
-  isImmutable: version.isImmutable,
+  isImmutable: Boolean(version.isImmutable),
   createdAt: version.createdAt,
   createdByUserId: version.createdByUserId,
   conditions: parseConditions(version.conditions),
@@ -106,34 +116,32 @@ const create = async (
     const process = manager.getRepository(RecoveryProcess).create({
       name: dto.name,
       description: dto.description ?? null,
-      status: dto.status ?? RecoveryProcessStatus.ACTIVE,
-      priority: dto.priority ?? 0,
+      status: RecoveryProcessStatus.ACTIVE,
+      priority: dto.priority,
       createdByUserId,
     });
     const saved = await manager.getRepository(RecoveryProcess).save(process);
 
-    for (const versionDto of dto.versions) {
-      const version = manager.getRepository(RecoveryProcessVersion).create({
-        recoveryProcessId: saved.id,
-        versionNumber: versionDto.versionNumber,
-        conditions: serializeConditions(versionDto.conditions),
-        isImmutable: false,
-        createdByUserId,
-      });
-      const savedVersion = await manager.getRepository(RecoveryProcessVersion).save(version);
+    const version = manager.getRepository(RecoveryProcessVersion).create({
+      recoveryProcessId: saved.id,
+      versionNumber: 1,
+      conditions: serializeConditions(dto.conditions),
+      isImmutable: false,
+      createdByUserId,
+    });
+    const savedVersion = await manager.getRepository(RecoveryProcessVersion).save(version);
 
-      const steps = versionDto.steps.map((stepDto) =>
-        manager.getRepository(RecoveryProcessStep).create({
-          recoveryProcessVersionId: savedVersion.id,
-          stepIndex: stepDto.stepIndex,
-          durationValue: stepDto.durationValue,
-          durationUnit: stepDto.durationUnit,
-          actionType: stepDto.actionType ?? RecoveryActionType.PLACEHOLDER,
-          actionConfig: stepDto.actionConfig ? JSON.stringify(stepDto.actionConfig) : null,
-        }),
-      );
-      await manager.getRepository(RecoveryProcessStep).save(steps);
-    }
+    const steps = dto.steps.map((stepDto) =>
+      manager.getRepository(RecoveryProcessStep).create({
+        recoveryProcessVersionId: savedVersion.id,
+        stepIndex: stepDto.stepIndex,
+        durationValue: stepDto.durationValue,
+        durationUnit: stepDto.durationUnit,
+        actionType: stepDto.actionType ?? RecoveryActionType.PLACEHOLDER,
+        actionConfig: stepDto.actionConfig ? JSON.stringify(stepDto.actionConfig) : null,
+      }),
+    );
+    await manager.getRepository(RecoveryProcessStep).save(steps);
 
     return saved;
   });
@@ -147,6 +155,61 @@ const create = async (
   }
 
   return toDetail(reloaded);
+};
+
+const createVersion = async (
+  processId: string,
+  dto: RecoveryProcessVersionCreateInputDto,
+  createdByUserId: string,
+): Promise<RecoveryProcessVersionDetail> => {
+  try {
+    const savedVersionId = await AppDataSource.transaction(async (manager) => {
+      const process = await manager.getRepository(RecoveryProcess).findOne({
+        where: { id: processId },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!process) {
+        throw new AppError("Recovery process not found", 404);
+      }
+
+      const latestVersion = await manager.getRepository(RecoveryProcessVersion).findOne({
+        where: { recoveryProcessId: processId },
+        order: { versionNumber: "DESC" },
+      });
+      const version = manager.getRepository(RecoveryProcessVersion).create({
+        recoveryProcessId: processId,
+        versionNumber: (latestVersion?.versionNumber ?? 0) + 1,
+        conditions: serializeConditions(dto.conditions),
+        isImmutable: false,
+        createdByUserId,
+      });
+      const savedVersion = await manager.getRepository(RecoveryProcessVersion).save(version);
+      const steps = dto.steps.map((stepDto) => manager.getRepository(RecoveryProcessStep).create({
+        recoveryProcessVersionId: savedVersion.id,
+        stepIndex: stepDto.stepIndex,
+        durationValue: stepDto.durationValue,
+        durationUnit: stepDto.durationUnit,
+        actionType: stepDto.actionType ?? RecoveryActionType.PLACEHOLDER,
+        actionConfig: stepDto.actionConfig ? JSON.stringify(stepDto.actionConfig) : null,
+      }));
+      await manager.getRepository(RecoveryProcessStep).save(steps);
+      return savedVersion.id;
+    });
+
+    const reloaded = await versionRepo().findOne({
+      where: { id: savedVersionId },
+      relations: { steps: true },
+    });
+    if (!reloaded) {
+      throw new AppError("Recovery process version not found after creation", 500);
+    }
+    return toVersionDetail(reloaded);
+  } catch (error) {
+    if (isOracleUniqueConstraintError(error)) {
+      throw new AppError("A recovery process version was created concurrently. Please retry.", 409);
+    }
+    throw error;
+  }
 };
 
 const list = async (): Promise<RecoveryProcessListItem[]> => {
@@ -262,6 +325,7 @@ const updateVersionSteps = async (
 
 export const RecoveryProcessesService = {
   create,
+  createVersion,
   list,
   getById,
   update,

@@ -38,19 +38,17 @@ const nestedGroup = (): RecoveryConditionGroup => ({
 
 describe("condition builder utilities", () => {
   describe("createConditionLeaf", () => {
-    it("returns a leaf with safe defaults", () => {
+    it("returns an incomplete leaf without a meaningless catch-all value", () => {
       const leaf = createConditionLeaf();
-      expect(leaf).toEqual({ type: "condition", field: "AMOUNT", operator: ">=", value: 0 });
+      expect(leaf).toMatchObject({ type: "condition", field: "AMOUNT", operator: ">=" });
+      expect(Number.isNaN(leaf.value)).toBe(true);
     });
   });
 
   describe("createConditionGroup", () => {
-    it("returns a non-empty AND group with one leaf", () => {
+    it("returns an empty root AND group", () => {
       const group = createConditionGroup();
-      expect(group.type).toBe("group");
-      expect(group.operator).toBe("AND");
-      expect(group.children).toHaveLength(1);
-      expect(group.children[0]).toHaveProperty("type", "condition");
+      expect(group).toEqual({ type: "group", operator: "AND", children: [] });
     });
   });
 
@@ -72,6 +70,16 @@ describe("condition builder utilities", () => {
       }));
       expect((next.children[1] as RecoveryConditionGroup).operator).toBe("OR");
     });
+
+    it("changes the root match mode between ALL and ANY without changing conditions", () => {
+      const root = simpleAndGroup();
+      const next = updateNodeAtPath(root, [], (node) => ({
+        ...(node as RecoveryConditionGroup),
+        operator: "OR",
+      }));
+      expect(next.operator).toBe("OR");
+      expect(next.children).toEqual(root.children);
+    });
   });
 
   describe("addConditionAtPath", () => {
@@ -84,13 +92,14 @@ describe("condition builder utilities", () => {
   });
 
   describe("addGroupAtPath", () => {
-    it("appends a nested group with one default leaf", () => {
+    it("appends an empty nested group without altering existing conditions", () => {
       const root = simpleAndGroup();
       const next = addGroupAtPath(root, []);
       expect(next.children).toHaveLength(3);
       const added = next.children[2];
       expect(added.type).toBe("group");
-      expect((added as RecoveryConditionGroup).children).toHaveLength(1);
+      expect((added as RecoveryConditionGroup).children).toHaveLength(0);
+      expect(root).toEqual(simpleAndGroup());
     });
   });
 
@@ -109,14 +118,14 @@ describe("condition builder utilities", () => {
       expect(next.children[0]).toEqual(root.children[0]);
     });
 
-    it("never leaves an empty group when removing the last child", () => {
+    it("allows the empty state when removing the last condition", () => {
       const root: RecoveryConditionGroup = {
         type: "group",
         operator: "AND",
         children: [{ type: "condition", field: "AMOUNT", operator: ">=", value: 1 }],
       };
       const next = removeNodeAtPath(root, [0]);
-      expect(next.children.length).toBeGreaterThan(0);
+      expect(next.children).toEqual([]);
     });
   });
 
@@ -129,6 +138,24 @@ describe("condition builder utilities", () => {
     it("accepts a valid nested OR group", () => {
       expect(validateConditionTree(nestedGroup())).toEqual([]);
       expect(isConditionTreeValid(nestedGroup())).toBe(true);
+    });
+
+    it("accepts a customer type condition", () => {
+      const tree: RecoveryConditionGroup = {
+        type: "group",
+        operator: "AND",
+        children: [{ type: "condition", field: "CUSTOMER_TYPE", operator: "=", value: "ORGANIZATION" }],
+      };
+      expect(validateConditionTree(tree)).toEqual([]);
+    });
+
+    it("accepts the legacy account-phone condition", () => {
+      const tree: RecoveryConditionGroup = {
+        type: "group",
+        operator: "AND",
+        children: [{ type: "condition", field: "ACCOUNT_HAS_PHONE", operator: "=", value: true }],
+      };
+      expect(validateConditionTree(tree)).toEqual([]);
     });
 
     it("rejects a missing field", () => {
@@ -207,13 +234,12 @@ describe("condition builder utilities", () => {
       expect(next.children[0]).toEqual({ type: "condition", field: "AMOUNT", operator: ">=", value: 250_000 });
     });
 
-    it("produces a tree matching the backend schema after edits", () => {
-      const tree = createConditionGroup();
-      const withCondition = addConditionAtPath(tree, []);
-      const valid = isConditionTreeValid(withCondition);
-      expect(valid).toBe(true);
-      expect(withCondition.type).toBe("group");
-      expect(withCondition.children.every((child) => child.type === "condition")).toBe(true);
+    it("produces a tree matching the backend schema after the admin enters a value", () => {
+      const tree = addConditionAtPath(createConditionGroup(), []);
+      const withValue = updateNodeAtPath(tree, [0], (node) => ({ ...node, value: 1000 }));
+      expect(isConditionTreeValid(withValue)).toBe(true);
+      expect(withValue.type).toBe("group");
+      expect(withValue.children.every((child) => child.type === "condition")).toBe(true);
     });
   });
 });

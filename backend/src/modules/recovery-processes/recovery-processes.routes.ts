@@ -9,6 +9,8 @@ import {
   RecoveryProcessInputSchema,
   RecoveryProcessUpdateInputSchema,
   RecoveryProcessVersionIdParamsSchema,
+  RecoveryProcessVersionCreateInputSchema,
+  RecoveryProcessVersionCreateParamsSchema,
   RecoveryProcessVersionConditionUpdateInputSchema,
   RecoveryProcessVersionStepsUpdateInputSchema,
 } from "./recovery-processes.types.js";
@@ -20,6 +22,12 @@ router.use(protect, requireRole(UserRole.ADMIN));
 
 router.get("/", RecoveryProcessesController.list);
 router.post("/", validate(RecoveryProcessInputSchema), RecoveryProcessesController.create);
+router.post(
+  "/:processId/versions",
+  validateParams(RecoveryProcessVersionCreateParamsSchema),
+  validate(RecoveryProcessVersionCreateInputSchema),
+  RecoveryProcessesController.createVersion,
+);
 router.get("/:id", validateParams(RecoveryProcessIdParamsSchema), RecoveryProcessesController.getById);
 router.patch("/:id", validateParams(RecoveryProcessIdParamsSchema), validate(RecoveryProcessUpdateInputSchema), RecoveryProcessesController.update);
 router.patch(

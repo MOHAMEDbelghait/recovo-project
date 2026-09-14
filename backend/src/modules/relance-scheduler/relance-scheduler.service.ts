@@ -7,10 +7,12 @@ import type { RelanceActionLabel, ActorType } from "../../constants/relance.js";
 import type { RecoveryActionType, RecoveryDurationUnit } from "../../constants/recoveryProcess.js";
 import { RecoveryProcessVersion } from "../../entities/RecoveryProcessVersion.js";
 import { Creance } from "../../entities/Creance.js";
+import { RecoveryStepExecution } from "../../entities/RecoveryStepExecution.js";
 import { User, UserRole } from "../../entities/User.js";
 import { NotificationType } from "../../entities/Notification.js";
 import { RecoveryStepExecutor } from "../recovery-processes/recovery-step-executor.js";
 import { hasDurationElapsed } from "./relance-duration.js";
+import { resolveRecoveryStepTransition } from "./relance-step-transition.js";
 import {
   createNotification,
   buildRelanceStepNotification,
@@ -37,6 +39,7 @@ interface LoadedVersion {
 }
 
 interface LoadedStep {
+  id: string;
   stepIndex: number;
   durationValue: number;
   durationUnit: RecoveryDurationUnit;
@@ -54,6 +57,7 @@ const buildVersionCache = async (): Promise<Map<string, LoadedVersion>> => {
   for (const version of versions) {
     const steps = version.steps
       .map((step): LoadedStep => ({
+        id: step.id,
         stepIndex: step.stepIndex,
         durationValue: step.durationValue,
         durationUnit: step.durationUnit,
@@ -178,9 +182,11 @@ export const runRelanceCheck = async (
       account: {
         id: true,
         custcode: true,
+        phone: true,
         client: {
           id: true,
           type: true,
+          email: true,
           lastName: true,
           firstName: true,
           organizationName: true,
@@ -236,7 +242,8 @@ export const runRelanceCheck = async (
         const currentStepIndex = lockedCreance.relanceStepIndex ?? 0;
         const currentStep = version.steps[currentStepIndex];
         if (!currentStep) {
-          // Step index out of bounds (e.g. legacy data); do not touch it.
+          // An index equal to steps.length is the stable completed-process sentinel.
+          // Other out-of-bounds values may be legacy data; neither should be touched.
           return { advanced: false };
         }
 
@@ -245,23 +252,54 @@ export const runRelanceCheck = async (
           return { advanced: false };
         }
 
+        const idempotencyKey = `${creance.id}:${version.versionId}:${currentStep.id}:${stepStart.toISOString()}`;
         const executorResult = await RecoveryStepExecutor.execute({
           creance,
           step: currentStep,
           versionId: version.versionId,
           now,
+          idempotencyKey,
         });
+        const execution = manager.getRepository(RecoveryStepExecution).create({
+          creanceId: creance.id,
+          recoveryProcessVersionId: version.versionId,
+          recoveryProcessStepId: currentStep.id,
+          stepIndex: currentStepIndex,
+          actionType: currentStep.actionType,
+          success: executorResult.success,
+          allowAdvance: executorResult.allowAdvance,
+          message: executorResult.message.slice(0, 2000),
+          externalReference: executorResult.externalReference?.slice(0, 255) ?? null,
+          idempotencyKey,
+          attemptedAt: now,
+        });
+        await manager.getRepository(RecoveryStepExecution).save(execution);
 
-        const isFinalStep = currentStepIndex >= version.steps.length - 1;
-        const nextStepIndex = isFinalStep ? currentStepIndex : currentStepIndex + 1;
-        const nextStepUpdatedAt = executorResult.allowAdvance ? now : stepStart;
+        const transition = resolveRecoveryStepTransition(
+          currentStepIndex,
+          version.steps.length,
+          executorResult.allowAdvance,
+          now,
+        );
+        await manager.getRepository(Creance).update(
+          { id: creance.id },
+          {
+            relanceStepIndex: transition.relanceStepIndex,
+            relanceStepUpdatedAt: transition.relanceStepUpdatedAt,
+          },
+        );
 
-        await manager
-          .getRepository(Creance)
-          .update(
-            { id: creance.id },
-            { relanceStepIndex: nextStepIndex, relanceStepUpdatedAt: nextStepUpdatedAt },
-          );
+        if (!transition.advanced) {
+          logger.warn("Relance scheduler: recovery action did not permit advancement", {
+            creanceId: creance.id,
+            recoveryProcessVersionId: version.versionId,
+            stepIndex: currentStepIndex,
+            message: executorResult.message,
+          });
+          return { advanced: false };
+        }
+
+        const nextStepIndex = transition.relanceStepIndex;
 
         const payload: RelanceAuditPayload = {
           versionId: version.versionId,

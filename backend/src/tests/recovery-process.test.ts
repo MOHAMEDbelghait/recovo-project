@@ -157,8 +157,10 @@ describe("RecoveryConditionGroup validation", () => {
 });
 
 describe("RecoveryProcessInputSchema validation", () => {
-  const baseVersion = {
-    versionNumber: 1,
+  const baseInput = {
+    name: "Test Process",
+    description: "A test process",
+    priority: 0,
     conditions: {
       type: "group" as const,
       operator: RecoveryLogicalOperator.AND,
@@ -171,42 +173,19 @@ describe("RecoveryProcessInputSchema validation", () => {
     ],
   };
 
-  test("accepts a valid process with one version and steps", () => {
-    const input = {
-      name: "Test Process",
-      description: "A test process",
-      versions: [baseVersion],
-    };
-    expect(() => RecoveryProcessInputSchema.parse(input)).not.toThrow();
+  test("accepts a valid process with initial conditions and steps", () => {
+    expect(() => RecoveryProcessInputSchema.parse(baseInput)).not.toThrow();
   });
 
-  test("rejects a process without versions", () => {
-    const input = {
-      name: "Test Process",
-      versions: [],
-    };
-    expect(() => RecoveryProcessInputSchema.parse(input)).toThrow();
-  });
-
-  test("rejects a version without steps", () => {
-    const input = {
-      name: "Test Process",
-      versions: [{ ...baseVersion, steps: [] }],
-    };
-    expect(() => RecoveryProcessInputSchema.parse(input)).toThrow();
+  test("rejects a process without steps", () => {
+    expect(() => RecoveryProcessInputSchema.parse({ ...baseInput, steps: [] })).toThrow();
   });
 
   test("rejects an invalid duration unit", () => {
-    const input = {
-      name: "Test Process",
-      versions: [
-        {
-          ...baseVersion,
-          steps: [{ stepIndex: 0, durationValue: 1, durationUnit: "HOUR" }],
-        },
-      ],
-    };
-    expect(() => RecoveryProcessInputSchema.parse(input)).toThrow();
+    expect(() => RecoveryProcessInputSchema.parse({
+      ...baseInput,
+      steps: [{ stepIndex: 0, durationValue: 1, durationUnit: "HOUR" }],
+    })).toThrow();
   });
 });
 
@@ -271,6 +250,28 @@ describe("Recovery condition evaluation", () => {
     expect(evaluateConditions({ amount: 50000, unpaidInvoiceCount: 3 }, group)).toBe(false);
     expect(evaluateConditions({ amount: 120000, unpaidInvoiceCount: 2 }, group)).toBe(true);
     expect(evaluateConditions({ amount: 40000, unpaidInvoiceCount: 5 }, group)).toBe(true);
+  });
+
+  test.each([
+    ["malformed leaf", { type: "condition", field: "AMOUNT" }],
+    ["malformed group", { type: "group", operator: "AND", children: [] }],
+    ["unsupported field", { type: "condition", field: "UNKNOWN", operator: "=", value: 1 }],
+    ["unsupported operator", { type: "condition", field: "AMOUNT", operator: "CONTAINS", value: 1 }],
+    ["invalid numeric value", { type: "condition", field: "AMOUNT", operator: ">=", value: Number.NaN }],
+    ["invalid customer type", { type: "condition", field: "CUSTOMER_TYPE", operator: "=", value: "UNKNOWN" }],
+  ])("fails closed for %s", (_name, conditions) => {
+    expect(evaluateConditions(
+      { amount: 100, unpaidInvoiceCount: 1, customerType: "INDIVIDUAL" },
+      conditions,
+    )).toBe(false);
+  });
+
+  test("fails closed when an unexpected evaluator error occurs", () => {
+    const throwingNode = new Proxy({}, { get: () => { throw new Error("unexpected"); } });
+    expect(evaluateConditions(
+      { amount: 100, unpaidInvoiceCount: 1, customerType: "INDIVIDUAL" },
+      throwingNode,
+    )).toBe(false);
   });
 
   test("evaluates migrated default version conditions", () => {

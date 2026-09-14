@@ -135,7 +135,7 @@ describe("step builder utilities", () => {
     });
 
     it("rejects an invalid action type", () => {
-      const steps = [makeStep({ actionType: "SMS" as "PLACEHOLDER" })];
+      const steps = [makeStep({ actionType: "UNKNOWN" as "PLACEHOLDER" })];
       const errors = validateSteps(steps);
       expect(errors).toHaveLength(1);
       expect(errors[0].message).toBe("invalidAction");
@@ -145,6 +145,27 @@ describe("step builder utilities", () => {
       const steps = [makeStep({ durationUnit: "WEEK" as "DAY" })];
       const errors = validateSteps(steps);
       expect(errors[0].message).toBe("invalidUnit");
+    });
+
+    it.each([
+      ["SMS", { message: "Payment reminder" }],
+      ["EMAIL", { subject: "Payment reminder", body: "Please review your balance" }],
+      ["REMINDER_CALL", { purpose: "Payment reminder" }],
+    ] as const)("accepts valid %s configuration", (actionType, actionConfig) => {
+      expect(validateSteps([makeStep({ actionType, actionConfig })])).toEqual([]);
+    });
+
+    it("rejects missing configuration and recipient fields", () => {
+      expect(validateSteps([makeStep({ actionType: "SMS", actionConfig: null })]))
+        .toContainEqual({ index: 0, message: "invalidConfig" });
+      expect(validateSteps([makeStep({
+        actionType: "EMAIL",
+        actionConfig: { subject: "Subject", body: "Body", recipient: "hidden@example.test" },
+      })])).toContainEqual({ index: 0, message: "invalidConfig" });
+      expect(validateSteps([makeStep({
+        actionType: "REMINDER_CALL",
+        actionConfig: { purpose: "Reminder", phone: "+213000" },
+      })])).toContainEqual({ index: 0, message: "invalidConfig" });
     });
   });
 

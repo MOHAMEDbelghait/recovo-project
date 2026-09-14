@@ -89,7 +89,7 @@ export const DEFAULT_RECOVERY_VERSION_CONDITIONS: Record<string, string> = {
     operator: "AND",
     children: [
       { type: "condition", field: "AMOUNT", operator: "<", value: 30000 },
-      { type: "condition", field: "UNPAID_INVOICE_COUNT", operator: ">=", value: 0 },
+      { type: "condition", field: "ACCOUNT_HAS_PHONE", operator: "=", value: true },
     ],
   }),
   [DEFAULT_RECOVERY_VERSION_IDS.TRACK_D]: JSON.stringify({
@@ -97,7 +97,7 @@ export const DEFAULT_RECOVERY_VERSION_CONDITIONS: Record<string, string> = {
     operator: "AND",
     children: [
       { type: "condition", field: "AMOUNT", operator: "<", value: 30000 },
-      { type: "condition", field: "UNPAID_INVOICE_COUNT", operator: ">=", value: 0 },
+      { type: "condition", field: "ACCOUNT_HAS_PHONE", operator: "=", value: false },
     ],
   }),
 };

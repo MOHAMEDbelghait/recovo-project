@@ -17,13 +17,13 @@ export const createConditionLeaf = (): RecoveryConditionLeaf => ({
   type: "condition",
   field: DEFAULT_FIELD,
   operator: DEFAULT_OPERATOR,
-  value: 0,
+  value: Number.NaN,
 });
 
 export const createConditionGroup = (): RecoveryConditionGroup => ({
   type: "group",
   operator: DEFAULT_GROUP_OPERATOR,
-  children: [createConditionLeaf()],
+  children: [],
 });
 
 export const isGroup = (node: RecoveryConditionNode): node is RecoveryConditionGroup =>
@@ -38,7 +38,7 @@ type Path = number[];
  * Returns a deep clone of the tree so React state updates stay immutable.
  */
 export const cloneTree = (node: RecoveryConditionNode): RecoveryConditionNode =>
-  JSON.parse(JSON.stringify(node)) as RecoveryConditionNode;
+  structuredClone(node);
 
 /**
  * Updates the node at the given path by passing it to `updater`. The path is a
@@ -75,9 +75,8 @@ export const updateNodeAtPath = (
 };
 
 /**
- * Removes the child at `path`. If the root itself is targeted, returns a new
- * empty-ish group with one default leaf so the tree never becomes structurally
- * invalid.
+ * Removes the child at `path`. Empty groups remain visible and are rejected by
+ * validation until the admin adds a condition or removes the nested group.
  */
 export const removeNodeAtPath = (
   root: RecoveryConditionGroup,
@@ -93,9 +92,7 @@ export const removeNodeAtPath = (
     if (remaining.length === 1) {
       const [index] = remaining;
       const children = current.children.filter((_, i) => i !== index);
-      // Avoid empty groups: if this removal empties the current group, insert a
-      // placeholder leaf. The validator will surface this as an error.
-      return { ...current, children: children.length > 0 ? children : [createConditionLeaf()] };
+      return { ...current, children };
     }
 
     const [head, ...tail] = remaining;
@@ -169,6 +166,10 @@ export const validateConditionTree = (
     }
     if (node.field === "CUSTOMER_TYPE") {
       if (!CLIENT_TYPES.includes(node.value as ClientType)) {
+        errors.push({ path, message: "invalidValue" });
+      }
+    } else if (node.field === "ACCOUNT_HAS_PHONE") {
+      if (typeof node.value !== "boolean") {
         errors.push({ path, message: "invalidValue" });
       }
     } else if (typeof node.value !== "number" || Number.isNaN(node.value)) {

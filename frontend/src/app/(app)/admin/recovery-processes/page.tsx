@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Route } from "lucide-react";
+import { Plus, Route } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -30,6 +31,12 @@ function RecoveryProcessesPageContent() {
           </div>
           <p className="mt-2 text-sm text-muted-foreground">{t("recoveryProcess.subtitle")}</p>
         </div>
+        <Button asChild>
+          <Link href="/admin/recovery-processes/new">
+            <Plus className="me-1 size-4" />
+            {t("recoveryProcess.create")}
+          </Link>
+        </Button>
       </div>
 
       {processesQuery.isError && (
@@ -51,16 +58,15 @@ function RecoveryProcessesPageContent() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("recoveryProcess.name")}</TableHead>
-                <TableHead>{t("recoveryProcess.priority")}</TableHead>
+                <TableHead>{t("recoveryProcess.processPriority")}</TableHead>
                 <TableHead>{t("recoveryProcess.status")}</TableHead>
-                <TableHead>{t("recoveryProcess.versions")}</TableHead>
                 <TableHead className="w-10" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {processesQuery.data?.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                  <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
                     {t("recoveryProcess.noProcesses")}
                   </TableCell>
                 </TableRow>
@@ -74,7 +80,6 @@ function RecoveryProcessesPageContent() {
                       {process.status === "ACTIVE" ? t("recoveryProcess.active") : t("recoveryProcess.inactive")}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{process.versions.length}</TableCell>
                   <TableCell>
                     <Link
                       href={`/admin/recovery-processes/${process.id}`}

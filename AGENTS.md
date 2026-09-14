@@ -98,10 +98,10 @@ a check that `durationValue > 0`.
 ## Recovery execution lifecycle
 
 - New créances get a matching `RecoveryProcessVersion` from `selectRecoveryProcessVersion`.
-  The selector reads all `ACTIVE` processes, picks the process with the highest
-  `priority` that has a matching version, and returns the lowest matching
+  The selector reads all `ACTIVE` processes, picks the matching process with the
+  lowest numeric `priority` (`0` is highest), and returns the lowest matching
   `versionNumber` for that process. If two or more processes tie at the same
-  highest priority and both match, selection rejects with an explicit `AppError(409,
+  lowest priority and both match, selection rejects with an explicit `AppError(409,
   "Ambiguous recovery process configuration...")`. If no process/version matches,
   the billing import fails with an explicit `AppError(500, "No recovery process
   version matches...")`.
@@ -112,8 +112,10 @@ a check that `durationValue > 0`.
   process-version-driven: it loads each créance's persisted version and ordered
   steps, checks whether the step's duration has elapsed from
   `relanceStepUpdatedAt`, executes the current step via `RecoveryStepExecutor`,
-  and advances to the next step. At the final step it executes but does not
-  increment beyond `steps.length - 1`.
+  and advances only when the executor returns `allowAdvance: true`. A denied
+  advance keeps the current index and restarts its retry duration from the attempt.
+  Successful final-step execution sets `relanceStepIndex` to `steps.length`, which
+  is the stable completed-process sentinel and prevents repeat execution.
 - `modules/relance-scheduler/relance-duration.ts` centralizes duration arithmetic
   for `DAY` (with a clear extension point for future units).
 - `modules/recovery-processes/recovery-step-executor.ts` is the action
@@ -129,5 +131,20 @@ a check that `durationValue > 0`.
   referenced by an active créance.
 - No scheduler decision uses `relanceTrackId`, A/B/C/D, or track thresholds.
 
-Scheduler execution, action providers, billing/payment behavior, and
-`relanceTrackId` logic were not modified.
+- `RecoveryStepExecutor` dispatches `PLACEHOLDER`, `SMS`, `EMAIL`, and `REMINDER_CALL`
+  actions through provider interfaces. The default SMS/email/call providers fail closed until concrete
+  integrations are configured; no vendor SDK or credentials are present.
+- Every due execution attempt is persisted in `recovery_step_executions` with the
+  créance, pinned version, step, action type, result, provider reference, and a
+  deterministic provider idempotency key. Row locking prevents concurrent state
+  advancement, but exactly-once external delivery still depends on a future provider
+  honoring that idempotency key.
+- `npm run recovery:seed-legacy-processes` is a development-only, idempotent configuration
+  script that recreates legacy Track A/B/C/D as four ACTIVE dynamic processes and
+  deactivates unreferenced temporary processes. It snapshots protected créance and
+  execution state and never assigns a créance or runs the scheduler. Legacy cumulative
+  day thresholds are converted to relative step durations for the dynamic scheduler.
+- `npm run recovery:classification:dry-run` prints per-créance read-only classification.
+  `npm run recovery:classification:analysis` prints aggregate NO_MATCH distributions;
+  pass a hypothetical-process JSON file path to simulate coverage. Both commands are
+  development-only and verify that créance recovery state and execution counts do not change.
