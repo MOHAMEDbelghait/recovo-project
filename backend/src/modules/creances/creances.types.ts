@@ -4,7 +4,8 @@ import { CREANCE_STATUS, WRITE_OFF_REASONS, type Creance } from "../../entities/
 import { pageSizeSchema } from "../../utils/pagination.js";
 import { minAmountThresholdSchema, maxAmountThresholdSchema } from "../../constants/amountFilters.js";
 import type { CreanceAmountBreakdown } from "../../utils/creanceAmounts.js";
-import type { ActorType, RelanceActionLabel } from "../../constants/relance.js";
+import type { ActorType } from "../../constants/relance.js";
+import type { RecoveryProcessRef } from "../../types/creanceSummary.js";
 
 export const CREANCE_SORT_FIELDS = ["amount", "lastSyncedAt", "custcode", "createdAt"] as const;
 export type CreanceSortField = (typeof CREANCE_SORT_FIELDS)[number];
@@ -15,7 +16,7 @@ export const ListCreancesQuerySchema = pageSizeSchema.extend({
     .optional()
     .transform((val) => (val === "true" ? true : val === "false" ? false : undefined)),
   assignedUserId: z.string().uuid().optional(),
-  assignmentScope: z.enum(["all-assigned"]).optional(),
+  assignmentScope: z.enum(["all", "all-assigned"]).optional(),
   status: z.enum(CREANCE_STATUS).optional(),
   sortBy: z.enum(CREANCE_SORT_FIELDS).optional(),
   order: z.enum(["asc", "desc"]).optional(),
@@ -157,9 +158,14 @@ export type CreanceListItem = Omit<
 } & CreanceAmountBreakdown & {
   account: CreanceAccountRef;
   /**
+   * Authoritative recovery process reference for this créance.
+   * Replaces the deprecated relanceTrackId display.
+   */
+  recoveryProcess: RecoveryProcessRef | null;
+  /**
    * Derived, read-only legacy track identifier for backwards compatibility.
    * Non-null only for the four default migrated process versions.
-   * @deprecated Use recoveryProcessVersionId instead.
+   * @deprecated Use recoveryProcess instead.
    */
   relanceTrackId: string | null;
 };
@@ -182,8 +188,8 @@ export type CreanceAssignmentSummary = {
 export interface RelanceProgressStepItem {
   stepIndex: number;
   daysSinceCreation: number;
-  actionLabel: RelanceActionLabel;
-  actor: ActorType;
+  actionLabel: string;
+  actor: ActorType | null;
   completed: boolean;
   isCurrent: boolean;
 }
@@ -196,8 +202,8 @@ export interface RelanceProgressStepItem {
 export interface RelanceProgressNextStep {
   stepIndex: number;
   daysSinceCreation: number;
-  actionLabel: RelanceActionLabel;
-  actor: ActorType;
+  actionLabel: string;
+  actor: ActorType | null;
   daysRemaining: number;
   progressPercent: number;
 }

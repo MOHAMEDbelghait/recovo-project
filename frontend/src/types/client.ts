@@ -1,4 +1,4 @@
-import type { CreanceStatus } from "@/types/creance";
+import type { CreanceStatus, RecoveryProcessRef } from "@/types/creance";
 
 /** Mirrors backend/src/entities/Client.ts. */
 export type ClientType = "INDIVIDUAL" | "ORGANIZATION";
@@ -46,6 +46,7 @@ export interface ClientCreanceItem {
   blacklistReason: string | null;
   status: CreanceStatus;
   assignedUserId: string | null;
+  recoveryProcess: RecoveryProcessRef | null;
   lastSyncedAt: string;
   createdAt: string;
 }

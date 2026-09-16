@@ -1,9 +1,10 @@
 import { Decimal } from "decimal.js";
-import type { SelectQueryBuilder } from "typeorm";
+import { In, type SelectQueryBuilder } from "typeorm";
 import { AppDataSource } from "../../config/data-source.js";
 import { Account } from "../../entities/Account.js";
 import { Client } from "../../entities/Client.js";
 import { Creance } from "../../entities/Creance.js";
+import { RecoveryProcessVersion } from "../../entities/RecoveryProcessVersion.js";
 
 import { ACTIVE_CREANCE_STATUSES } from "../../constants/creanceLifecycle.js";
 import { AppError } from "../../utils/AppError.js";
@@ -248,6 +249,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
         blacklistReason: true,
         status: true,
         assignedUserId: true,
+        recoveryProcessVersionId: true,
         lastSyncedAt: true,
         createdAt: true,
         account: { id: true, custcode: true },
@@ -318,12 +320,36 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
       ? await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds)
       : new Map<string, Decimal>();
 
+  const versionIds = [...new Set(scopedCreances.map((c) => c.recoveryProcessVersionId).filter(Boolean))];
+  const versions =
+    versionIds.length === 0
+      ? []
+      : await AppDataSource.getRepository(RecoveryProcessVersion).find({
+          where: { id: In(versionIds) },
+          relations: { recoveryProcess: true },
+          select: {
+            id: true,
+            versionNumber: true,
+            recoveryProcess: { id: true, name: true },
+          },
+        });
+  const versionById = new Map(versions.map((v) => [v.id, v]));
+
   const creances: ClientCreanceItem[] = scopedCreances.map((creance) => {
     const paidTotal = paidByCreance.get(creance.id) ?? new Decimal(0);
     const isActive = ACTIVE_CREANCE_STATUSES.includes(creance.status);
     const remaining = isActive
       ? Decimal.max(0, creance.originalAmount.minus(paidTotal))
       : creance.amount;
+    const version = versionById.get(creance.recoveryProcessVersionId);
+    const recoveryProcess = version
+      ? {
+          id: version.recoveryProcess.id,
+          name: version.recoveryProcess.name,
+          versionId: version.id,
+          versionNumber: version.versionNumber,
+        }
+      : null;
 
     return {
       id: creance.id,
@@ -338,6 +364,7 @@ const getById = async (user: UserContext, clientId: string): Promise<ClientDetai
       blacklistReason: creance.blacklistReason,
       status: creance.status,
       assignedUserId: creance.assignedUserId,
+      recoveryProcess,
       lastSyncedAt: creance.lastSyncedAt,
       createdAt: creance.createdAt,
     };

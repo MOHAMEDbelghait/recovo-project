@@ -25,6 +25,8 @@ const now = new Date("2026-01-10T00:00:00Z");
 const setup = (stepIndex: number, stepCount: number) => {
   const version = {
     id: "version-1",
+    versionNumber: 1,
+    recoveryProcess: { id: "process-1", name: "Track A" },
     steps: Array.from({ length: stepCount }, (_, index) => ({
       id: `step-${index}`,
       stepIndex: index,
@@ -242,5 +244,45 @@ describe("process-driven relance scheduler execution", () => {
     creance.recoveryProcessVersionId = "unknown-version";
     await runRelanceCheck(undefined, now);
     expect(RecoveryStepExecutor.execute).not.toHaveBeenCalled();
+  });
+
+  test("checked, advanced, and failed are reported consistently", async () => {
+    const { version } = setup(0, 2);
+    vi.mocked(RecoveryStepExecutor.execute).mockResolvedValue({
+      success: true,
+      allowAdvance: true,
+      actionLabel: "PLACEHOLDER",
+      actor: "BDC",
+      message: "executed",
+    });
+
+    const summary = await runRelanceCheck(undefined, now);
+    expect(summary.checked).toBe(1);
+    expect(summary.advanced).toBe(1);
+    expect(summary.failed).toBe(0);
+    expect(summary.byVersion[version.id]).toMatchObject({
+      checked: 1,
+      advanced: 1,
+      processName: "Track A",
+      versionNumber: 1,
+    });
+  });
+
+  test("an executor exception increments failed and does not advance the creance", async () => {
+    const { creance, version, executions } = setup(0, 2);
+    vi.mocked(RecoveryStepExecutor.execute).mockRejectedValue(new Error("executor boom"));
+
+    const summary = await runRelanceCheck(undefined, now);
+    expect(summary.checked).toBe(1);
+    expect(summary.advanced).toBe(0);
+    expect(summary.failed).toBe(1);
+    expect(summary.byVersion[version.id]).toMatchObject({
+      checked: 1,
+      advanced: 0,
+      processName: "Track A",
+      versionNumber: 1,
+    });
+    expect(creance.relanceStepIndex).toBe(0);
+    expect(executions).toHaveLength(0);
   });
 });

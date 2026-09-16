@@ -25,7 +25,7 @@ describe("createRecoveryProcess", () => {
         stepIndex: 0,
         durationValue: 1,
         durationUnit: "DAY",
-        actionType: "PLACEHOLDER",
+        actionType: "EMAIL",
         actionConfig: null,
       }],
     };

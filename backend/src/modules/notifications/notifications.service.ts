@@ -16,6 +16,7 @@ import { AppError } from "../../utils/AppError.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { resolveClientDisplayName } from "../../utils/clientDisplayName.js";
 import { logger } from "../../utils/logger.js";
+import { getRecoveryActionActor, getRecoveryActionDisplayLabel, type RecoveryActionType } from "../../constants/recoveryProcess.js";
 import type { UserContext } from "../../utils/queryScoping.js";
 import type {
   NotificationExportQuery,
@@ -191,21 +192,10 @@ const buildDailyDigestRow = (
     ?.sort((a, b) => a.stepIndex - b.stepIndex)
     .find((s) => s.stepIndex === creance.relanceStepIndex);
 
-  const actionConfig = step?.actionConfig
-    ? (JSON.parse(step.actionConfig) as Record<string, unknown>)
-    : {};
-  const legacyActionLabel =
-    typeof actionConfig.legacyActionLabel === "string" ? actionConfig.legacyActionLabel : undefined;
-  const legacyActor =
-    typeof actionConfig.legacyActor === "string" ? actionConfig.legacyActor : undefined;
-  const actionLabel =
-    step?.actionType === "PLACEHOLDER" && legacyActionLabel
-      ? legacyActionLabel
-      : (step?.actionType ?? "PLACEHOLDER");
-  const actor =
-    step?.actionType === "PLACEHOLDER" && legacyActor
-      ? legacyActor
-      : "SYSTEM";
+  const actionType = (step?.actionType ?? "PLACEHOLDER") as RecoveryActionType;
+  const actionConfig = step?.actionConfig ?? null;
+  const actionLabel = getRecoveryActionDisplayLabel(actionType, actionConfig);
+  const actor = getRecoveryActionActor(actionType, actionConfig);
 
   return {
     custcode: creance.account.custcode,

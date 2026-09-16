@@ -5,7 +5,6 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -14,8 +13,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { Translator } from "@/lib/i18n/t";
-import type { RecoveryActionType, RecoveryDurationUnit, RecoveryProcessStep } from "@/types/recovery-process";
-import { RECOVERY_ACTION_TYPES, RECOVERY_DURATION_UNITS } from "@/types/recovery-process";
+import type { RecoveryDurationUnit, RecoveryProcessStep, RecoveryUserActionType } from "@/types/recovery-process";
+import { RECOVERY_ACTION_TYPE_LABELS, RECOVERY_DURATION_UNITS, RECOVERY_USER_ACTION_TYPES } from "@/types/recovery-process";
 import {
   addStep,
   moveStepDown,
@@ -116,26 +115,14 @@ const StepCard = ({
 }: StepCardProps) => {
   const hasInvalidDuration = errors.some((e) => e.message === "invalidDuration");
   const hasInvalidAction = errors.some((e) => e.message === "invalidAction");
-  const hasInvalidConfig = errors.some((e) => e.message === "invalidConfig");
 
   const updateDuration = (raw: string) => {
     const value = raw === "" ? NaN : Number(raw);
     onChange({ durationValue: value });
   };
 
-  const updateAction = (actionType: RecoveryActionType) => {
-    const actionConfig = actionType === "SMS"
-      ? { message: "" }
-      : actionType === "EMAIL"
-        ? { subject: "", body: "" }
-        : actionType === "REMINDER_CALL"
-          ? { purpose: "" }
-          : null;
-    onChange({ actionType, actionConfig });
-  };
-
-  const updateConfig = (key: string, value: string) => {
-    onChange({ actionConfig: { ...(step.actionConfig ?? {}), [key]: value } });
+  const updateAction = (actionType: RecoveryUserActionType) => {
+    onChange({ actionType, actionConfig: null });
   };
 
   return (
@@ -189,20 +176,16 @@ const StepCard = ({
           <Label htmlFor={`step-${step.id}-action`}>{t("recoveryProcess.action")}</Label>
           <Select
             value={step.actionType}
-            onValueChange={(value) => updateAction(value as RecoveryActionType)}
+            onValueChange={(value) => updateAction(value as RecoveryUserActionType)}
             disabled={readOnly}
           >
             <SelectTrigger id={`step-${step.id}-action`} className={cn(hasInvalidAction && "border-destructive")}>
-              <SelectValue />
+              <SelectValue>{RECOVERY_ACTION_TYPE_LABELS[step.actionType]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {RECOVERY_ACTION_TYPES.map((action) => (
+              {RECOVERY_USER_ACTION_TYPES.map((action) => (
                 <SelectItem key={action} value={action}>
-                  {action === "PLACEHOLDER"
-                    ? t("recoveryProcess.placeholder")
-                    : action === "REMINDER_CALL"
-                      ? t("recoveryProcess.reminderCall")
-                      : action}
+                  {RECOVERY_ACTION_TYPE_LABELS[action]}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -247,62 +230,6 @@ const StepCard = ({
           </Select>
         </div>
       </div>
-
-      {step.actionType === "SMS" && (
-        <div className="mt-4 space-y-1.5">
-          <Label htmlFor={`step-${step.id}-message`}>{t("recoveryProcess.smsMessage")}</Label>
-          <Textarea
-            id={`step-${step.id}-message`}
-            value={typeof step.actionConfig?.message === "string" ? step.actionConfig.message : ""}
-            onChange={(event) => updateConfig("message", event.target.value)}
-            disabled={readOnly}
-            maxLength={1600}
-            className={cn(hasInvalidConfig && "border-destructive")}
-          />
-        </div>
-      )}
-      {step.actionType === "EMAIL" && (
-        <div className="mt-4 grid gap-4">
-          <div className="space-y-1.5">
-            <Label htmlFor={`step-${step.id}-subject`}>{t("recoveryProcess.emailSubject")}</Label>
-            <Input
-              id={`step-${step.id}-subject`}
-              value={typeof step.actionConfig?.subject === "string" ? step.actionConfig.subject : ""}
-              onChange={(event) => updateConfig("subject", event.target.value)}
-              disabled={readOnly}
-              maxLength={255}
-              className={cn(hasInvalidConfig && "border-destructive")}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={`step-${step.id}-body`}>{t("recoveryProcess.emailBody")}</Label>
-            <Textarea
-              id={`step-${step.id}-body`}
-              value={typeof step.actionConfig?.body === "string" ? step.actionConfig.body : ""}
-              onChange={(event) => updateConfig("body", event.target.value)}
-              disabled={readOnly}
-              maxLength={5000}
-              className={cn(hasInvalidConfig && "border-destructive")}
-            />
-          </div>
-        </div>
-      )}
-      {step.actionType === "REMINDER_CALL" && (
-        <div className="mt-4 space-y-1.5">
-          <Label htmlFor={`step-${step.id}-purpose`}>{t("recoveryProcess.callPurpose")}</Label>
-          <Input
-            id={`step-${step.id}-purpose`}
-            value={typeof step.actionConfig?.purpose === "string" ? step.actionConfig.purpose : ""}
-            onChange={(event) => updateConfig("purpose", event.target.value)}
-            disabled={readOnly}
-            maxLength={255}
-            className={cn(hasInvalidConfig && "border-destructive")}
-          />
-        </div>
-      )}
-      {hasInvalidConfig && (
-        <p className="mt-2 text-xs text-destructive">{t("recoveryProcess.stepValidation.invalidConfig")}</p>
-      )}
     </div>
   );
 };

@@ -47,7 +47,7 @@ export class RecoveryProcessStep {
    * Placeholder for the action that this step executes. Concrete action types
    * and their configurations are intentionally left for the next step.
    */
-  @Column({ type: "varchar2", length: 32, default: RecoveryActionType.PLACEHOLDER })
+  @Column({ type: "varchar2", length: 32, default: RecoveryActionType.EMAIL })
   actionType!: RecoveryActionType;
 
   /**

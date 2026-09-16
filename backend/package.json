@@ -17,6 +17,7 @@
     "migration:revert": "npm run typeorm -- migration:revert",
     "recovery:classification:dry-run": "tsx src/scripts/recovery-classification-dry-run.ts",
     "recovery:classification:analysis": "tsx src/scripts/recovery-classification-analysis.ts",
+    "recovery:pin-existing-creances": "tsx src/scripts/recovery-process-pin-existing-creances.ts",
     "recovery:seed-legacy-processes": "tsx src/scripts/seed-legacy-recovery-processes.ts"
   },
   "dependencies": {

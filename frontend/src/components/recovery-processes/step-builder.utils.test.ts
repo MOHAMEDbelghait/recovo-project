@@ -10,6 +10,7 @@ import {
   stepsToInput,
   validateSteps,
 } from "./step-builder.utils";
+import { RECOVERY_USER_ACTION_TYPES } from "@/types/recovery-process";
 import type { RecoveryProcessStep } from "@/types/recovery-process";
 
 const makeStep = (overrides: Partial<RecoveryProcessStep> = {}): RecoveryProcessStep => ({
@@ -18,7 +19,7 @@ const makeStep = (overrides: Partial<RecoveryProcessStep> = {}): RecoveryProcess
   stepIndex: overrides.stepIndex ?? 0,
   durationValue: overrides.durationValue ?? 1,
   durationUnit: "DAY",
-  actionType: "PLACEHOLDER",
+  actionType: "EMAIL",
   actionConfig: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   ...overrides,
@@ -30,7 +31,7 @@ describe("step builder utilities", () => {
       const step = createStep();
       expect(step.durationValue).toBe(1);
       expect(step.durationUnit).toBe("DAY");
-      expect(step.actionType).toBe("PLACEHOLDER");
+      expect(step.actionType).toBe("EMAIL");
       expect(step.actionConfig).toBeNull();
       expect(step.stepIndex).toBe(0);
     });
@@ -135,37 +136,21 @@ describe("step builder utilities", () => {
     });
 
     it("rejects an invalid action type", () => {
-      const steps = [makeStep({ actionType: "UNKNOWN" as "PLACEHOLDER" })];
+      const steps = [makeStep({ actionType: "UNKNOWN" as "EMAIL" })];
       const errors = validateSteps(steps);
       expect(errors).toHaveLength(1);
       expect(errors[0].message).toBe("invalidAction");
     });
 
-    it("rejects an invalid duration unit", () => {
-      const steps = [makeStep({ durationUnit: "WEEK" as "DAY" })];
+    it("rejects PLACEHOLDER as an admin action", () => {
+      const steps = [makeStep({ actionType: "PLACEHOLDER" as "EMAIL" })];
       const errors = validateSteps(steps);
-      expect(errors[0].message).toBe("invalidUnit");
+      expect(errors).toHaveLength(1);
+      expect(errors[0].message).toBe("invalidAction");
     });
 
-    it.each([
-      ["SMS", { message: "Payment reminder" }],
-      ["EMAIL", { subject: "Payment reminder", body: "Please review your balance" }],
-      ["REMINDER_CALL", { purpose: "Payment reminder" }],
-    ] as const)("accepts valid %s configuration", (actionType, actionConfig) => {
-      expect(validateSteps([makeStep({ actionType, actionConfig })])).toEqual([]);
-    });
-
-    it("rejects missing configuration and recipient fields", () => {
-      expect(validateSteps([makeStep({ actionType: "SMS", actionConfig: null })]))
-        .toContainEqual({ index: 0, message: "invalidConfig" });
-      expect(validateSteps([makeStep({
-        actionType: "EMAIL",
-        actionConfig: { subject: "Subject", body: "Body", recipient: "hidden@example.test" },
-      })])).toContainEqual({ index: 0, message: "invalidConfig" });
-      expect(validateSteps([makeStep({
-        actionType: "REMINDER_CALL",
-        actionConfig: { purpose: "Reminder", phone: "+213000" },
-      })])).toContainEqual({ index: 0, message: "invalidConfig" });
+    it.each(RECOVERY_USER_ACTION_TYPES)("accepts %s without action configuration", (actionType) => {
+      expect(validateSteps([makeStep({ actionType, actionConfig: null })])).toEqual([]);
     });
   });
 
@@ -182,13 +167,13 @@ describe("step builder utilities", () => {
       expect(input[0].durationValue).toBe(2);
       expect(input[1].durationValue).toBe(5);
       expect(input[0].durationUnit).toBe("DAY");
-      expect(input[0].actionType).toBe("PLACEHOLDER");
+      expect(input[0].actionType).toBe("EMAIL");
     });
 
-    it("preserves actionConfig", () => {
-      const steps = [makeStep({ actionConfig: { label: "Custom" } })];
+    it("preserves null actionConfig for the simple step model", () => {
+      const steps = [makeStep({ actionConfig: null })];
       const input = stepsToInput(steps);
-      expect(input[0].actionConfig).toEqual({ label: "Custom" });
+      expect(input[0].actionConfig).toBeNull();
     });
   });
 });

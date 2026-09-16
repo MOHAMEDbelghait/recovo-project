@@ -2,6 +2,19 @@ import type { CreanceStatus } from "../entities/Creance.js";
 import type { CreanceAmountBreakdown } from "../utils/creanceAmounts.js";
 
 /**
+ * Canonical reference to the RecoveryProcess / RecoveryProcessVersion that
+ * drives a pinned créance. Exposed by list/detail/account/client endpoints so
+ * the UI can display "Track A", "Track B", etc. from the authoritative
+ * RecoveryProcess.name rather than the deprecated relanceTrackId.
+ */
+export interface RecoveryProcessRef {
+  id: string;
+  name: string;
+  versionId: string;
+  versionNumber: number;
+}
+
+/**
  * The canonical reduced créance projection shared by:
  *
  *   - `GET /accounts/{id}` → `AccountDetail.creances[]`
@@ -26,4 +39,6 @@ export type CreanceSummaryItem = {
   assignedUserId: string | null;
   lastSyncedAt: Date;
   createdAt: Date;
+  /** Authoritative recovery process reference for this créance. */
+  recoveryProcess: RecoveryProcessRef | null;
 } & CreanceAmountBreakdown;

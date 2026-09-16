@@ -2,7 +2,7 @@
  * Recovery Process domain — replaces the old fixed A/B/C/D relance tracks.
  *
  * A RecoveryProcess is a reusable, versioned definition describing how a
- * Creance should be handled. Each version carries a structured condition tree
+ * Créance should be handled. Each version carries a structured condition tree
  * and an ordered list of steps. Once a version is assigned to any Creance it
  * becomes immutable.
  */
@@ -64,19 +64,96 @@ export enum RecoveryDurationUnit {
 export const RECOVERY_DURATION_UNITS = [RecoveryDurationUnit.DAY] as const;
 
 /**
- * Supported recovery action types. Provider-backed actions are routed through
- * RecoveryStepExecutor; vendor-specific delivery remains outside this domain.
+ * Recovery action types. The seven supported admin-configurable actions are
+ * the canonical set; PLACEHOLDER is retained only for legacy pinned versions
+ * and is not selectable in the StepBuilder.
  */
 export enum RecoveryActionType {
   PLACEHOLDER = "PLACEHOLDER",
-  SMS = "SMS",
   EMAIL = "EMAIL",
-  REMINDER_CALL = "REMINDER_CALL",
+  CALL = "CALL",
+  SMS = "SMS",
+  REMINDER_LETTER = "REMINDER_LETTER",
+  AMICABLE_RECOVERY = "AMICABLE_RECOVERY",
+  FORMAL_NOTICE = "FORMAL_NOTICE",
+  LEGAL_ACTION = "LEGAL_ACTION",
 }
 
 export const RECOVERY_ACTION_TYPES = [
   RecoveryActionType.PLACEHOLDER,
-  RecoveryActionType.SMS,
   RecoveryActionType.EMAIL,
-  RecoveryActionType.REMINDER_CALL,
+  RecoveryActionType.CALL,
+  RecoveryActionType.SMS,
+  RecoveryActionType.REMINDER_LETTER,
+  RecoveryActionType.AMICABLE_RECOVERY,
+  RecoveryActionType.FORMAL_NOTICE,
+  RecoveryActionType.LEGAL_ACTION,
 ] as const;
+
+/**
+ * Actions that may be configured by an admin in the StepBuilder.
+ * PLACEHOLDER is excluded — it is only for legacy/test compatibility.
+ */
+export const RECOVERY_USER_ACTION_TYPES = [
+  RecoveryActionType.EMAIL,
+  RecoveryActionType.CALL,
+  RecoveryActionType.SMS,
+  RecoveryActionType.REMINDER_LETTER,
+  RecoveryActionType.AMICABLE_RECOVERY,
+  RecoveryActionType.FORMAL_NOTICE,
+  RecoveryActionType.LEGAL_ACTION,
+] as const;
+
+export type RecoveryUserActionType = (typeof RECOVERY_USER_ACTION_TYPES)[number];
+
+export const RECOVERY_ACTION_DISPLAY_LABELS: Record<RecoveryUserActionType, string> = {
+  [RecoveryActionType.EMAIL]: "Email",
+  [RecoveryActionType.CALL]: "Call",
+  [RecoveryActionType.SMS]: "SMS",
+  [RecoveryActionType.REMINDER_LETTER]: "Reminder letter",
+  [RecoveryActionType.AMICABLE_RECOVERY]: "Amicable recovery",
+  [RecoveryActionType.FORMAL_NOTICE]: "Formal notice",
+  [RecoveryActionType.LEGAL_ACTION]: "Legal action",
+};
+
+/**
+ * Returns the user-facing display label for a recovery action.
+ * For legacy PLACEHOLDER steps it returns the preserved `legacyActionLabel`
+ * from `actionConfig` so historical labels are not silently translated.
+ */
+export const getRecoveryActionDisplayLabel = (
+  actionType: RecoveryActionType,
+  actionConfig: string | null,
+): string => {
+  if (actionType === RecoveryActionType.PLACEHOLDER) {
+    if (!actionConfig) return "Legacy action";
+    try {
+      const config = JSON.parse(actionConfig) as Record<string, unknown>;
+      return typeof config.legacyActionLabel === "string" ? config.legacyActionLabel : "Legacy action";
+    } catch {
+      return "Legacy action";
+    }
+  }
+  return RECOVERY_ACTION_DISPLAY_LABELS[actionType as RecoveryUserActionType] ?? actionType;
+};
+
+/**
+ * Returns the actor for a recovery action.
+ * Legacy PLACEHOLDER steps preserve the `legacyActor`; all other actions
+ * report the system actor because the simple step model has no per-step actor.
+ */
+export const getRecoveryActionActor = (
+  actionType: RecoveryActionType,
+  actionConfig: string | null,
+): string => {
+  if (actionType === RecoveryActionType.PLACEHOLDER) {
+    if (!actionConfig) return "BDC";
+    try {
+      const config = JSON.parse(actionConfig) as Record<string, unknown>;
+      return typeof config.legacyActor === "string" ? config.legacyActor : "BDC";
+    } catch {
+      return "BDC";
+    }
+  }
+  return "SYSTEM";
+};

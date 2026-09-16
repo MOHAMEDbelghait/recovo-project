@@ -188,6 +188,7 @@ const defaultProcess = {
     id,
     versionNumber: idx + 1,
     conditions: "{}",
+    recoveryProcess: { id: DEFAULT_RECOVERY_VERSION_ORDER[0].slice(0, -2) + "00", name: "Default Recovery" },
     steps: (DEFAULT_RECOVERY_VERSION_STEPS[id] ?? []).map((step) => ({
       id: `${id}-step-${step.stepIndex}`,
       stepIndex: step.stepIndex,

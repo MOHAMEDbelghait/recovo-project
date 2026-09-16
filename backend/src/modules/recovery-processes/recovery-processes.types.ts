@@ -6,10 +6,10 @@ import {
   RECOVERY_DURATION_UNITS,
   RECOVERY_LOGICAL_OPERATORS,
   RECOVERY_PROCESS_STATUSES,
+  RecoveryActionType,
 } from "../../constants/recoveryProcess.js";
 import { CLIENT_TYPE } from "../../entities/Client.js";
 import type {
-  RecoveryActionType,
   RecoveryConditionField,
   RecoveryConditionOperator,
   RecoveryDurationUnit,
@@ -75,47 +75,12 @@ export interface RecoveryProcessStepInput {
   actionConfig?: Record<string, unknown> | null;
 }
 
-const PlaceholderActionConfigSchema = z.object({
-  legacyActionLabel: z.string().min(1).max(255).optional(),
-  legacyActor: z.string().min(1).max(255).optional(),
-}).strict();
-
-const SmsActionConfigSchema = z.object({
-  message: z.string().trim().min(1).max(1600),
-}).strict();
-
-const EmailActionConfigSchema = z.object({
-  subject: z.string().trim().min(1).max(255),
-  body: z.string().trim().min(1).max(5000),
-}).strict();
-
-const ReminderCallActionConfigSchema = z.object({
-  purpose: z.string().trim().min(1).max(255),
-}).strict();
-
 export const RecoveryProcessStepInputSchema = z.object({
   stepIndex: z.number().int().min(0),
   durationValue: z.number().int().min(1),
   durationUnit: RecoveryDurationUnitSchema,
-  actionType: RecoveryActionTypeSchema.optional(),
+  actionType: RecoveryActionTypeSchema.optional().default(RecoveryActionType.EMAIL),
   actionConfig: z.record(z.string(), z.unknown()).nullable().optional(),
-}).superRefine((step, context) => {
-  const actionType = step.actionType ?? "PLACEHOLDER";
-  const schema = actionType === "SMS"
-    ? SmsActionConfigSchema
-    : actionType === "EMAIL"
-      ? EmailActionConfigSchema
-      : actionType === "REMINDER_CALL"
-        ? ReminderCallActionConfigSchema
-        : PlaceholderActionConfigSchema.nullable().optional();
-  const result = schema.safeParse(step.actionConfig);
-  if (!result.success) {
-    context.addIssue({
-      code: "custom",
-      path: ["actionConfig"],
-      message: `Invalid ${actionType} action configuration`,
-    });
-  }
 });
 
 export interface RecoveryProcessVersionInput {

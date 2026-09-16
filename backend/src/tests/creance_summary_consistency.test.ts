@@ -6,9 +6,20 @@ import { Client } from "../entities/Client.js";
 import { Creance } from "../entities/Creance.js";
 import { Payment } from "../entities/Payment.js";
 import { UserRole } from "../entities/User.js";
+import { RecoveryProcessVersion } from "../entities/RecoveryProcessVersion.js";
 import { AccountsService } from "../modules/accounts/accounts.service.js";
 import { ClientsService } from "../modules/clients/clients.service.js";
 import { DEFAULT_RECOVERY_VERSION_ORDER } from "../constants/defaultRecoveryProcess.js";
+
+const makeVersion = (id: string, name: string) =>
+  Object.assign(new RecoveryProcessVersion(), {
+    id,
+    versionNumber: 1,
+    recoveryProcess: { id: "process-" + id, name },
+  });
+
+const defaultVersionId = DEFAULT_RECOVERY_VERSION_ORDER[1];
+const defaultVersion = makeVersion(defaultVersionId, "Track B");
 
 vi.mock("../config/data-source.js", () => ({
   AppDataSource: {
@@ -105,6 +116,11 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
           createQueryBuilder: vi.fn(() => chainable({ sum: "0.00" })),
         } as unknown as ReturnType<typeof AppDataSource.getRepository>;
       }
+      if (entity === RecoveryProcessVersion) {
+        return {
+          find: vi.fn().mockResolvedValue([defaultVersion]),
+        } as unknown as ReturnType<typeof AppDataSource.getRepository>;
+      }
       return {} as never;
     });
 
@@ -118,6 +134,12 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
     expect(summary.createdAt).toEqual(creanceDate);
     expect(summary.relanceTrackId).toBeNull();
     expect(summary.relanceStepIndex).toBe(2);
+    expect(summary.recoveryProcess).toEqual({
+      id: defaultVersion.recoveryProcess.id,
+      name: "Track B",
+      versionId: defaultVersion.id,
+      versionNumber: 1,
+    });
   });
 
   test("Client Detail returns createdAt in each CreanceSummary", async () => {
@@ -163,6 +185,11 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
       if (entity === Payment) {
         return {
           createQueryBuilder: vi.fn(() => chainable({ sum: "0.00" })),
+        } as unknown as ReturnType<typeof AppDataSource.getRepository>;
+      }
+      if (entity === RecoveryProcessVersion) {
+        return {
+          find: vi.fn().mockResolvedValue([defaultVersion]),
         } as unknown as ReturnType<typeof AppDataSource.getRepository>;
       }
       return {} as never;
@@ -236,6 +263,11 @@ describe("CreanceSummary consistency across Account and Client detail", () => {
       if (entity === Payment) {
         return {
           createQueryBuilder: vi.fn(() => chainable({ sum: "0.00" })),
+        } as unknown as ReturnType<typeof AppDataSource.getRepository>;
+      }
+      if (entity === RecoveryProcessVersion) {
+        return {
+          find: vi.fn().mockResolvedValue([defaultVersion]),
         } as unknown as ReturnType<typeof AppDataSource.getRepository>;
       }
       return {} as never;

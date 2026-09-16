@@ -98,6 +98,15 @@ a check that `durationValue > 0`.
   must be supported values, `stepIndex` values must be contiguous starting at `0`,
   and at least one step must exist.
 - Immutable versions render the step list as read-only and disable all controls.
+- **Supported user-configurable action types:** `SMS`, `EMAIL`, `REMINDER_CALL`.
+  `PLACEHOLDER` is retained for legacy pinned versions and is **not** selectable
+  in the StepBuilder. Existing V1 steps with `PLACEHOLDER` remain visible and
+  continue to display their preserved `legacyActionLabel`.
+- **Action display labels** are centralized in `backend/src/constants/recoveryProcess.ts`
+  (`RECOVERY_ACTION_DISPLAY_LABELS` + `getRecoveryActionDisplayLabel`) and in
+  `frontend/src/types/recovery-process.ts` (`RECOVERY_ACTION_TYPE_LABELS`), so
+  `SMS`, `EMAIL`, and `REMINDER_CALL` render consistently across list, detail,
+  account, client, and step-builder UIs.
 
 ## Recovery execution lifecycle
 

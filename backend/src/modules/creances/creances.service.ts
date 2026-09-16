@@ -16,6 +16,7 @@ import { AUDIT_ACTIONS } from "../../constants/auditActions.js";
 import { ACTIVE_CREANCE_STATUSES, TERMINAL_CREANCE_STATUSES, isAllowedCreanceTransition, isTerminalCreanceStatus } from "../../constants/creanceLifecycle.js";
 import { RELANCE_EXCLUDED_STATUSES } from "../../constants/relance.js";
 import type { RelanceTrackStep } from "../../constants/relance.js";
+import { getRecoveryActionDisplayLabel } from "../../constants/recoveryProcess.js";
 import { Creance } from "../../entities/Creance.js";
 import { RecoveryProcessVersion } from "../../entities/RecoveryProcessVersion.js";
 import { User, UserRole } from "../../entities/User.js";
@@ -78,6 +79,8 @@ const buildListWhere = (
     where.assignedUserId = assignedUserId;
   } else if (assignmentScope === "all-assigned") {
     where.assignedUserId = Not(IsNull());
+  } else if (assignmentScope === "all") {
+    // Deliberately no assignment filter — user explicitly asked for everything.
   } else if (!shouldBypassAssignmentScope(requestingUser.role)) {
     // USER default (no filter) stays scoped to their own créances.
     where.assignedUserId = requestingUser.userId;
@@ -138,6 +141,7 @@ const buildListOrder = (
 const toListItem = (
   creance: Creance,
   paidByCreance: Map<string, Decimal> = new Map(),
+  recoveryProcessVersion: RecoveryProcessVersion | null = null,
 ): CreanceListItem => {
   // recoveryProcessVersion is excluded from the response shape but must be
   // destructured out so it is not spread into the list-item DTO.
@@ -149,11 +153,22 @@ const toListItem = (
     ? Decimal.max(0, originalAmount.minus(paidTotal))
     : amount;
 
+  const recoveryProcess =
+    recoveryProcessVersion?.recoveryProcess
+      ? {
+          id: recoveryProcessVersion.recoveryProcess.id,
+          name: recoveryProcessVersion.recoveryProcess.name,
+          versionId: recoveryProcessVersion.id,
+          versionNumber: recoveryProcessVersion.versionNumber,
+        }
+      : null;
+
   return {
     ...rest,
     amount: amount.toFixed(2),
     engagedAmount: engagedAmount.toFixed(2),
     ...buildCreanceAmountBreakdown(originalAmount, remaining),
+    recoveryProcess,
     relanceTrackId: null,
     account: {
       id: account.id,
@@ -166,6 +181,23 @@ const toListItem = (
   };
 };
 
+const loadRecoveryProcessVersionsForCreances = async (
+  creances: readonly Pick<Creance, "recoveryProcessVersionId">[],
+): Promise<Map<string, RecoveryProcessVersion>> => {
+  const versionIds = [...new Set(creances.map((c) => c.recoveryProcessVersionId).filter(Boolean))];
+  if (versionIds.length === 0) return new Map();
+  const versions = await AppDataSource.getRepository(RecoveryProcessVersion).find({
+    where: { id: In(versionIds) },
+    relations: { recoveryProcess: true },
+    select: {
+      id: true,
+      versionNumber: true,
+      recoveryProcess: { id: true, name: true },
+    },
+  });
+  return new Map(versions.map((v) => [v.id, v]));
+};
+
 /**
  * Detail projection for GET /creances/:id — everything toListItem returns,
  * plus the full relanceProgress timeline, self-contained so the frontend
@@ -174,6 +206,7 @@ const toListItem = (
 const toDetailItem = (
   creance: Creance,
   paidByCreance: Map<string, Decimal> = new Map(),
+  recoveryProcessVersion: RecoveryProcessVersion | null = null,
   versionSteps: readonly RelanceTrackStep[] = [],
   now: Date = new Date(),
 ): CreanceDetail => {
@@ -185,7 +218,7 @@ const toDetailItem = (
   );
 
   return {
-    ...toListItem(creance, paidByCreance),
+    ...toListItem(creance, paidByCreance, recoveryProcessVersion),
     relanceProgress,
   };
 };
@@ -208,6 +241,8 @@ const applyListFilters = (
     qb.andWhere("creance.assignedUserId = :assignedUserId", { assignedUserId });
   } else if (assignmentScope === "all-assigned") {
     qb.andWhere("creance.assignedUserId IS NOT NULL");
+  } else if (assignmentScope === "all") {
+    // Deliberately no assignment filter — user explicitly asked for everything.
   } else if (!shouldBypassAssignmentScope(requestingUser.role)) {
     // USER default (no filter) stays scoped to their own créances.
     qb.andWhere("creance.assignedUserId = :scopedUserId", { scopedUserId: requestingUser.userId });
@@ -313,7 +348,8 @@ const listAtFinalStep = async (
     activeCreanceIds.length > 0
       ? await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds)
       : new Map<string, Decimal>();
-  const items = rows.map((row) => toListItem(row, paidByCreance));
+  const versionById = await loadRecoveryProcessVersionsForCreances(rows);
+  const items = rows.map((row) => toListItem(row, paidByCreance, versionById.get(row.recoveryProcessVersionId) ?? null));
 
   return { items, page, limit, total };
 };
@@ -384,7 +420,8 @@ const listWithSearch = async (
     activeCreanceIds.length > 0
       ? await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds)
       : new Map<string, Decimal>();
-  const items = rows.map((row) => toListItem(row, paidByCreance));
+  const versionById = await loadRecoveryProcessVersionsForCreances(rows);
+  const items = rows.map((row) => toListItem(row, paidByCreance, versionById.get(row.recoveryProcessVersionId) ?? null));
 
   return { items, page, limit, total };
 };
@@ -450,7 +487,8 @@ const list = async (
     activeCreanceIds.length > 0
       ? await PaymentsService.confirmedTotalsForCreanceIds(activeCreanceIds)
       : new Map<string, Decimal>();
-  const items = rows.map((row) => toListItem(row, paidByCreance));
+  const versionById = await loadRecoveryProcessVersionsForCreances(rows);
+  const items = rows.map((row) => toListItem(row, paidByCreance, versionById.get(row.recoveryProcessVersionId) ?? null));
 
   return { items, page, limit, total };
 };
@@ -488,8 +526,12 @@ const getById = async (
     creance && creance.recoveryProcessVersionId
       ? await AppDataSource.getRepository(RecoveryProcessVersion).findOne({
           where: { id: creance.recoveryProcessVersionId },
-          relations: { steps: true },
-          select: { id: true },
+          relations: { steps: true, recoveryProcess: true },
+          select: {
+            id: true,
+            versionNumber: true,
+            recoveryProcess: { id: true, name: true },
+          },
         })
       : null;
   const versionSteps = version?.steps ?? [];
@@ -528,19 +570,30 @@ const getById = async (
   const mappedVersionSteps: RelanceTrackStep[] = versionSteps
     .sort((a, b) => a.stepIndex - b.stepIndex)
     .map((step, index, sorted) => {
-      const config = step.actionConfig ? (JSON.parse(step.actionConfig) as Record<string, unknown>) : {};
       const cumulativeDays = sorted
         .slice(0, index + 1)
         .reduce((sum, s) => sum + s.durationValue, 0);
+      const actor = step.actionType === "PLACEHOLDER"
+        ? (step.actionConfig
+            ? (() => {
+                try {
+                  const config = JSON.parse(step.actionConfig) as Record<string, unknown>;
+                  return typeof config.legacyActor === "string" ? (config.legacyActor as RelanceTrackStep["actor"]) : null;
+                } catch {
+                  return null;
+                }
+              })()
+            : null)
+        : null;
       return {
         stepIndex: step.stepIndex,
         daysSinceCreation: cumulativeDays,
-        actionLabel: (typeof config.legacyActionLabel === "string" ? config.legacyActionLabel : "COLLECT_DATA_DES") as RelanceTrackStep["actionLabel"],
-        actor: (typeof config.legacyActor === "string" ? config.legacyActor : "BDC") as RelanceTrackStep["actor"],
+        actionLabel: getRecoveryActionDisplayLabel(step.actionType, step.actionConfig),
+        actor,
       };
     });
 
-  return toDetailItem(creance, paidByCreance, mappedVersionSteps);
+  return toDetailItem(creance, paidByCreance, version, mappedVersionSteps);
 };
 
 const update = async (

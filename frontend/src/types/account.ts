@@ -1,5 +1,5 @@
 import type { ClientType } from "@/types/client";
-import type { CreanceStatus } from "@/types/creance";
+import type { CreanceStatus, RecoveryProcessRef } from "@/types/creance";
 
 export interface AccountCreanceItem {
   id: string;
@@ -17,6 +17,7 @@ export interface AccountCreanceItem {
   assignedUserId: string | null;
   relanceStepIndex: number;
   recoveryProcessVersionId: string;
+  recoveryProcess: RecoveryProcessRef | null;
   relanceTrackId: import("@/types/creance").RelanceTrackId | null;
   lastSyncedAt: string;
   createdAt: string;

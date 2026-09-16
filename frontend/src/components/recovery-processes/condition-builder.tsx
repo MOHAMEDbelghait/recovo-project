@@ -30,6 +30,8 @@ import type { ValidationError } from "./condition-builder.utils";
 import {
   addConditionAtPath,
   addGroupAtPath,
+  formatConditionSummary,
+  isConditionTreeValid,
   isGroup,
   removeNodeAtPath,
   updateNodeAtPath,
@@ -48,20 +50,32 @@ export interface ConditionBuilderProps {
 const joinPath = (path: Path) => path.join(".");
 
 export const ConditionBuilder = ({ value, onChange, readOnly, errors = [], t }: ConditionBuilderProps) => {
+  const summary = isConditionTreeValid(value) && value.children.length > 0 ? formatConditionSummary(value, t) : null;
+
   return (
-    <GroupNode
-      node={value}
-      path={[]}
-      onChange={(next) => onChange(next as RecoveryConditionGroup)}
-      readOnly={readOnly}
-      errors={errors}
-      isRoot
-      t={t}
-    />
+    <div className="space-y-4">
+      <ConditionGroup
+        node={value}
+        path={[]}
+        onChange={(next) => onChange(next as RecoveryConditionGroup)}
+        readOnly={readOnly}
+        errors={errors}
+        isRoot
+        t={t}
+      />
+      {summary && (
+        <div className="rounded-md border border-border bg-muted/30 p-3">
+          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {t("recoveryProcess.conditionSummary")}
+          </h4>
+          <p className="text-sm leading-relaxed text-foreground">{summary}</p>
+        </div>
+      )}
+    </div>
   );
 };
 
-interface GroupNodeProps {
+interface ConditionGroupProps {
   node: RecoveryConditionGroup;
   path: Path;
   onChange: (node: RecoveryConditionGroup) => void;
@@ -72,7 +86,7 @@ interface GroupNodeProps {
   t: Translator;
 }
 
-const GroupNode = ({ node, path, onChange, readOnly, errors, isRoot, onRemove, t }: GroupNodeProps) => {
+const ConditionGroup = ({ node, path, onChange, readOnly, errors, isRoot, onRemove, t }: ConditionGroupProps) => {
   const pathKey = joinPath(path);
   const groupErrors = errors.filter((e) => e.path.length === path.length && joinPath(e.path) === pathKey);
   const hasError = groupErrors.some((e) => e.message === "emptyGroup");
@@ -100,61 +114,72 @@ const GroupNode = ({ node, path, onChange, readOnly, errors, isRoot, onRemove, t
   return (
     <div
       className={cn(
-        "rounded-lg border p-4",
+        "rounded-md border p-3",
+        !isRoot && "ml-4 border-l-2 border-l-muted-foreground/30 bg-muted/20",
         hasError ? "border-destructive bg-destructive/5" : "border-border bg-card",
       )}
       data-testid={`condition-group-${pathKey || "root"}`}
     >
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            <Select
-              value={node.operator}
-              onValueChange={(value) => updateOperator(value as RecoveryLogicalOperator)}
-              disabled={readOnly}
-            >
-              <SelectTrigger className="w-24" aria-label={t("recoveryProcess.conditionMatchMode")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {RECOVERY_LOGICAL_OPERATORS.map((op) => (
-                  <SelectItem key={op} value={op}>
-                    {op === "AND" ? t("recoveryProcess.all") : t("recoveryProcess.any")}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <span>{t("recoveryProcess.ofFollowingConditions")}</span>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {node.operator === "AND"
-              ? t("recoveryProcess.allConditionsHelp")
-              : t("recoveryProcess.anyConditionsHelp")}
-          </p>
-        </div>
-
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        {isRoot && (
+          <span className="text-sm text-muted-foreground">{t("recoveryProcess.match")}</span>
+        )}
+        <Select
+          value={node.operator}
+          onValueChange={(value) => updateOperator(value as RecoveryLogicalOperator)}
+          disabled={readOnly}
+        >
+          <SelectTrigger
+            className="h-7 w-20 text-xs font-semibold"
+            aria-label={t("recoveryProcess.conditionMatchMode")}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {RECOVERY_LOGICAL_OPERATORS.map((op) => (
+              <SelectItem key={op} value={op}>
+                {op === "AND" ? t("recoveryProcess.all") : t("recoveryProcess.any")}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {isRoot && (
+          <span className="text-sm text-muted-foreground">{t("recoveryProcess.ofFollowingConditions")}</span>
+        )}
         {!isRoot && onRemove && !readOnly && (
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="ms-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
             onClick={onRemove}
             aria-label={t("recoveryProcess.remove")}
           >
-            <Trash2 className="size-4" />
+            <Trash2 className="size-3.5" />
           </Button>
         )}
       </div>
 
+      <p className="mb-3 text-xs text-muted-foreground">
+        {node.operator === "AND"
+          ? t("recoveryProcess.allConditionsHelp")
+          : t("recoveryProcess.anyConditionsHelp")}
+      </p>
+
       {node.children.length === 0 && (
-        <div className="rounded-md border border-dashed px-4 py-6 text-center">
-          <p className="mb-3 text-sm text-muted-foreground">{t("recoveryProcess.noConditions")}</p>
+        <div className="rounded border border-dashed border-border px-4 py-6 text-center">
+          <p className="mb-2 text-sm text-muted-foreground">{t("recoveryProcess.noConditions")}</p>
           {!readOnly && (
-            <Button type="button" variant="outline" size="sm" onClick={addCondition}>
-              <Plus className="me-1 size-4" />
-              {t("recoveryProcess.addCondition")}
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={addCondition}>
+                <Plus className="me-1 size-3.5" />
+                {t("recoveryProcess.addCondition")}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={addGroup}>
+                <Plus className="me-1 size-3.5" />
+                {t("recoveryProcess.addGroup")}
+              </Button>
+            </div>
           )}
         </div>
       )}
@@ -163,12 +188,12 @@ const GroupNode = ({ node, path, onChange, readOnly, errors, isRoot, onRemove, t
         <p className="mb-2 text-xs text-destructive">{t("recoveryProcess.validation.emptyGroup")}</p>
       )}
 
-      <div className="space-y-3">
+      <div className="space-y-2">
         {node.children.map((child, index) => {
           const childPath = [...path, index];
           if (isGroup(child)) {
             return (
-              <GroupNode
+              <ConditionGroup
                 key={childPath.join(".")}
                 node={child}
                 path={childPath}
@@ -181,7 +206,7 @@ const GroupNode = ({ node, path, onChange, readOnly, errors, isRoot, onRemove, t
             );
           }
           return (
-            <ConditionLeafNode
+            <ConditionRow
               key={childPath.join(".")}
               node={child}
               path={childPath}
@@ -196,14 +221,14 @@ const GroupNode = ({ node, path, onChange, readOnly, errors, isRoot, onRemove, t
       </div>
 
       {!readOnly && node.children.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={addCondition}>
-            <Plus className="me-1 size-4" />
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={addCondition}>
+            <Plus className="me-1 size-3.5" />
             {t("recoveryProcess.addCondition")}
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={addGroup}>
-            <Plus className="me-1 size-4" />
-            {t("recoveryProcess.addConditionGroup")}
+          <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={addGroup}>
+            <Plus className="me-1 size-3.5" />
+            {t("recoveryProcess.addGroup")}
           </Button>
         </div>
       )}
@@ -211,7 +236,7 @@ const GroupNode = ({ node, path, onChange, readOnly, errors, isRoot, onRemove, t
   );
 };
 
-interface ConditionLeafNodeProps {
+interface ConditionRowProps {
   node: Extract<RecoveryConditionNode, { type: "condition" }>;
   path: Path;
   onChange: (node: Extract<RecoveryConditionNode, { type: "condition" }>) => void;
@@ -221,7 +246,7 @@ interface ConditionLeafNodeProps {
   t: Translator;
 }
 
-const ConditionLeafNode = ({ node, path, onChange, readOnly, errors, onRemove, t }: ConditionLeafNodeProps) => {
+const ConditionRow = ({ node, path, onChange, readOnly, errors, onRemove, t }: ConditionRowProps) => {
   const pathKey = joinPath(path);
   const fieldErrors = errors.filter((e) => joinPath(e.path) === pathKey);
   const hasFieldError = fieldErrors.some((e) => e.message === "missingField");
@@ -257,109 +282,138 @@ const ConditionLeafNode = ({ node, path, onChange, readOnly, errors, onRemove, t
     onChange({ ...node, value });
   };
 
+  const fieldLabel = (field: RecoveryConditionField) => {
+    if (field === "AMOUNT") return t("recoveryProcess.fieldAmount");
+    if (field === "UNPAID_INVOICE_COUNT") return t("recoveryProcess.fieldUnpaidInvoiceCount");
+    if (field === "CUSTOMER_TYPE") return t("recoveryProcess.fieldCustomerType");
+    return t("recoveryProcess.fieldAccountHasPhone");
+  };
+
+  const valueControl = () => {
+    if (node.field === "CUSTOMER_TYPE") {
+      return (
+        <Select
+          value={typeof node.value === "string" ? node.value : undefined}
+          onValueChange={(value) => updateValue(value)}
+          disabled={readOnly}
+        >
+          <SelectTrigger
+            className={cn("h-8 w-40 text-xs", hasValueError && "border-destructive")}
+            aria-label={t("recoveryProcess.value")}
+          >
+            <SelectValue placeholder={t("recoveryProcess.customerTypeLabel")} />
+          </SelectTrigger>
+          <SelectContent>
+            {CLIENT_TYPES.map((type) => (
+              <SelectItem key={type} value={type}>
+                {type === "INDIVIDUAL"
+                  ? t("recoveryProcess.customerType.individual")
+                  : t("recoveryProcess.customerType.organization")}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      );
+    }
+
+    if (node.field === "ACCOUNT_HAS_PHONE") {
+      return (
+        <Select
+          value={String(node.value)}
+          onValueChange={(value) => updateValue(value)}
+          disabled={readOnly}
+        >
+          <SelectTrigger
+            className={cn("h-8 w-28 text-xs", hasValueError && "border-destructive")}
+            aria-label={t("recoveryProcess.value")}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="true">{t("common.yes")}</SelectItem>
+            <SelectItem value="false">{t("common.no")}</SelectItem>
+          </SelectContent>
+        </Select>
+      );
+    }
+
+    return (
+      <Input
+        type="number"
+        value={typeof node.value === "number" && !Number.isNaN(node.value) ? String(node.value) : ""}
+        onChange={(e) => updateValue(e.target.value)}
+        disabled={readOnly}
+        className={cn("h-8 w-32 text-xs", hasValueError && "border-destructive")}
+        aria-label={t("recoveryProcess.value")}
+      />
+    );
+  };
+
   return (
     <div
       className={cn(
-        "flex flex-wrap items-start gap-2 rounded-md border p-2",
+        "flex flex-col gap-2 rounded-md border p-2 sm:flex-row sm:items-start",
         fieldErrors.length > 0 ? "border-destructive bg-destructive/5" : "border-border bg-background",
       )}
       data-testid={`condition-leaf-${pathKey}`}
     >
-      <div className="flex flex-col gap-1">
-        <Select
-          value={node.field}
-          onValueChange={(value) => updateField(value as RecoveryConditionField)}
-          disabled={readOnly}
-        >
-          <SelectTrigger className={cn("w-56", hasFieldError && "border-destructive")} aria-label={t("recoveryProcess.field")}>
-            <SelectValue placeholder={t("recoveryProcess.field")} />
-          </SelectTrigger>
-          <SelectContent>
-            {RECOVERY_CONDITION_FIELDS.map((field) => (
-              <SelectItem key={field} value={field}>
-                {field === "AMOUNT"
-                  ? t("recoveryProcess.fieldAmount")
-                  : field === "UNPAID_INVOICE_COUNT"
-                    ? t("recoveryProcess.fieldUnpaidInvoiceCount")
-                    : field === "CUSTOMER_TYPE"
-                      ? t("recoveryProcess.fieldCustomerType")
-                      : t("recoveryProcess.fieldAccountHasPhone")}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {hasFieldError && <span className="text-xs text-destructive">{t("recoveryProcess.validation.missingField")}</span>}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <Select
-          value={node.operator}
-          onValueChange={(value) => updateOperator(value as RecoveryConditionOperator)}
-          disabled={readOnly}
-        >
-          <SelectTrigger className={cn("w-20", hasOperatorError && "border-destructive")} aria-label={t("recoveryProcess.operator")}>
-            <SelectValue placeholder={t("recoveryProcess.operator")} />
-          </SelectTrigger>
-          <SelectContent>
-            {RECOVERY_CONDITION_OPERATORS.map((op) => (
-              <SelectItem key={op} value={op}>
-                {op}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {hasOperatorError && <span className="text-xs text-destructive">{t("recoveryProcess.validation.missingOperator")}</span>}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        {node.field === "CUSTOMER_TYPE" ? (
+      <div className="flex flex-1 flex-wrap items-start gap-2">
+        <div className="flex flex-col gap-1">
           <Select
-            value={typeof node.value === "string" ? node.value : undefined}
-            onValueChange={(value) => updateValue(value)}
+            value={node.field}
+            onValueChange={(value) => updateField(value as RecoveryConditionField)}
             disabled={readOnly}
           >
-            <SelectTrigger className={cn("w-40", hasValueError && "border-destructive")} aria-label={t("recoveryProcess.value")}>
-              <SelectValue placeholder={t("recoveryProcess.customerTypeLabel")} />
+            <SelectTrigger
+              className={cn("h-8 w-44 text-xs", hasFieldError && "border-destructive")}
+              aria-label={t("recoveryProcess.field")}
+            >
+              <SelectValue placeholder={t("recoveryProcess.field")} />
             </SelectTrigger>
             <SelectContent>
-              {CLIENT_TYPES.map((type) => {
-                const label =
-                  type === "INDIVIDUAL"
-                    ? t("recoveryProcess.customerType.individual")
-                    : t("recoveryProcess.customerType.organization");
-                return (
-                  <SelectItem key={type} value={type}>
-                    {label}
-                  </SelectItem>
-                );
-              })}
+              {RECOVERY_CONDITION_FIELDS.map((field) => (
+                <SelectItem key={field} value={field}>
+                  {fieldLabel(field)}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
-        ) : node.field === "ACCOUNT_HAS_PHONE" ? (
+          {hasFieldError && (
+            <span className="text-xs text-destructive">{t("recoveryProcess.validation.missingField")}</span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1">
           <Select
-            value={String(node.value)}
-            onValueChange={(value) => updateValue(value)}
+            value={node.operator}
+            onValueChange={(value) => updateOperator(value as RecoveryConditionOperator)}
             disabled={readOnly}
           >
-            <SelectTrigger className={cn("w-40", hasValueError && "border-destructive")} aria-label={t("recoveryProcess.value")}>
-              <SelectValue />
+            <SelectTrigger
+              className={cn("h-8 w-20 text-xs", hasOperatorError && "border-destructive")}
+              aria-label={t("recoveryProcess.operator")}
+            >
+              <SelectValue placeholder={t("recoveryProcess.operator")} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="true">{t("common.yes")}</SelectItem>
-              <SelectItem value="false">{t("common.no")}</SelectItem>
+              {RECOVERY_CONDITION_OPERATORS.map((op) => (
+                <SelectItem key={op} value={op}>
+                  {op}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
-        ) : (
-          <Input
-            type="number"
-            value={typeof node.value === "number" && !Number.isNaN(node.value) ? String(node.value) : ""}
-            onChange={(e) => updateValue(e.target.value)}
-            disabled={readOnly}
-            className={cn("w-32", hasValueError && "border-destructive")}
-            aria-label={t("recoveryProcess.value")}
-          />
-        )}
-        {hasValueError && <span className="text-xs text-destructive">{t("recoveryProcess.validation.invalidValue")}</span>}
+          {hasOperatorError && (
+            <span className="text-xs text-destructive">{t("recoveryProcess.validation.missingOperator")}</span>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1">
+          {valueControl()}
+          {hasValueError && (
+            <span className="text-xs text-destructive">{t("recoveryProcess.validation.invalidValue")}</span>
+          )}
+        </div>
       </div>
 
       {!readOnly && onRemove && (
@@ -367,11 +421,11 @@ const ConditionLeafNode = ({ node, path, onChange, readOnly, errors, onRemove, t
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="mt-0.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          className="self-end text-destructive hover:bg-destructive/10 hover:text-destructive sm:self-center"
           onClick={onRemove}
           aria-label={t("recoveryProcess.remove")}
         >
-          <Trash2 className="size-4" />
+          <Trash2 className="size-3.5" />
         </Button>
       )}
     </div>

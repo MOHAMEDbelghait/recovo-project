@@ -1,3 +1,4 @@
+import type { Translator } from "@/lib/i18n/t";
 import type {
   ClientType,
   RecoveryConditionField,
@@ -178,6 +179,75 @@ export const validateConditionTree = (
   }
 
   return errors;
+};
+
+const formatLeafSummary = (node: RecoveryConditionLeaf, t: Translator): string => {
+  const fieldName =
+    node.field === "AMOUNT"
+      ? t("recoveryProcess.fieldAmount")
+      : node.field === "UNPAID_INVOICE_COUNT"
+        ? t("recoveryProcess.fieldUnpaidInvoiceCount")
+        : node.field === "CUSTOMER_TYPE"
+          ? t("recoveryProcess.fieldCustomerType")
+          : t("recoveryProcess.fieldAccountHasPhone");
+
+  let valueLabel: string;
+  if (node.field === "CUSTOMER_TYPE") {
+    valueLabel =
+      node.value === "INDIVIDUAL"
+        ? t("recoveryProcess.customerType.individual")
+        : t("recoveryProcess.customerType.organization");
+  } else if (node.field === "ACCOUNT_HAS_PHONE") {
+    valueLabel = node.value ? t("common.yes") : t("common.no");
+  } else if (typeof node.value === "number" && !Number.isNaN(node.value)) {
+    valueLabel = node.value.toLocaleString("en-US");
+  } else {
+    valueLabel = String(node.value);
+  }
+
+  return `${fieldName} ${node.operator} ${valueLabel}`;
+};
+
+const formatGroupSummary = (
+  node: RecoveryConditionGroup,
+  t: Translator,
+  parentOperator?: RecoveryLogicalOperator,
+): string | null => {
+  if (node.children.length === 0) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  for (const child of node.children) {
+    if (isGroup(child)) {
+      const inner = formatGroupSummary(child, t, node.operator);
+      if (inner !== null) {
+        parts.push(inner);
+      }
+    } else {
+      parts.push(formatLeafSummary(child, t));
+    }
+  }
+
+  if (parts.length === 0) {
+    return null;
+  }
+
+  const separator = ` ${node.operator === "AND" ? t("recoveryProcess.and") : t("recoveryProcess.or")} `;
+  const joined = parts.join(separator);
+
+  if (parentOperator && parentOperator !== node.operator) {
+    return `(${joined})`;
+  }
+
+  return joined;
+};
+
+export const formatConditionSummary = (node: RecoveryConditionNode, t: Translator): string | null => {
+  if (isGroup(node)) {
+    return formatGroupSummary(node, t);
+  }
+  return formatLeafSummary(node, t);
 };
 
 export const isConditionTreeValid = (node: RecoveryConditionNode): boolean =>

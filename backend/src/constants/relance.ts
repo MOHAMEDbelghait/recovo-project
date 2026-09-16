@@ -50,8 +50,8 @@ export type RelanceActionLabel = (typeof RELANCE_ACTION_LABELS)[number];
 export interface RelanceTrackStep {
   stepIndex: number;
   daysSinceCreation: number;
-  actionLabel: RelanceActionLabel;
-  actor: ActorType;
+  actionLabel: string;
+  actor: ActorType | null;
 }
 
 // Amount thresholds that the legacy track selection used. Kept only as

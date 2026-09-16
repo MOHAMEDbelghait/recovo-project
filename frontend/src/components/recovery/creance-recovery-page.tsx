@@ -8,16 +8,16 @@ import { UserRound } from "lucide-react";
 import { getAccount } from "@/lib/api/accounts";
 import { getClient } from "@/lib/api/clients";
 import { getCreance, getCreanceAssignmentSummary } from "@/lib/api/creances";
+import { PageBackLink } from "@/components/navigation/page-back-link";
 import { CreanceDocuments } from "@/components/creance/creance-documents";
 import { CreancePayments } from "@/components/payment/creance-payments";
 import { CreanceActions, InteractionsPanel } from "@/components/recovery/creance-workflow";
 import {
-  ACTION_KEYS,
-  ACTOR_KEYS,
   BillingReferences,
   Card,
   ErrorState,
-  formatTrackLabel,
+  formatActionLabel,
+  formatActor,
   Info,
   isTerminalCreance,
   Loading,
@@ -83,7 +83,6 @@ export function CreanceRecoveryPage() {
   const client = item.account.client;
   const clientDetails = clientDetailsQuery.data;
   const accountDetails = accountDetailsQuery.data;
-  const reference = item.reference ?? item.cardNum ?? "—";
   const agentName = resolvedAssignedName(
     item.assignedUserId,
     assignmentSummaryQuery.data,
@@ -94,15 +93,7 @@ export function CreanceRecoveryPage() {
 
   return (
     <div className="space-y-5">
-      <div className="text-sm text-muted-foreground">
-        <Link href="/clients" className="text-red-600 hover:underline">{t("recovery.clients")}</Link>
-        <span className="mx-2">›</span>
-        <Link href={`/clients/${client.id}`} className="text-red-600 hover:underline">{client.displayName}</Link>
-        <span className="mx-2">›</span>
-        <Link href={`/accounts/${item.account.id}`} className="font-mono font-semibold text-foreground hover:underline">{item.account.custcode}</Link>
-        <span className="mx-2">›</span>
-        <span className="font-mono">{reference}</span>
-      </div>
+      <PageBackLink href="/creances" label={t("nav.creances")} />
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-5">
           <div>
@@ -122,7 +113,7 @@ export function CreanceRecoveryPage() {
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <span className="h-fit rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-              {t("recovery.track", { track: formatTrackLabel(item.relanceTrackId) })}
+              {item.recoveryProcess?.name ?? "—"}
             </span>
             <CreanceActions creance={item} />
           </div>
@@ -152,9 +143,9 @@ export function CreanceRecoveryPage() {
             {item.relanceProgress.nextStep && (
               <div className="mt-5 rounded-lg border border-red-100 bg-red-50/60 p-3 text-sm dark:border-red-950 dark:bg-red-950/20">
                 <span className="font-semibold">{t("recovery.nextStep")}</span>{" "}
-                {t(ACTION_KEYS[item.relanceProgress.nextStep.actionLabel])}
+                {formatActionLabel(t, item.relanceProgress.nextStep.actionLabel)}
                 {" · "}
-                {t(ACTOR_KEYS[item.relanceProgress.nextStep.actor])}
+                {formatActor(t, item.relanceProgress.nextStep.actor)}
                 {" · "}
                 {t("recovery.inDays", { count: item.relanceProgress.nextStep.daysRemaining })}
               </div>

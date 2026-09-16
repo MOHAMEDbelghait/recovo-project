@@ -85,11 +85,12 @@ describe("Recovery Process billing-to-scheduler lifecycle", () => {
     const documents = [{ id: "document-1" }];
     const payments = [{ id: "payment-1" }];
     const processes = [
-      { id: "process-a", status: "ACTIVE", priority: 10, versions: [{ id: "version-a1", versionNumber: 1, conditions: condition(10_000), steps: [step(0, 1)] }] },
-      { id: "process-b", status: "ACTIVE", priority: 0, versions: [{ id: "version-b1", versionNumber: 1, conditions: condition(10_000), steps: [step(0, 1), step(1, 2)] }] },
-      { id: "process-c", status: "ACTIVE", priority: 5, versions: [{
+      { id: "process-a", name: "Process A", status: "ACTIVE", priority: 10, versions: [{ id: "version-a1", versionNumber: 1, recoveryProcess: { id: "process-a", name: "Process A" }, conditions: condition(10_000), steps: [step(0, 1)] }] },
+      { id: "process-b", name: "Process B", status: "ACTIVE", priority: 0, versions: [{ id: "version-b1", versionNumber: 1, recoveryProcess: { id: "process-b", name: "Process B" }, conditions: condition(10_000), steps: [step(0, 1), step(1, 2)] }] },
+      { id: "process-c", name: "Process C", status: "ACTIVE", priority: 5, versions: [{
         id: "version-c1",
         versionNumber: 1,
+        recoveryProcess: { id: "process-c", name: "Process C" },
         conditions: JSON.stringify({
           type: "group",
           operator: "AND",

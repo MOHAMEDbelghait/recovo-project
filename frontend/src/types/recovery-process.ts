@@ -19,8 +19,41 @@ export type RecoveryConditionOperator = (typeof RECOVERY_CONDITION_OPERATORS)[nu
 export const RECOVERY_LOGICAL_OPERATORS = ["AND", "OR"] as const;
 export type RecoveryLogicalOperator = (typeof RECOVERY_LOGICAL_OPERATORS)[number];
 
-export const RECOVERY_ACTION_TYPES = ["PLACEHOLDER", "SMS", "EMAIL", "REMINDER_CALL"] as const;
+export const RECOVERY_ACTION_TYPES = [
+  "PLACEHOLDER",
+  "EMAIL",
+  "CALL",
+  "SMS",
+  "REMINDER_LETTER",
+  "AMICABLE_RECOVERY",
+  "FORMAL_NOTICE",
+  "LEGAL_ACTION",
+] as const;
 export type RecoveryActionType = (typeof RECOVERY_ACTION_TYPES)[number];
+
+/** Actions an admin may actually configure in the StepBuilder. PLACEHOLDER is excluded. */
+export const RECOVERY_USER_ACTION_TYPES = [
+  "EMAIL",
+  "CALL",
+  "SMS",
+  "REMINDER_LETTER",
+  "AMICABLE_RECOVERY",
+  "FORMAL_NOTICE",
+  "LEGAL_ACTION",
+] as const;
+export type RecoveryUserActionType = (typeof RECOVERY_USER_ACTION_TYPES)[number];
+
+/** Centralized user-facing labels for recovery action types. */
+export const RECOVERY_ACTION_TYPE_LABELS: Record<RecoveryActionType, string> = {
+  PLACEHOLDER: "Legacy action",
+  EMAIL: "Email",
+  CALL: "Call",
+  SMS: "SMS",
+  REMINDER_LETTER: "Reminder letter",
+  AMICABLE_RECOVERY: "Amicable recovery",
+  FORMAL_NOTICE: "Formal notice",
+  LEGAL_ACTION: "Legal action",
+};
 
 export const RECOVERY_DURATION_UNITS = ["DAY"] as const;
 export type RecoveryDurationUnit = (typeof RECOVERY_DURATION_UNITS)[number];

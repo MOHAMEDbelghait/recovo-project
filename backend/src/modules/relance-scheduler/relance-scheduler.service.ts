@@ -35,6 +35,8 @@ const userRepo = () => AppDataSource.getRepository(User);
 
 interface LoadedVersion {
   versionId: string;
+  processName: string;
+  versionNumber: number;
   steps: LoadedStep[];
 }
 
@@ -49,7 +51,12 @@ interface LoadedStep {
 
 const buildVersionCache = async (): Promise<Map<string, LoadedVersion>> => {
   const versions = await versionRepo().find({
-    relations: { steps: true },
+    relations: { steps: true, recoveryProcess: true },
+    select: {
+      id: true,
+      versionNumber: true,
+      recoveryProcess: { id: true, name: true },
+    },
     order: { steps: { stepIndex: "ASC" } },
   });
 
@@ -66,7 +73,12 @@ const buildVersionCache = async (): Promise<Map<string, LoadedVersion>> => {
       }))
       .sort((a, b) => a.stepIndex - b.stepIndex);
 
-    cache.set(version.id, { versionId: version.id, steps });
+    cache.set(version.id, {
+      versionId: version.id,
+      processName: version.recoveryProcess?.name ?? "Unknown process",
+      versionNumber: version.versionNumber ?? 0,
+      steps,
+    });
   }
   return cache;
 };
@@ -137,11 +149,16 @@ const emptySummary = (): RelanceRunSummary => ({
   byVersion: {},
 });
 
-const touchVersionCounts = (summary: RelanceRunSummary, versionId: string): RelanceVersionCounts => {
-  const existing = summary.byVersion[versionId];
+const touchVersionCounts = (summary: RelanceRunSummary, version: LoadedVersion): RelanceVersionCounts => {
+  const existing = summary.byVersion[version.versionId];
   if (existing) return existing;
-  const next: RelanceVersionCounts = { checked: 0, advanced: 0 };
-  summary.byVersion[versionId] = next;
+  const next: RelanceVersionCounts = {
+    checked: 0,
+    advanced: 0,
+    processName: version.processName,
+    versionNumber: version.versionNumber,
+  };
+  summary.byVersion[version.versionId] = next;
   return next;
 };
 
@@ -213,33 +230,33 @@ export const runRelanceCheck = async (
         continue;
       }
 
-      const counts = touchVersionCounts(summary, version.versionId);
+      const counts = touchVersionCounts(summary, version);
       counts.checked += 1;
+      summary.checked += 1;
 
       const result = await AppDataSource.transaction(async (manager) => {
-        const lockedCreance = await manager
+        const freshCreance = await manager
           .getRepository(Creance)
           .findOne({
             where: { id: creance.id },
-            lock: { mode: "pessimistic_write" },
             select: { id: true, status: true, relanceStepIndex: true, relanceStepUpdatedAt: true, createdAt: true },
           });
 
-        if (!lockedCreance) {
-          throw new Error("Créance not found after locking");
+        if (!freshCreance) {
+          throw new Error("Créance not found while resolving recovery step");
         }
 
-        // Another worker may have advanced this créance while we were waiting.
+        // Another worker may have advanced this créance while we were loading the batch.
         if (
-          lockedCreance.relanceStepIndex !== creance.relanceStepIndex ||
-          lockedCreance.relanceStepUpdatedAt?.getTime() !== creance.relanceStepUpdatedAt?.getTime() ||
-          RELANCE_EXCLUDED_STATUSES.includes(lockedCreance.status as never)
+          freshCreance.relanceStepIndex !== creance.relanceStepIndex ||
+          freshCreance.relanceStepUpdatedAt?.getTime() !== creance.relanceStepUpdatedAt?.getTime() ||
+          RELANCE_EXCLUDED_STATUSES.includes(freshCreance.status as never)
         ) {
           // State has changed under us; this run is stale for this créance.
           return { advanced: false };
         }
 
-        const currentStepIndex = lockedCreance.relanceStepIndex ?? 0;
+        const currentStepIndex = freshCreance.relanceStepIndex ?? 0;
         const currentStep = version.steps[currentStepIndex];
         if (!currentStep) {
           // An index equal to steps.length is the stable completed-process sentinel.
@@ -247,7 +264,7 @@ export const runRelanceCheck = async (
           return { advanced: false };
         }
 
-        const stepStart = lockedCreance.relanceStepUpdatedAt ?? lockedCreance.createdAt;
+        const stepStart = freshCreance.relanceStepUpdatedAt ?? freshCreance.createdAt;
         if (!hasDurationElapsed(stepStart, currentStep.durationValue, currentStep.durationUnit, now)) {
           return { advanced: false };
         }
@@ -308,7 +325,7 @@ export const runRelanceCheck = async (
           actionLabel: (executorResult.actionLabel ?? "PLACEHOLDER") as RelanceActionLabel,
           actor: (executorResult.actor ?? "BDC") as ActorType,
           daysSinceCreation: Math.floor(
-            (now.getTime() - lockedCreance.createdAt.getTime()) / (24 * 60 * 60 * 1000),
+            (now.getTime() - freshCreance.createdAt.getTime()) / (24 * 60 * 60 * 1000),
           ),
           message: executorResult.message,
         };

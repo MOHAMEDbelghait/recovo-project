@@ -721,34 +721,32 @@ describe("RecoveryProcessVersionStepsUpdateInputSchema validation", () => {
     ).toThrow();
   });
 
-  test("accepts valid SMS and EMAIL configurations", () => {
+  test.each([
+    "EMAIL",
+    "CALL",
+    "SMS",
+    "REMINDER_LETTER",
+    "AMICABLE_RECOVERY",
+    "FORMAL_NOTICE",
+    "LEGAL_ACTION",
+  ] as const)("accepts supported action %s without action configuration", (actionType) => {
     expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
       ...baseStep,
-      actionType: "SMS",
-      actionConfig: { message: "Payment reminder" },
-    }]))).not.toThrow();
-    expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
-      ...baseStep,
-      actionType: "EMAIL",
-      actionConfig: { subject: "Payment reminder", body: "Please review your balance" },
-    }]))).not.toThrow();
-    expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
-      ...baseStep,
-      actionType: "REMINDER_CALL",
-      actionConfig: { purpose: "Payment reminder" },
+      actionType,
+      actionConfig: null,
     }]))).not.toThrow();
   });
 
-  test("rejects missing or arbitrary SMS and EMAIL configuration", () => {
+  test("rejects unsupported action types", () => {
     expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
       ...baseStep,
-      actionType: "SMS",
+      actionType: "UNKNOWN",
       actionConfig: null,
     }]))).toThrow();
     expect(() => RecoveryProcessVersionStepsUpdateInputSchema.parse(build([{
       ...baseStep,
-      actionType: "EMAIL",
-      actionConfig: { subject: "Subject", body: "Body", apiKey: "secret" },
+      actionType: "REMINDER_CALL",
+      actionConfig: null,
     }]))).toThrow();
   });
 });

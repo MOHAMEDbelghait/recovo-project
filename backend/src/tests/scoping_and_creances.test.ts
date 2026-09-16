@@ -37,8 +37,13 @@ describe("Scoping & Creances Module Logic Tests", () => {
       expect(parsed.assignmentScope).toBe("all-assigned");
     });
 
+    test("accepts the all assignment scope", () => {
+      const parsed = ListCreancesQuerySchema.parse({ assignmentScope: "all" });
+      expect(parsed.assignmentScope).toBe("all");
+    });
+
     test("rejects unknown assignment scopes", () => {
-      expect(() => ListCreancesQuerySchema.parse({ assignmentScope: "all" })).toThrow();
+      expect(() => ListCreancesQuerySchema.parse({ assignmentScope: "some-unknown" })).toThrow();
     });
 
     test("clamps page and limit bounds", () => {

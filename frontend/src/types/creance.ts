@@ -25,25 +25,14 @@ export type WriteOffReason = (typeof WRITE_OFF_REASONS)[number];
 
 export type RelanceTrackId = "TRACK_A" | "TRACK_B" | "TRACK_C" | "TRACK_D";
 export type RelanceActor = "BDC" | "ANEP" | "ALGERIE_POSTE" | "COLLECTION_AGENCY" | "LAWYER";
-export type RelanceActionLabel =
-  | "COLLECT_DATA_DES"
-  | "REMINDER_MAIL_CALL"
-  | "REMINDER_MAIL_CALL_2"
-  | "REMINDER_LETTER"
-  | "REMINDER_LETTER_1"
-  | "REMINDER_LETTER_2"
-  | "REMINDER_SMS"
-  | "REMINDER_SMS_2"
-  | "INITIATE_AMICABLE_RECOVERY"
-  | "REFRESH_CONTACT_LIST"
-  | "NOTICE_SERVED_BY_BAILIFF"
-  | "LEGAL_ACTION";
+/** Step action label as a displayable string (legacy key or action type display name). */
+export type RelanceActionLabel = string;
 
 export interface RelanceProgressStep {
   stepIndex: number;
   daysSinceCreation: number;
   actionLabel: RelanceActionLabel;
-  actor: RelanceActor;
+  actor: RelanceActor | null;
   completed: boolean;
   isCurrent: boolean;
 }
@@ -73,6 +62,13 @@ export interface CreanceAccountRef {
   client: CreanceClientRef;
 }
 
+export interface RecoveryProcessRef {
+  id: string;
+  name: string;
+  versionId: string;
+  versionNumber: number;
+}
+
 /** Row shape returned by GET /api/creances (rule: matches CreanceFull in openapi.yaml). */
 export interface CreanceFull {
   id: string;
@@ -97,6 +93,8 @@ export interface CreanceFull {
   relanceStepIndex?: number;
   /** Canonical recovery-process version id. */
   recoveryProcessVersionId: string;
+  /** Authoritative recovery process reference. Replaces relanceTrackId. */
+  recoveryProcess: RecoveryProcessRef | null;
   /** Derived legacy track id for backwards-compatible rendering. */
   relanceTrackId: RelanceTrackId | null;
 }

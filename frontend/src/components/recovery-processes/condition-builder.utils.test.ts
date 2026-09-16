@@ -4,12 +4,14 @@ import {
   addGroupAtPath,
   createConditionGroup,
   createConditionLeaf,
+  formatConditionSummary,
   isConditionTreeValid,
   removeNodeAtPath,
   updateNodeAtPath,
   validateConditionTree,
 } from "./condition-builder.utils";
 import type { RecoveryConditionGroup } from "@/types/recovery-process";
+import type { Translator } from "@/lib/i18n/t";
 
 const simpleAndGroup = (): RecoveryConditionGroup => ({
   type: "group",
@@ -35,6 +37,22 @@ const nestedGroup = (): RecoveryConditionGroup => ({
     },
   ],
 });
+
+const t = ((key: string) => {
+  const labels: Record<string, string> = {
+    "recoveryProcess.fieldAmount": "Amount",
+    "recoveryProcess.fieldUnpaidInvoiceCount": "Unpaid invoice count",
+    "recoveryProcess.fieldCustomerType": "Customer type",
+    "recoveryProcess.fieldAccountHasPhone": "Account has phone",
+    "recoveryProcess.customerType.individual": "Individual",
+    "recoveryProcess.customerType.organization": "Organization",
+    "common.yes": "Yes",
+    "common.no": "No",
+    "recoveryProcess.and": "AND",
+    "recoveryProcess.or": "OR",
+  };
+  return labels[key] ?? key;
+}) as unknown as Translator;
 
 describe("condition builder utilities", () => {
   describe("createConditionLeaf", () => {
@@ -240,6 +258,72 @@ describe("condition builder utilities", () => {
       expect(isConditionTreeValid(withValue)).toBe(true);
       expect(withValue.type).toBe("group");
       expect(withValue.children.every((child) => child.type === "condition")).toBe(true);
+    });
+  });
+
+  describe("formatConditionSummary", () => {
+    it("returns null for an empty group", () => {
+      expect(formatConditionSummary(createConditionGroup(), t)).toBeNull();
+    });
+
+    it("summarizes one condition", () => {
+      const tree: RecoveryConditionGroup = {
+        type: "group",
+        operator: "AND",
+        children: [{ type: "condition", field: "AMOUNT", operator: ">=", value: 1000 }],
+      };
+      expect(formatConditionSummary(tree, t)).toBe("Amount >= 1,000");
+    });
+
+    it("joins multiple AND conditions", () => {
+      const tree: RecoveryConditionGroup = {
+        type: "group",
+        operator: "AND",
+        children: [
+          { type: "condition", field: "AMOUNT", operator: ">=", value: 10_000 },
+          { type: "condition", field: "CUSTOMER_TYPE", operator: "=", value: "ORGANIZATION" },
+        ],
+      };
+      expect(formatConditionSummary(tree, t)).toBe("Amount >= 10,000 AND Customer type = Organization");
+    });
+
+    it("wraps nested OR groups inside AND in parentheses", () => {
+      const tree: RecoveryConditionGroup = {
+        type: "group",
+        operator: "AND",
+        children: [
+          { type: "condition", field: "AMOUNT", operator: ">=", value: 10_000 },
+          {
+            type: "group",
+            operator: "OR",
+            children: [
+              { type: "condition", field: "CUSTOMER_TYPE", operator: "=", value: "ORGANIZATION" },
+              { type: "condition", field: "UNPAID_INVOICE_COUNT", operator: ">=", value: 3 },
+            ],
+          },
+        ],
+      };
+      expect(formatConditionSummary(tree, t)).toBe(
+        "Amount >= 10,000 AND (Customer type = Organization OR Unpaid invoice count >= 3)",
+      );
+    });
+
+    it("formats customer type values", () => {
+      const tree: RecoveryConditionGroup = {
+        type: "group",
+        operator: "AND",
+        children: [{ type: "condition", field: "CUSTOMER_TYPE", operator: "=", value: "INDIVIDUAL" }],
+      };
+      expect(formatConditionSummary(tree, t)).toBe("Customer type = Individual");
+    });
+
+    it("formats account phone values", () => {
+      const tree: RecoveryConditionGroup = {
+        type: "group",
+        operator: "AND",
+        children: [{ type: "condition", field: "ACCOUNT_HAS_PHONE", operator: "=", value: true }],
+      };
+      expect(formatConditionSummary(tree, t)).toBe("Account has phone = Yes");
     });
   });
 });

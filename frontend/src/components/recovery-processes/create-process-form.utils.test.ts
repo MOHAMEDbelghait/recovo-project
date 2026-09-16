@@ -70,8 +70,8 @@ describe("create recovery process form", () => {
       priority: 4,
       conditions: validForm().conditions,
       steps: [
-        expect.objectContaining({ stepIndex: 0, durationUnit: "DAY", actionType: "PLACEHOLDER" }),
-        expect.objectContaining({ stepIndex: 1, durationUnit: "DAY", actionType: "PLACEHOLDER" }),
+        expect.objectContaining({ stepIndex: 0, durationUnit: "DAY", actionType: "EMAIL", actionConfig: null }),
+        expect.objectContaining({ stepIndex: 1, durationUnit: "DAY", actionType: "EMAIL", actionConfig: null }),
       ],
     });
     expect(input).not.toHaveProperty("status");

@@ -4,9 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Route } from "lucide-react";
+import { Route } from "lucide-react";
 import { toast } from "sonner";
 import { RoleGate } from "@/components/auth/role-gate";
+import { PageBackLink } from "@/components/navigation/page-back-link";
 import { ConditionBuilder } from "@/components/recovery-processes/condition-builder";
 import { createConditionGroup } from "@/components/recovery-processes/condition-builder.utils";
 import {
@@ -68,8 +69,9 @@ function CreateRecoveryProcessContent() {
 
   return (
     <form className="space-y-6" onSubmit={handleSubmit} noValidate>
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1">
+          <PageBackLink href="/admin/recovery-processes" label={t("nav.recoveryProcesses")} />
           <div className="flex items-center gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white shadow-sm">
               <Route className="size-5" />
@@ -80,12 +82,6 @@ function CreateRecoveryProcessContent() {
             </div>
           </div>
         </div>
-        <Button variant="outline" asChild>
-          <Link href="/admin/recovery-processes">
-            <ArrowLeft className="me-1 size-4" />
-            {t("common.back")}
-          </Link>
-        </Button>
       </div>
 
       <Card>

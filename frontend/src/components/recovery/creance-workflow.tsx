@@ -19,7 +19,7 @@ import { useSession } from "@/lib/auth/session-context";
 import { useLocale } from "@/lib/i18n/locale-context";
 import { cn } from "@/lib/utils";
 import { useTablePageSize } from "@/hooks/use-table-page-size";
-import { formatTrackLabel, PaginationControls } from "@/components/recovery/recovery-shared";
+import { PaginationControls } from "@/components/recovery/recovery-shared";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListSkeleton } from "@/components/ui/loading-states";
 import { WRITE_OFF_REASONS, type CreanceDetail, type CreanceStatus, type WriteOffReason } from "@/types/creance";
@@ -280,7 +280,7 @@ function RecoveryStepDialog({ creance, open, onOpenChange }: { creance: CreanceD
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("workflow.recoveryStep")}</DialogTitle>
-          <DialogDescription>{t("workflow.recoveryStepDescription", { track: t("recovery.track", { track: formatTrackLabel(creance.relanceTrackId) }) })}</DialogDescription>
+          <DialogDescription>{t("workflow.recoveryStepDescription", { track: creance.recoveryProcess?.name ?? "—" })}</DialogDescription>
         </DialogHeader>
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
           {t("workflow.recoveryStepSchedulerWarning")}

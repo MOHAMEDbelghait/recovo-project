@@ -5,6 +5,10 @@ export interface RelanceVersionCounts {
   checked: number;
   /** Créances on this version whose relanceStepIndex moved forward. */
   advanced: number;
+  /** Name of the parent RecoveryProcess for this version. */
+  processName: string;
+  /** Version number within the parent RecoveryProcess. */
+  versionNumber: number;
 }
 
 /**

@@ -3,6 +3,8 @@ import { apiClient, unwrap } from "@/lib/api/client";
 export interface RelanceVersionRunCounts {
   checked: number;
   advanced: number;
+  processName: string;
+  versionNumber: number;
 }
 
 export interface RelanceRunSummary {

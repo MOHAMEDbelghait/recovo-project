@@ -26,8 +26,8 @@ const version = (versionNumber: number): RecoveryProcessVersion => ({
     stepIndex: 8,
     durationValue: versionNumber,
     durationUnit: "DAY",
-    actionType: "PLACEHOLDER",
-    actionConfig: { template: `v${versionNumber}` },
+    actionType: "EMAIL",
+    actionConfig: null,
     createdAt: "2026-01-01T00:00:00.000Z",
   }],
 });
@@ -47,9 +47,10 @@ describe("create version form utilities", () => {
     expect(clone.conditions).not.toBe(latest.conditions);
     expect(clone.conditions.children[0]).not.toBe(latest.conditions.children[0]);
     expect(clone.steps[0]).not.toBe(latest.steps[0]);
-    expect(clone.steps[0].actionConfig).not.toBe(latest.steps[0].actionConfig);
     clone.conditions.children[0] = { type: "condition", field: "AMOUNT", operator: ">=", value: 999 };
+    clone.steps[0].durationValue = 999;
     expect(latest.conditions.children[0]).toMatchObject({ value: 2 });
+    expect(latest.steps[0].durationValue).toBe(2);
   });
 
   test("submits only conditions and normalized steps", () => {

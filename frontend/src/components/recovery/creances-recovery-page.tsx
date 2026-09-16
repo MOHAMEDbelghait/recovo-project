@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
-import { Card, ErrorState, formatTrackLabel, PaginationControls, pillTrigger, StatusPill } from "@/components/recovery/recovery-shared";
+import { Card, ErrorState, PaginationControls, pillTrigger, StatusPill } from "@/components/recovery/recovery-shared";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CreanceRowActions } from "@/components/recovery/creance-workflow";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -36,6 +36,7 @@ export function CreancesRecoveryPage() {
   const [status, setStatus] = useState<CreanceStatus | "ALL">("ALL");
   const [assignedUserId, setAssignedUserId] = useState("");
   const [unassigned, setUnassigned] = useState(false);
+  const [assignmentScope, setAssignmentScope] = useState<"all" | "all-assigned">("all-assigned");
   const [wilaya, setWilaya] = useState("");
   const [clientType, setClientType] = useState<"" | "INDIVIDUAL" | "ORGANIZATION">("");
   const [minAmount, setMinAmount] = useState("");
@@ -57,7 +58,7 @@ export function CreancesRecoveryPage() {
     order: "desc" as const,
     status: status === "ALL" ? undefined : status,
     assignedUserId: unassigned ? undefined : assignedUserId || undefined,
-    assignmentScope: !unassigned && !assignedUserId ? "all-assigned" as const : undefined,
+    assignmentScope: !unassigned && !assignedUserId ? assignmentScope : undefined,
     unassigned: unassigned || undefined,
     wilaya: wilaya.trim() || undefined,
     type: clientType || undefined,
@@ -116,12 +117,13 @@ export function CreancesRecoveryPage() {
   const errorMessage = query.error instanceof Error ? query.error.message : "";
   const isFinalStepOracleError = atFinalStep && errorMessage.includes("RELANCESTEPINDEX") && errorMessage.includes("ORA-00904");
 
-  const activeFilterCount = [search.trim(), status !== "ALL", assignedUserId, unassigned, wilaya.trim(), clientType, minAmount, maxAmount, atFinalStep].filter(Boolean).length;
+  const activeFilterCount = [search.trim(), status !== "ALL", assignedUserId, unassigned, assignmentScope === "all", wilaya.trim(), clientType, minAmount, maxAmount, atFinalStep].filter(Boolean).length;
   const clearFilters = () => {
     setSearch("");
     setStatus("ALL");
     setAssignedUserId("");
     setUnassigned(false);
+    setAssignmentScope("all-assigned");
     setWilaya("");
     setClientType("");
     setMinAmount("");
@@ -278,16 +280,17 @@ export function CreancesRecoveryPage() {
                 <SelectItem value="INDIVIDUAL">{t("recovery.individual")}</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={unassigned ? "UNASSIGNED" : assignedUserId || "ALL"} disabled={agentsLoading} onValueChange={(value) => { setUnassigned(value === "UNASSIGNED"); setAssignedUserId(value === "ALL" || value === "UNASSIGNED" ? "" : value); setPage(1); }}>
+            <Select value={unassigned ? "UNASSIGNED" : assignedUserId || (assignmentScope === "all" ? "ALL" : "ASSIGNED")} disabled={agentsLoading} onValueChange={(value) => { setUnassigned(value === "UNASSIGNED"); setAssignedUserId(value === "ALL" || value === "ASSIGNED" || value === "UNASSIGNED" ? "" : value); setAssignmentScope(value === "ALL" ? "all" : "all-assigned"); setPage(1); }}>
               <SelectTrigger aria-label={t("recovery.filterAgent")} className={cn(pillTrigger, "w-52")}>
                 <span className="flex min-w-0 items-center gap-1.5">
                   <UserRound className="size-4 shrink-0 text-muted-foreground" />
                   <span className="shrink-0 text-muted-foreground">{t("common.agent")}:</span>
-                  <span className="truncate font-semibold">{unassigned ? t("common.unassigned") : selectedAgentName ?? t("common.allAgents")}</span>
+                  <span className="truncate font-semibold">{unassigned ? t("common.unassigned") : assignedUserId ? selectedAgentName : assignmentScope === "all" ? t("common.all") : t("common.allAgents")}</span>
                 </span>
               </SelectTrigger>
               <SelectContent position="popper">
-                <SelectItem value="ALL">{t("common.allAgents")}</SelectItem>
+                <SelectItem value="ALL">{t("common.all")}</SelectItem>
+                <SelectItem value="ASSIGNED">{t("common.allAgents")}</SelectItem>
                 {agentOptions.map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.label}</SelectItem>)}
                 <SelectItem value="UNASSIGNED">{t("common.unassigned")}</SelectItem>
               </SelectContent>
@@ -493,7 +496,7 @@ export function CreancesRecoveryPage() {
                 <span className="font-mono font-semibold text-foreground">{item.account.custcode ?? "—"}</span>
                 <span className="text-end font-mono font-semibold tabular-nums">{formatAmount(item.amount)}</span>
                 <StatusPill status={item.status} />
-                <span className="text-xs font-semibold text-muted-foreground">{t("recovery.track", { track: formatTrackLabel(item.relanceTrackId) })}</span>
+                <span className="text-xs font-semibold text-muted-foreground">{item.recoveryProcess?.name ?? "—"}</span>
               </Link>
               <div className="flex justify-end">
                 <CreanceRowActions creance={item} />

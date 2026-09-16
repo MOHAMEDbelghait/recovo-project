@@ -137,7 +137,7 @@ const create = async (
         stepIndex: stepDto.stepIndex,
         durationValue: stepDto.durationValue,
         durationUnit: stepDto.durationUnit,
-        actionType: stepDto.actionType ?? RecoveryActionType.PLACEHOLDER,
+        actionType: stepDto.actionType ?? RecoveryActionType.EMAIL,
         actionConfig: stepDto.actionConfig ? JSON.stringify(stepDto.actionConfig) : null,
       }),
     );
@@ -189,7 +189,7 @@ const createVersion = async (
         stepIndex: stepDto.stepIndex,
         durationValue: stepDto.durationValue,
         durationUnit: stepDto.durationUnit,
-        actionType: stepDto.actionType ?? RecoveryActionType.PLACEHOLDER,
+        actionType: stepDto.actionType ?? RecoveryActionType.EMAIL,
         actionConfig: stepDto.actionConfig ? JSON.stringify(stepDto.actionConfig) : null,
       }));
       await manager.getRepository(RecoveryProcessStep).save(steps);
@@ -306,7 +306,7 @@ const updateVersionSteps = async (
         stepIndex: stepDto.stepIndex,
         durationValue: stepDto.durationValue,
         durationUnit: stepDto.durationUnit,
-        actionType: stepDto.actionType ?? RecoveryActionType.PLACEHOLDER,
+        actionType: stepDto.actionType ?? RecoveryActionType.EMAIL,
         actionConfig: stepDto.actionConfig ? JSON.stringify(stepDto.actionConfig) : null,
       }),
     );

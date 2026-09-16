@@ -18,10 +18,11 @@ import { cn } from "@/lib/utils";
 import { useLocale } from "@/lib/i18n/locale-context";
 import type { AccountCreanceItem, AccountDetail } from "@/types/account";
 import type { ClientCreanceItem } from "@/types/client";
-import type { CreanceStatus, RelanceActionLabel, RelanceActor, RelanceProgressStep, RelanceTrackId } from "@/types/creance";
+import type { CreanceStatus, RelanceActor, RelanceProgressStep } from "@/types/creance";
 import type { MessageKey } from "@/lib/i18n/t";
+import { RECOVERY_ACTION_TYPE_LABELS } from "@/types/recovery-process";
 
-export const ACTION_KEYS: Record<RelanceActionLabel, MessageKey> = {
+export const ACTION_KEYS: Record<string, MessageKey> = {
   COLLECT_DATA_DES: "recovery.actionCollectData",
   REMINDER_MAIL_CALL: "recovery.actionMailCall",
   REMINDER_MAIL_CALL_2: "recovery.actionMailCall2",
@@ -44,9 +45,20 @@ export const ACTOR_KEYS: Record<RelanceActor, MessageKey> = {
   LAWYER: "recovery.actorLawyer",
 };
 
-export const formatTrackLabel = (trackId: RelanceTrackId | null | undefined): string => {
-  if (!trackId) return "—";
-  return trackId.replace("TRACK_", "");
+/** Returns the user-facing label for a step action. */
+export const formatActionLabel = (t: (key: MessageKey) => string, label: string | null | undefined): string => {
+  if (!label) return "—";
+  const action = RECOVERY_ACTION_TYPE_LABELS[label as keyof typeof RECOVERY_ACTION_TYPE_LABELS];
+  if (action) return action;
+  const i18nKey = ACTION_KEYS[label];
+  return i18nKey ? t(i18nKey) : label;
+};
+
+/** Returns the user-facing label for an actor. */
+export const formatActor = (t: (key: MessageKey) => string, actor: RelanceActor | string | null | undefined): string => {
+  if (!actor) return "—";
+  const i18nKey = (ACTOR_KEYS as Record<string, MessageKey>)[actor];
+  return i18nKey ? t(i18nKey) : actor;
 };
 
 const STATUS_PRESENTATION: Record<CreanceStatus, { tone: StatusTone; className?: string }> = {
@@ -408,9 +420,9 @@ export const Timeline = ({ steps, nextPercent }: { steps: RelanceProgressStep[];
             >
               {step.completed && !step.isCurrent ? "✓" : step.stepIndex + 1}
             </span>
-            <div className="mt-2 text-xs font-semibold">{t(ACTION_KEYS[step.actionLabel])}</div>
+            <div className="mt-2 text-xs font-semibold">{formatActionLabel(t, step.actionLabel)}</div>
             <div className="mt-1 text-[10px] text-muted-foreground">
-              {t("recovery.dayOffset", { days: step.daysSinceCreation })} · {t(ACTOR_KEYS[step.actor])}
+              {t("recovery.dayOffset", { days: step.daysSinceCreation })} · {formatActor(t, step.actor)}
             </div>
             {step.isCurrent && nextPercent !== null && (
               <div className="mx-auto mt-2 h-1.5 max-w-20 overflow-hidden rounded-full bg-muted">

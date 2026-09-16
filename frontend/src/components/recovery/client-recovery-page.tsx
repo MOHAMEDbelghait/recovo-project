@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, FileText, Search } from "lucide-react";
+import { PageBackLink } from "@/components/navigation/page-back-link";
 import { getClient } from "@/lib/api/clients";
 import { getCreanceAssignmentSummary } from "@/lib/api/creances";
 import { useLocale } from "@/lib/i18n/locale-context";
@@ -50,11 +51,7 @@ export function ClientRecoveryPage() {
 
   return (
     <div className="space-y-5">
-      <div className="text-sm text-muted-foreground">
-        <Link href="/clients" className="text-red-600 hover:underline">{t("recovery.clients")}</Link>
-        <span className="mx-2">›</span>
-        {displayName}
-      </div>
+      <PageBackLink href="/clients" label={t("clients.title")} />
 
       <div className="sticky -top-4 z-20 -mx-4 flex flex-wrap items-start justify-between gap-5 border-b bg-page-background px-4 py-2 before:absolute before:inset-x-0 before:-top-4 before:h-4 before:bg-page-background before:content-[''] sm:-mx-6 sm:px-6">
         <div className="flex items-center gap-3">
